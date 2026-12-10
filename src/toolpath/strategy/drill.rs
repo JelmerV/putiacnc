@@ -27,7 +27,7 @@ impl Strategy for Drill {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Drill] }
 
     fn prepare(&self, input: &OpInput, _cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (data, k) = (input.data, input.k);
+        let (env, k) = (&input.env, input.k);
         let pre = format!("Op {}: ", k + 1);
         let mut notes = Vec::new();
         let Some(setup) = prepare_cut(input, OpKind::Drill, "", &mut notes)? else {
@@ -35,11 +35,11 @@ impl Strategy for Drill {
         };
         let mut holes: Vec<[f64; 2]> = Vec::new();
         let (mut wide, mut odd) = (0, 0);
-        for l in setup.mine.iter().filter(|l| l.closed() && l.pts.len() / 2 > 2) {
-            let Some(b) = crate::shapes::bbox(l) else { continue };
+        for l in setup.mine.iter().filter(|l| l.closed() && l.pts().len() / 2 > 2) {
+            let Some(b) = l.bbox() else { continue };
             holes.push([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
             if (b[2] - b[0]).max(b[3] - b[1]) > setup.tool.dia * 1.1 + 1e-6 { wide += 1; }
-            if !crate::shapes::is_circle(l) && !crate::shapes::is_point(l) { odd += 1; }
+            if !l.is_circle() && !l.is_point() { odd += 1; }
         }
         if wide > 0 { notes.push(tr_f("{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Pocket or Profile inside to cut them to size).", &[("pre", &pre), ("n", &wide)])); }
         if odd > 0 { notes.push(tr_f("{pre}{n} shape(s) are not circles; drilled at their centre.", &[("pre", &pre), ("n", &odd)])); }
@@ -58,7 +58,7 @@ impl Strategy for Drill {
                 zs: setup.zs,
                 z0: setup.z0,
                 sz: setup.sz,
-                hop: data.job.safe.min(1.0),
+                hop: env.safe.min(1.0),
             })),
             bytes,
         ))
@@ -71,7 +71,7 @@ impl Strategy for Drill {
         let DrillPrep::Ready(ready) = dp else {
             return Ok(Planned::empty(from));
         };
-        let (o, k) = (input.op, input.k);
+        let (o, k) = (&input.params, input.k);
         // visit the holes in a short order: always the nearest one next, starting from where the tool is
         let mut cur = [from[0], from[1]];
         let mut left = ready.holes.clone();

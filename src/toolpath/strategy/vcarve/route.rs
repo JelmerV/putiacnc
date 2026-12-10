@@ -2,10 +2,11 @@
 //! scoring, machining provenance, and deterministic bounded spatial search for V-carve toolpaths.
 use super::medial::{Boundary, CutPath};
 use super::stock::{select_transition, ObstacleChecker, StockEvidence, TransitionFailure};
-use crate::model::{Machine, Tool};
+use crate::model::Tool;
 use crate::motion::{cap_speed, retime, Motion, Rates};
 use crate::moves::Move;
 use crate::toolpath::geom::{dist2, nearest_order};
+use crate::toolpath::input::MotionEnv;
 #[cfg(test)]
 use crate::toolpath::oppath::Item;
 use crate::toolpath::oppath::{Cancel, GenError, MoveKind, PathBuilder};
@@ -401,7 +402,7 @@ pub(super) struct MotionCost {
 }
 
 impl MotionCost {
-    pub(super) fn new(machine: &Machine, tool: &Tool, z0: f64, sz: f64, pass_depth: f64) -> Self {
+    pub(super) fn new(machine: &MotionEnv, tool: &Tool, z0: f64, sz: f64, pass_depth: f64) -> Self {
         Self {
             rapid: machine.rapid.max(1.0),
             tsc: machine.tsc,
@@ -578,7 +579,7 @@ struct TimeEvalSink {
 }
 
 impl TimeEvalSink {
-    fn new(start: [f64; 3], machine: &Machine) -> Self {
+    fn new(start: [f64; 3], machine: &MotionEnv) -> Self {
         Self {
             cur: start,
             rapid_rate: machine.rapid.max(1.0),
@@ -661,7 +662,7 @@ impl MoveSink for TimeEvalSink {
 /// Evaluates the complete machine time (minutes) of an `OpPath` item slice using the exact
 /// same `cap_speed` and `motion::retime` physics as `Em` + `toolpath::generate`.
 #[cfg(test)]
-pub(super) fn estimate_items_time(items: &[Item], start: [f64; 3], machine: &Machine) -> f64 {
+pub(super) fn estimate_items_time(items: &[Item], start: [f64; 3], machine: &MotionEnv) -> f64 {
     let rapid = machine.rapid.max(1.0);
     let rates = machine.rates();
     let tsc = machine.tsc;
@@ -722,7 +723,7 @@ fn estimate_polyline_cut_min(
     pts: &[[f64; 3]],
     rev: bool,
     tool: &Tool,
-    machine: &Machine,
+    machine: &MotionEnv,
     z0: f64,
 ) -> f64 {
     if pts.len() < 2 {
@@ -1224,7 +1225,7 @@ impl TaskCutCosts {
         single_pass: bool,
         cost: &MotionCost,
         tool: &Tool,
-        machine: &Machine,
+        machine: &MotionEnv,
         z0: f64,
         cancel: &Cancel,
     ) -> Result<Self, GenError> {
@@ -1818,7 +1819,7 @@ fn score_schedule_single_pass(
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
-    machine: &Machine,
+    machine: &MotionEnv,
     cost: &MotionCost,
     z0: f64,
     sz: f64,
@@ -1872,7 +1873,7 @@ fn score_schedule_multipass(
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
-    machine: &Machine,
+    machine: &MotionEnv,
     cost: &MotionCost,
     z0: f64,
     sz: f64,
@@ -1926,7 +1927,7 @@ pub(super) fn emit_stage_tasks(
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
-    machine: &Machine,
+    machine: &MotionEnv,
     z0: f64,
     sz: f64,
     pass_depth: f64,
@@ -2145,7 +2146,7 @@ pub(super) fn emit_multipass_stage_tasks(
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
-    machine: &Machine,
+    machine: &MotionEnv,
     z0: f64,
     sz: f64,
     pass_depth: f64,
@@ -2255,7 +2256,7 @@ pub(super) fn emit_best_multipass_candidate(
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
-    machine: &Machine,
+    machine: &MotionEnv,
     z0: f64,
     sz: f64,
     pass_depth: f64,
@@ -2388,6 +2389,8 @@ pub(super) fn emit_best_multipass_candidate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Machine;
+    use crate::toolpath::input::MotionEnv;
     use crate::toolpath::ToolGeo;
 
     fn test_machine() -> Machine {
@@ -2447,10 +2450,18 @@ mod tests {
         let (tool, geo) = test_vbit();
         let machine = test_machine();
         let boundary = Boundary::new(&[]);
-        let cost = MotionCost::new(&machine, &tool, 0.0, 5.0, 2.0);
+        let cost = MotionCost::new(&MotionEnv::of(&machine), &tool, 0.0, 5.0, 2.0);
         let cancel = Cancel::never();
-        let cut_costs =
-            TaskCutCosts::compute(&tasks, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
+        let cut_costs = TaskCutCosts::compute(
+            &tasks,
+            false,
+            &cost,
+            &tool,
+            &MotionEnv::of(&machine),
+            0.0,
+            &cancel,
+        )
+        .unwrap();
 
         let opt = build_optimized_schedule(
             &tasks,
@@ -2474,7 +2485,8 @@ mod tests {
         );
 
         let data = crate::shapes::blank_project().data;
-        let obs = ObstacleChecker::new(&data, &machine, &tool, 0.0, 5.0);
+        let obs_env = crate::toolpath::input::PlanEnv::of(&data, &machine);
+        let obs = ObstacleChecker::new(&obs_env, &tool, 0.0, 5.0);
         let mut stock1 = StockEvidence::new();
         let mut opt_b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
         let mut c1 = 0;
@@ -2520,8 +2532,8 @@ mod tests {
         )
         .unwrap();
 
-        let t_opt = estimate_items_time(&opt_b.items, [0.0, 0.0, 5.0], &machine);
-        let t_base = estimate_items_time(&base_b.items, [0.0, 0.0, 5.0], &machine);
+        let t_opt = estimate_items_time(&opt_b.items, [0.0, 0.0, 5.0], &MotionEnv::of(&machine));
+        let t_base = estimate_items_time(&base_b.items, [0.0, 0.0, 5.0], &MotionEnv::of(&machine));
         assert!(
             t_opt < t_base * 0.90,
             "endpoint-aware time {t_opt:.4} should clearly beat baseline {t_base:.4}"
@@ -2581,10 +2593,18 @@ mod tests {
         let (tool, geo) = test_vbit();
         let machine = test_machine();
         let boundary = Boundary::new(&[]);
-        let cost = MotionCost::new(&machine, &tool, 0.0, 5.0, 2.0);
+        let cost = MotionCost::new(&MotionEnv::of(&machine), &tool, 0.0, 5.0, 2.0);
         let cancel = Cancel::never();
-        let cut_costs =
-            TaskCutCosts::compute(&tasks, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
+        let cut_costs = TaskCutCosts::compute(
+            &tasks,
+            false,
+            &cost,
+            &tool,
+            &MotionEnv::of(&machine),
+            0.0,
+            &cancel,
+        )
+        .unwrap();
 
         let s1 = build_optimized_schedule(
             &tasks,
@@ -2620,7 +2640,8 @@ mod tests {
             "ordering above 2,000 paths must be deterministic"
         );
         let data = crate::shapes::blank_project().data;
-        let obs = ObstacleChecker::new(&data, &machine, &tool, 0.0, 5.0);
+        let obs_env = crate::toolpath::input::PlanEnv::of(&data, &machine);
+        let obs = ObstacleChecker::new(&obs_env, &tool, 0.0, 5.0);
         let mut stock = StockEvidence::new();
         let base = build_baseline_schedule(&tasks, [0.0, 0.0, 5.0], false);
         let t_opt = score_schedule_multipass(
@@ -2630,7 +2651,7 @@ mod tests {
             &boundary,
             &geo,
             &tool,
-            &machine,
+            &MotionEnv::of(&machine),
             &cost,
             0.0,
             5.0,
@@ -2649,7 +2670,7 @@ mod tests {
             &boundary,
             &geo,
             &tool,
-            &machine,
+            &MotionEnv::of(&machine),
             &cost,
             0.0,
             5.0,
@@ -2672,7 +2693,7 @@ mod tests {
         let (tool, geo) = test_vbit();
         let machine = test_machine();
         let boundary = Boundary::new(&[]);
-        let cost = MotionCost::new(&machine, &tool, 0.0, 5.0, 2.0);
+        let cost = MotionCost::new(&MotionEnv::of(&machine), &tool, 0.0, 5.0, 2.0);
         let cancel = Cancel::never();
 
         // 1. Dense cluster: 2,500 paths packed into a single 1x1 mm square (all in one bucket!).
@@ -2696,8 +2717,16 @@ mod tests {
             out.len()
         );
         assert_eq!(out.len(), 48);
-        let cut_costs =
-            TaskCutCosts::compute(&dense, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
+        let cut_costs = TaskCutCosts::compute(
+            &dense,
+            false,
+            &cost,
+            &tool,
+            &MotionEnv::of(&machine),
+            0.0,
+            &cancel,
+        )
+        .unwrap();
         let s_dense = build_optimized_schedule(
             &dense,
             [0.0, 0.0, 5.0],
@@ -2731,8 +2760,16 @@ mod tests {
                 false,
             )));
         }
-        let cut_c = TaskCutCosts::compute(&concentric, false, &cost, &tool, &machine, 0.0, &cancel)
-            .unwrap();
+        let cut_c = TaskCutCosts::compute(
+            &concentric,
+            false,
+            &cost,
+            &tool,
+            &MotionEnv::of(&machine),
+            0.0,
+            &cancel,
+        )
+        .unwrap();
         let sc1 = build_optimized_schedule(
             &concentric,
             [0.0, 0.0, 5.0],
@@ -2780,8 +2817,16 @@ mod tests {
                 )));
             }
         }
-        let cut_s =
-            TaskCutCosts::compute(&separated, false, &cost, &tool, &machine, 0.0, &cancel).unwrap();
+        let cut_s = TaskCutCosts::compute(
+            &separated,
+            false,
+            &cost,
+            &tool,
+            &MotionEnv::of(&machine),
+            0.0,
+            &cancel,
+        )
+        .unwrap();
         let ss = build_optimized_schedule(
             &separated,
             [0.0, 0.0, 5.0],
@@ -2825,7 +2870,8 @@ mod tests {
         let boundary = Boundary::new(&[]);
         let cancel = Cancel::never();
         let data = crate::shapes::blank_project().data;
-        let obs = ObstacleChecker::new(&data, &machine, &tool, 0.0, 5.0);
+        let obs_env = crate::toolpath::input::PlanEnv::of(&data, &machine);
+        let obs = ObstacleChecker::new(&obs_env, &tool, 0.0, 5.0);
         let mut stock = StockEvidence::new();
         let mut b = PathBuilder::new(0, [0.0, 0.0, 5.0]);
         let mut pass_counter = 0u32;
@@ -2835,7 +2881,7 @@ mod tests {
             &boundary,
             &geo,
             &tool,
-            &machine,
+            &MotionEnv::of(&machine),
             0.0,
             5.0,
             2.0,
