@@ -108,8 +108,8 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
     if g == 3 {
         let undo_tip = match app.doc.history().next_label(app.doc.data(), crate::app::Scope::Drawing, true) { Some(l) => putiacnc_core::i18n::tr_f("Undo drawing change: {step} (Edit menu: undo anything)", &[("step", &l)]), None => tr("Undo drawing change (Edit menu: undo anything)").to_string() };
         let redo_tip = match app.doc.history().next_label(app.doc.data(), crate::app::Scope::Drawing, false) { Some(l) => putiacnc_core::i18n::tr_f("Redo drawing change: {step} (Edit menu: redo anything)", &[("step", &l)]), None => tr("Redo drawing change (Edit menu: redo anything)").to_string() };
-        if crate::icons::icon_button_why(ui, Icon::Undo, false, putiacnc_core::why::undo(app.doc.history().can_undo(crate::app::Scope::Drawing)).map(tr), &undo_tip).clicked() { app.do_undo_drawing(); }
-        if crate::icons::icon_button_why(ui, Icon::Redo, false, putiacnc_core::why::redo(app.doc.history().can_redo(crate::app::Scope::Drawing)).map(tr), &redo_tip).clicked() { app.do_redo_drawing(); }
+        if crate::icons::icon_button_why(ui, Icon::Undo, false, putiacnc_core::why::drawing_step(app.doc.history(), true).map(tr), &undo_tip).clicked() { app.do_undo_drawing(); }
+        if crate::icons::icon_button_why(ui, Icon::Redo, false, putiacnc_core::why::drawing_step(app.doc.history(), false).map(tr), &redo_tip).clicked() { app.do_redo_drawing(); }
     }
 }
 

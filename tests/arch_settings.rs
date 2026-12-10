@@ -606,28 +606,24 @@ fn removing_a_layer_unlinks_operations_and_moves_shapes_and_undo_reverts_it_whol
 }
 
 #[test]
-fn an_operations_layer_that_does_not_exist_is_kept_on_load_and_cuts_a_later_layer_of_that_id() {
+fn a_layer_that_does_not_exist_is_forgotten_on_load_and_a_later_layer_of_that_id_is_not_cut() {
     let mut f = profile_project();
-    f.data.ops[0].p.layers = vec![1];
+    f.data.ops[0].p.layers = vec![0, 1];
     f.data.loops[0].lay = Some(7);
+    f.data.active_layer = 7;
     let mut d = load_project(&save_project(&f).unwrap()).unwrap().data;
-    // characterization: current behaviour, see `shapes::repair_refs` (operation and shape ids, tabs, Parts) and
-    // `ProjectData::remove_layer`: nothing repairs a reference to a layer on load, so both stale layer ids are kept.
-    assert_eq!(d.ops[0].p.layers, vec![1]);
-    assert_eq!(d.loops[0].lay, Some(7));
-    assert_eq!(
-        d.layer_of(&d.loops[0]),
-        0,
-        "a shape on a missing layer counts as on the first layer"
-    );
-    // the next new layer takes id 1 and the operation now cuts it
+    // fixed (phase-0 baseline F5, decision M3): `shapes::repair_refs` forgets references to layers that are not there; the
+    // first layer (0) always is
+    assert_eq!(d.ops[0].p.layers, vec![0]);
+    assert_eq!((d.loops[0].lay, d.active_layer), (None, 0));
+    // the next new layer takes id 1 and the operation does not cut it
     let mut c = shapes::new_circle([150.0, 50.0], 5.0, 0);
     let id = d.add_layer("New");
     assert_eq!(id, 1);
     c.lay = Some(id);
     d.loops.push(c);
     let last = d.loops.last().unwrap();
-    assert_eq!(d.cut_by(last), vec![1]);
+    assert!(d.cut_by(last).is_empty());
 }
 
 #[test]

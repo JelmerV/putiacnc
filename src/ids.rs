@@ -46,9 +46,11 @@ pub fn all_ids(d: &ProjectData) -> HashSet<u64> {
 /// Gives every shape in `d.loops` (and every Part, Part shape and instance, which share the id space) a valid, unique id: one
 /// that is 0, `>= EXPANDED_ID`, or a repeat of an id an earlier slot already has is given the next free id, in slot order (shapes,
 /// then Parts with their shapes, then instances); the first slot with a given valid id keeps it. Then `sid` is kept below
-/// `EXPANDED_ID` and at least as large as every id in use, so [`fresh`] never hands one out again. Deterministic, and a second
-/// call changes nothing.
+/// `EXPANDED_ID` and at least as large as every id in use, so [`fresh`] never hands one out again. The instances of a renumbered
+/// Part and the manual tabs on a renumbered Part shape follow it ([`follow_renumbered_parts`]). Deterministic, and a second call
+/// changes nothing.
 pub fn normalize(d: &mut ProjectData) {
+    let before = part_ids(d);
     let mut used = all_ids(d);
     // Hand out ids above everything already in the file (and above a valid `sid`), never from 1, so a repeated run sees
     // exactly the ids it made and cannot shuffle them. A corrupt `sid >= EXPANDED_ID` is discarded so the counter stays clean.
@@ -65,6 +67,35 @@ pub fn normalize(d: &mut ProjectData) {
         next = next.max(n);
     }
     d.sid = used.iter().copied().max().unwrap_or(0).max(base_sid);
+    follow_renumbered_parts(d, &before);
+}
+
+/// The ids of every Part and of its shapes, in Part order, before [`normalize`] hands out new ones.
+fn part_ids(d: &ProjectData) -> Vec<(u64, Vec<u64>)> {
+    d.parts.iter().map(|p| (p.id, p.loops.iter().map(|l| l.id).collect())).collect()
+}
+
+/// Points the references to a Part, or to a Part shape, at the id [`normalize`] gave it: an instance follows its Part and a Part's
+/// manual tab follows its shape. Only when no Part (no shape of that Part) kept the old id, so a reference that two of them shared
+/// stays with the one that kept it; of two renumbered ones that shared it, the first takes it.
+fn follow_renumbered_parts(d: &mut ProjectData, before: &[(u64, Vec<u64>)]) {
+    for (k, (old, old_loops)) in before.iter().enumerate() {
+        let Some(new) = d.parts.get(k).map(|p| p.id) else { continue };
+        if *old != new && !d.parts.iter().any(|p| p.id == *old) {
+            for i in d.instances.iter_mut().filter(|i| i.part == *old) {
+                i.part = new;
+            }
+        }
+        let Some(p) = d.parts.get_mut(k) else { continue };
+        for (j, old_s) in old_loops.iter().enumerate() {
+            let Some(new_s) = p.loops.get(j).map(|l| l.id) else { continue };
+            if *old_s != new_s && !p.loops.iter().any(|l| l.id == *old_s) {
+                for t in p.tabs.iter_mut().filter(|t| t.s == *old_s) {
+                    t.s = new_s;
+                }
+            }
+        }
+    }
 }
 
 /// Hands out one id no shape, Part or instance uses, below `EXPANDED_ID`, and records it in `d.sid`.
@@ -189,6 +220,36 @@ mod tests {
         sorted.dedup();
         assert_eq!(sorted.len(), got.len(), "fresh ids are unique");
         assert!(got.iter().all(|&id| id > 0 && id < EXPANDED_ID));
+    }
+
+    #[test]
+    fn references_follow_a_renumbered_part_unless_another_part_kept_the_id() {
+        use crate::model::{PartDef, PartInstance, PartTabPt};
+        let part = |id: u64, shape: u64| PartDef {
+            id,
+            loops: vec![LoopData { id: shape, ..Default::default() }],
+            tabs: vec![PartTabPt { op: 1, s: shape, x: 0.0, y: 0.0 }],
+            ..PartDef::default()
+        };
+        let inst = |id: u64, part: u64| PartInstance { id, part, ..PartInstance::default() };
+        // two Parts with one id: the first keeps it and its instances, the second is renumbered without taking them
+        let mut d = loops(&[1]);
+        d.parts = vec![part(5, 6), part(5, 7)];
+        d.instances = vec![inst(9, 5)];
+        normalize(&mut d);
+        assert_eq!(d.parts[0].id, 5);
+        assert_ne!(d.parts[1].id, 5);
+        assert_eq!(d.instances[0].part, 5);
+        // a Part shape that repeats the id of a shape in another Part is renumbered, and its tab follows it
+        let mut d = loops(&[]);
+        d.parts = vec![part(2, 3), part(4, 3)];
+        normalize(&mut d);
+        let s = d.parts[1].loops[0].id;
+        assert_ne!(s, 3);
+        assert_eq!((d.parts[0].tabs[0].s, d.parts[1].tabs[0].s), (3, s));
+        let once = d.clone();
+        normalize(&mut d);
+        assert_eq!(d, once, "a second run changes nothing");
     }
 
     #[test]

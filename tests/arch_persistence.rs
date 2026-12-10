@@ -217,6 +217,26 @@ fn an_unknown_operation_type_refuses_the_file_and_names_it() {
 }
 
 #[test]
+fn an_operation_without_a_type_refuses_the_file_and_names_it() {
+    let mut v = value(
+        &std::fs::read_to_string(root().join("tests/data/two_ops_toolchange.project.json"))
+            .unwrap(),
+    );
+    // fixed (phase-0 baseline F8, decision M11): a missing type was read as Outside profile
+    v["data"]["ops"][1]["p"]
+        .as_object_mut()
+        .unwrap()
+        .remove("type");
+    let e = load_project(&v.to_string()).unwrap_err();
+    assert_eq!(e, "Operation 2 has no type.");
+    v["data"]["ops"][1].as_object_mut().unwrap().remove("p");
+    assert!(
+        load_project(&v.to_string()).is_err(),
+        "nor without settings at all"
+    );
+}
+
+#[test]
 fn a_file_of_another_app_or_without_data_is_refused() {
     let blank = value(&save_project(&shapes::blank_project()).unwrap());
     let mut other = blank.clone();
@@ -615,21 +635,19 @@ fn the_fixture_list_is_what_this_file_expects() {
 }
 
 #[test]
-fn old_positional_tabs_cut_no_tabs_and_the_warning_is_gone_after_one_save() {
+fn old_positional_tabs_become_evenly_spaced_tabs_and_stay_so_after_a_save() {
     let text =
         std::fs::read_to_string(root().join("tests/data/old_tab_anchors.project.json")).unwrap();
     assert!(putiacnc_core::machines::old_tab_note(&text).is_some());
     let first = load_project(&text).unwrap();
     let op = &first.data.ops[0];
     assert!(op.p.tabs, "the operation still asks for tabs");
-    // characterization: current behaviour, see `shapes::repair_refs` (src/shapes/ops.rs) and
-    // `toolpath/dressup/tabs.rs`: the old anchors become an empty manual list, and an empty list places no tab and
-    // does not fall back to automatic tabs, so the part is cut free although `tabs` is on.
-    assert_eq!(op.p.tab_pts.as_deref(), Some(&[][..]));
-    let with_list = putiacnc_core::generate(&first.data, putiacnc_core::Units::Metric).unwrap();
+    // fixed (phase-0 baseline F2, decision M9): the old anchors cannot be kept, and the empty manual list `repair_refs` left
+    // cut the part free; the load clears the list, so the operation falls back to evenly spaced tabs
+    assert_eq!(op.p.tab_pts, None);
+    let with_tabs = putiacnc_core::generate(&first.data, putiacnc_core::Units::Metric).unwrap();
     let mut no_tabs = first.data.clone();
     no_tabs.ops[0].p.tabs = false;
-    no_tabs.ops[0].p.tab_pts = None;
     let without = putiacnc_core::generate(&no_tabs, putiacnc_core::Units::Metric).unwrap();
     let cuts = |o: &putiacnc_core::Output| {
         o.moves
@@ -637,16 +655,11 @@ fn old_positional_tabs_cut_no_tabs_and_the_warning_is_gone_after_one_save() {
             .map(|m| (m.to[2] * 1000.0).round() as i64)
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        cuts(&with_list),
-        cuts(&without),
-        "the empty manual list cuts exactly like no tabs"
-    );
-    // characterization: current behaviour, see `machines::old_tab_note`, which reads the raw `l` keys: one save
-    // removes them, so the reopened project still has `tabs` on, cuts no tabs and warns about nothing.
+    assert_ne!(cuts(&with_tabs), cuts(&without), "the part is held by tabs");
+    // one save removes the old keys: the reopened project warns about nothing and keeps its evenly spaced tabs
     let saved = save_project(&first).unwrap();
     assert!(putiacnc_core::machines::old_tab_note(&saved).is_none());
     let again = load_project(&saved).unwrap();
     assert!(again.data.ops[0].p.tabs);
-    assert_eq!(again.data.ops[0].p.tab_pts.as_deref(), Some(&[][..]));
+    assert_eq!(again.data.ops[0].p.tab_pts, None);
 }

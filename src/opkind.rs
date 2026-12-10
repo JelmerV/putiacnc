@@ -211,6 +211,22 @@ pub fn first_unknown_type(json: &str) -> Option<(usize, String)> {
     })
 }
 
+/// The 1-based number of the first operation in a project file's text that has no `type`, if any. A missing type is refused like
+/// an unknown one: it used to be read as an outside profile, which cuts something the file never asked for.
+pub fn first_missing_type(json: &str) -> Option<usize> {
+    use serde::de::IgnoredAny;
+    #[derive(Deserialize)]
+    struct File { data: Data }
+    #[derive(Deserialize)]
+    struct Data { #[serde(default)] ops: Vec<Op> }
+    #[derive(Deserialize)]
+    struct Op { #[serde(default)] p: Option<P>, #[serde(flatten)] _rest: std::collections::BTreeMap<String, IgnoredAny> }
+    #[derive(Deserialize)]
+    struct P { #[serde(rename = "type", default)] kind: Option<IgnoredAny>, #[serde(flatten)] _rest: std::collections::BTreeMap<String, IgnoredAny> }
+    let f: File = serde_json::from_str(json).ok()?;
+    f.data.ops.iter().position(|o| o.p.as_ref().is_none_or(|p| p.kind.is_none())).map(|i| i + 1)
+}
+
 /// What the depth row counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PassCount { Passes, Pecks }

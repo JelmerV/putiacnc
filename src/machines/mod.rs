@@ -55,10 +55,9 @@ pub fn old_machine_note(d: &ProjectData) -> Option<String> {
     Some(tr("This project was made with an older version of PutiaCNC: choose its machine again (File → Machines). It cannot be exported until then.").into())
 }
 
-/// What to tell the person about a project whose manual tabs were anchored by shape index (`tabPts[].l` without `s`), as versions
-/// before stable shape ids wrote them: those anchors are not read and are dropped on load (`load_project`), so the tabs must be
-/// placed again. Names every operation that had such tabs; `None` when none did (or the text is not a project).
-pub fn old_tab_note(json: &str) -> Option<String> {
+/// The operations of a project file's text whose manual tabs were anchored by shape index (`tabPts[].l` without `s`), as versions
+/// before stable shape ids wrote them, as `(index, label)`. Empty when none did (or the text is not a project).
+pub fn old_tab_ops(json: &str) -> Vec<(usize, String)> {
     #[derive(Deserialize)]
     struct File {
         #[serde(default)]
@@ -83,15 +82,11 @@ pub fn old_tab_note(json: &str) -> Option<String> {
         #[serde(default, rename = "tabPts")]
         tab_pts: Option<Vec<serde_json::Map<String, serde_json::Value>>>,
     }
-    let f: File = serde_json::from_str(json).ok()?;
-    let d = f.data?;
-    let mut names: Vec<String> = Vec::new();
+    let Some(d) = serde_json::from_str::<File>(json).ok().and_then(|f| f.data) else { return Vec::new() };
+    let mut out = Vec::new();
     for (i, o) in d.ops.iter().enumerate() {
         let Some(pts) = &o.p.tab_pts else { continue };
-        if !pts
-            .iter()
-            .any(|t| t.contains_key("l") && !t.contains_key("s"))
-        {
+        if !pts.iter().any(|t| t.contains_key("l") && !t.contains_key("s")) {
             continue;
         }
         let label = if o.name.trim().is_empty() {
@@ -99,8 +94,16 @@ pub fn old_tab_note(json: &str) -> Option<String> {
         } else {
             o.name.trim().to_string()
         };
-        names.push(label);
+        out.push((i, label));
     }
+    out
+}
+
+/// What to tell the person about a project whose manual tabs were anchored by shape index (see [`old_tab_ops`]). Those anchors cannot
+/// be read: `load_project` drops them, and an operation left with no manual tab gets evenly spaced tabs instead, so the part is still
+/// held. Names every operation that had such tabs; `None` when none did (or the text is not a project).
+pub fn old_tab_note(json: &str) -> Option<String> {
+    let names: Vec<String> = old_tab_ops(json).into_iter().map(|(_, n)| n).collect();
     if names.is_empty() {
         return None;
     }
@@ -110,7 +113,7 @@ pub fn old_tab_note(json: &str) -> Option<String> {
         n => format!("{}, and {}", names[..n - 1].join(", "), names[n - 1]),
     };
     Some(tr_f(
-        "Manual tabs of {ops} were placed by an older version and are not read: place them again.",
+        "Manual tabs of {ops} were placed by an older version and could not be kept: evenly spaced tabs hold the part instead. Check them, or place them again.",
         &[("ops", &list)],
     ))
 }

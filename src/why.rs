@@ -82,6 +82,13 @@ pub fn ungroup(d: &ProjectData, sel: &BTreeSet<u64>) -> Reason {
 /// Undo and redo.
 pub fn undo(can: bool) -> Reason { (!can).then_some(n_("Nothing to undo yet")) }
 pub fn redo(can: bool) -> Reason { (!can).then_some(n_("Nothing to redo: undo something first")) }
+/// The toolbar's drawing undo (`undo`) or redo: like [`undo`] and [`redo`], and when the next drawing step is refused because it
+/// changed the rest too while a later change to the rest is still there ([`crate::history::History::blocked`]), says so.
+pub fn drawing_step(h: &crate::history::History, undo: bool) -> Reason {
+    let s = crate::history::Scope::Drawing;
+    if h.blocked(s, undo) { return Some(n_("The next drawing step changed the operations too, and later changes depend on it: use the Edit menu")); }
+    if undo { self::undo(h.can_undo(s)) } else { self::redo(h.can_redo(s)) }
+}
 
 /// Export and the setup sheet: a toolpath that is up to date.
 pub fn toolpath(have: bool, stale: bool, error: Option<&str>) -> Reason {

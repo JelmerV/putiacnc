@@ -123,26 +123,27 @@ fn colliding_ids_across_collections_are_renumbered_in_slot_order() {
     assert_eq!(d.parts[0].loops[0].id, 7);
     assert_eq!(d.instances[0].id, 8);
     assert_eq!(d.sid, 8);
-    // characterization: current behaviour, see `ids::normalize`, which renumbers id slots only: the instance still names
-    // Part 5, which is now the top-level shape's id, not a Part.
-    assert_eq!(d.instances[0].part, 5);
+    // fixed (phase-0 baseline F6, decision M10): the instance follows its renumbered Part
+    assert_eq!(d.instances[0].part, 6);
 }
 
 #[test]
-fn loading_a_part_whose_id_collides_with_a_shape_loses_the_part_and_its_instance() {
+fn loading_a_part_whose_id_collides_with_a_shape_keeps_the_part_and_its_instance() {
     let back = round_trip(&colliding_project());
     let d = &back.data;
-    // characterization: current behaviour, see `load_project` (`ids::normalize`, then `shapes::repair_refs` ->
-    // `parts::repair_refs`): the Part is renumbered to 6, its instance still names 5, so the instance is dropped as naming
-    // no Part and the Part as placed by no instance. The design is lost without a message.
+    // fixed (phase-0 baseline F6, decision M10): the Part is renumbered to 6 and its instance follows it, so
+    // `parts::repair_refs` keeps both
     assert_eq!(d.loops.len(), 1);
     assert_eq!(d.loops[0].id, 5);
-    assert!(d.parts.is_empty(), "{:?}", d.parts);
-    assert!(d.instances.is_empty(), "{:?}", d.instances);
+    assert_eq!(d.parts.iter().map(|p| p.id).collect::<Vec<_>>(), vec![6]);
     assert_eq!(
-        d.sid, 8,
-        "the counter keeps the ids handed out to the slots that went"
+        d.instances
+            .iter()
+            .map(|i| (i.id, i.part))
+            .collect::<Vec<_>>(),
+        vec![(8, 6)]
     );
+    assert_eq!(d.sid, 8);
 }
 
 #[test]
@@ -183,7 +184,7 @@ fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
 }
 
 #[test]
-fn a_part_tab_on_a_renumbered_part_shape_is_dropped() {
+fn a_part_tab_follows_its_renumbered_part_shape() {
     let mut f = shapes::blank_project();
     let tool = f.data.tools[0].id.clone();
     f.data.ops.push(putiacnc_core::model::Operation {
@@ -219,9 +220,15 @@ fn a_part_tab_on_a_renumbered_part_shape_is_dropped() {
         d.parts[0].loops[0].id, 5,
         "the Part shape that repeats a top-level id is renumbered"
     );
-    // characterization: current behaviour, see `parts::repair_refs`: the Part tab still names id 2, which is now a top-level
-    // shape, so it is dropped as naming no shape of the Part.
-    assert!(d.parts[0].tabs.is_empty());
+    // fixed (phase-0 baseline F6, decision M10): the Part tab follows its shape to the new id and is kept
+    assert_eq!(
+        d.parts[0]
+            .tabs
+            .iter()
+            .map(|t| (t.op, t.s))
+            .collect::<Vec<_>>(),
+        vec![(1, 5)]
+    );
 }
 
 #[test]

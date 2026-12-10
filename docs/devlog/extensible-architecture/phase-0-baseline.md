@@ -100,23 +100,47 @@ listed under outstanding (§8).
 
 ## 4. Findings (deduplicated across the inventories)
 
-"Pinned" means a committed test asserts today's behaviour. "Verified" means read in code. "Inference" means not executed. Each
-finding needs a separate PR that is allowed to change behaviour. No finding is fixed here.
+"Pinned" means a committed test asserts today's behaviour. "Verified" means read in code. "Inference" means not executed. The
+inventory commits fixed no finding. Afterwards F1 was fixed by #100, and F2–F10 were fixed in this PR's follow-up commit, each with
+the test that pinned it flipped to the new behaviour (see "Fixed after the inventory" below the table). F11–F23 stay on the roadmap.
 
 ### Safety and data loss
 
 | # | Finding | Status | Where |
 |---|---|---|---|
-| F1 | **GUI Save drops the second tools.** The saved project keeps only tools named in `p.tool`. `tool2` (V-carve flat floor, inlay flat, relief roughing) and `rest` (pocket rest, relief detail) are left out. Elsewhere, or with the CLI, the program changes: "flat end mill is not in the tool list", "rest machining skipped". | verified (`gui/src/app/files.rs:608`); GUI-only, no core test possible until the save transform moves to core (slice 8.5) | persistence §1f |
-| F2 | **Old positional tabs: the part is cut free and the warning disappears after one save.** | pinned (`arch_persistence::old_positional_tabs_…`) | persistence L-04 |
-| F3 | **Scoped undo does not detect conflicts**, and repairs after undo/redo are not recorded. A Drawing undo of a mixed step overwrites later operation-only steps. A drawing undo then redo permanently loses a tab added later. | pinned (`arch_history`) | R3.0 §5.3 |
-| F4 | **Undo lowers `oid`**, so an undone operation id is handed out again. A surviving Drawing redo can then link shapes to a different operation. | pinned (reuse); the re-link scenario is inference | R2.0 F3, §6.3 |
-| F5 | **Layer ids are `max+1` and `p.layers` is not repaired after undo or load**, so an operation can silently start cutting a new layer that reused an id. | pinned on load (`arch_settings`); after undo it is inference | R2.0 G5 |
-| F6 | **`ids::normalize` renumbers a colliding Part but not `PartInstance.part` / `PartTabPt.s`.** Load then silently deletes the Part and its instances, or drops the Part tab. | pinned (`arch_ids`) | R2.0 §6 |
-| F7 | **Duplicate or zero operation ids are never normalized.** Two operations with one id both cut the shapes linked to it. | pinned (`arch_history::duplicate_operation_ids_are_kept_on_load`) | R2.0 G1 |
-| F8 | **A missing operation `type` silently becomes Outside profile.** An unknown type is refused. | verified (`model.rs:612`) | persistence P12 |
-| F9 | **Config files that fail to parse are overwritten with defaults.** Presets live in `settings.json`, so one bad preset wipes the settings; an unreadable tool library is replaced by the starter library. | verified (`gui/src/prefs.rs:101-117`, `gui/src/toolmgr.rs:24`) | persistence §1c–1d |
-| F10 | **For an unknown `Stock.zm`, the setup sheet says "top surface" while the G-code uses height mode.** | verified (`setupsheet.rs:92` vs `toolpath/mod.rs:374`) | R2.0 F7 |
+| F1 | **GUI Save drops the second tools.** The saved project keeps only tools named in `p.tool`. `tool2` (V-carve flat floor, inlay flat, relief roughing) and `rest` (pocket rest, relief detail) are left out. Elsewhere, or with the CLI, the program changes: "flat end mill is not in the tool list", "rest machining skipped". | **fixed** by #100 (`tests/save_tools.rs`) | persistence §1f |
+| F2 | **Old positional tabs: the part is cut free and the warning disappears after one save.** | **fixed** (M9): evenly spaced tabs, note reworded (`arch_persistence::old_positional_tabs_become_evenly_spaced_tabs_…`) | persistence L-04 |
+| F3 | **Scoped undo does not detect conflicts**, and repairs after undo/redo are not recorded. A Drawing undo of a mixed step overwrites later operation-only steps. A drawing undo then redo permanently loses a tab added later. | **fixed** (M1): the drawing scope refuses such a step (`arch_history::a_drawing_undo_refuses_…`, `…_would_drop_a_later_tab_is_refused`) | R3.0 §5.3 |
+| F4 | **Undo lowers `oid`**, so an undone operation id is handed out again. A surviving Drawing redo can then link shapes to a different operation. | **fixed** (M3): `restore` keeps the larger `oid` (`arch_history::undo_never_lowers_the_operation_counter_…`) | R2.0 F3, §6.3 |
+| F5 | **Layer ids are `max+1` and `p.layers` is not repaired after undo or load**, so an operation can silently start cutting a new layer that reused an id. | **fixed** (M3): `repair_refs` forgets missing layers (`arch_settings::a_layer_that_does_not_exist_is_forgotten_…`) | R2.0 G5 |
+| F6 | **`ids::normalize` renumbers a colliding Part but not `PartInstance.part` / `PartTabPt.s`.** Load then silently deletes the Part and its instances, or drops the Part tab. | **fixed** (M10): references follow the renumbered Part or Part shape (`arch_ids`, `ids::tests`) | R2.0 §6 |
+| F7 | **Duplicate or zero operation ids are never normalized.** Two operations with one id both cut the shapes linked to it. | **fixed** (M5): refused on load (`arch_history::duplicate_or_missing_operation_ids_are_refused_on_load`) | R2.0 G1 |
+| F8 | **A missing operation `type` silently becomes Outside profile.** An unknown type is refused. | **fixed** (M11): refused on load (`arch_persistence`) | persistence P12 |
+| F9 | **Config files that fail to parse are overwritten with defaults.** Presets live in `settings.json`, so one bad preset wipes the settings; an unreadable tool library is replaced by the starter library. | **fixed** (M12): set aside as `<name>.unreadable` with a warning (`persist::tests`) | persistence §1c–1d |
+| F10 | **For an unknown `Stock.zm`, the setup sheet says "top surface" while the G-code uses height mode.** | **fixed**: the sheet decides like `Stock::top_z` (`setupsheet::tests`) | R2.0 F7 |
+
+#### Fixed after the inventory
+
+The maintainer decisions of §6 were applied as recommended, in one follow-up commit on this branch. Each pinned test was rewritten
+to the new behaviour and says `fixed (phase-0 baseline Fn, decision Mn)`. No golden file changed.
+
+- **F2 (M9).** `load_project` clears the manual tab list of an operation whose old positional tabs (`l` keys) could not be kept,
+  so the operation falls back to evenly spaced tabs instead of cutting the part free. The note now says so. This converts an old
+  value into a current one, which AGENTS.md "No legacy readers" otherwise forbids: it is the fail-safe choice for a part that
+  would be cut loose, and it is flagged for review in the PR.
+- **F3 (M1).** `History::next` refuses a drawing-scope step that changed both parts while a later rest-only step is still on the
+  list (the Edit menu takes them back in order). `Document::step` also refuses a drawing step after which the reference repair
+  would change the rest, such as dropping a later manual tab. `Document::step_refused` and `why::drawing_step` tell the toolbar
+  why; the GUI shows a warning.
+- **F4 (M3).** `history::restore` keeps the larger `oid`, like `sid`; `oid` left the rest half of `history::parts`.
+- **F5 (M3).** `shapes::repair_refs` forgets a shape's, an operation's and the active layer reference to a layer that is gone.
+- **F6 (M10).** `ids::normalize` points instances at their renumbered Part, and Part tabs at their renumbered Part shape, when no
+  other Part (shape) kept the old id.
+- **F7 (M5), F8 (M11).** `load_project` refuses an operation with id 0, a repeated id, and an operation without a type, naming
+  the operation by its place.
+- **F9 (M12).** `persist::read_config` moves an unreadable `settings.json` or `tool-libraries.json` aside to
+  `<name>.unreadable` (then `-2`, ...); the app starts from the defaults and says where the file went.
+- **F10.** `setupsheet::z_zero` decides like `Stock::top_z`: only `"top"` is the top surface.
 
 ### Semantics and architecture
 

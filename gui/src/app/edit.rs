@@ -119,7 +119,13 @@ impl App {
         ugs.sort_unstable();
         ugs.dedup();
         let stepped = if undo { self.doc.undo(s) } else { self.doc.redo(s) };
-        let Some(c) = stepped else { return };
+        let Some(c) = stepped else {
+            if self.doc.step_refused(s, undo) {
+                let msg = if undo { tr("This drawing change cannot be undone on its own: later changes to the operations depend on it. Use Undo in the Edit menu.") } else { tr("This drawing change cannot be redone on its own: the operations have changed since. Use Redo in the Edit menu.") };
+                self.say(crate::app::Level::Warning, msg.into());
+            }
+            return;
+        };
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
         let d = self.doc.data();

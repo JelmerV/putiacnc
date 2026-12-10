@@ -88,8 +88,10 @@ fn diagram(data: &ProjectData) -> String {
     s + "</svg>"
 }
 
+/// Where Z0 is, in the words of the setup sheet. Decided like the G-code (`Stock::top_z`): `"top"` is the top surface and any other
+/// value, unknown ones included, is `zh` above the bottom.
 fn z_zero(st: &crate::model::Stock, units: Units) -> String {
-    if st.zm == "h" { tr_f("{h} above the bottom of the stock", &[("h", &len(st.zh, units))]) } else { tr("the top surface of the stock").into() }
+    if st.zm != "top" { tr_f("{h} above the bottom of the stock", &[("h", &len(st.zh, units))]) } else { tr("the top surface of the stock").into() }
 }
 
 /// The setup sheet of a job: `parts` are its programs (the main one first, then the separate plug pieces) as `generate_parts` makes them.
@@ -228,6 +230,17 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
 mod tests {
     use super::*;
     use crate::pieces::generate_parts;
+
+    #[test]
+    fn z_zero_follows_the_gcode_for_every_mode() {
+        let mut st = shapes::blank_project().data.stock;
+        st.zh = 2.0;
+        for (zm, top) in [("top", true), ("h", false), ("bottom", false), ("", false)] {
+            st.zm = zm.into();
+            assert_eq!(st.top_z() == 0.0, top, "{zm:?}");
+            assert_eq!(z_zero(&st, Units::Metric).contains("top surface"), top, "{zm:?}: the sheet must say what the G-code does");
+        }
+    }
 
     fn sheet(units: Units, inch: bool) -> String {
         let mut f = shapes::blank_project();

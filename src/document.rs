@@ -17,7 +17,7 @@ use std::sync::Arc;
 pub struct Changed {
     /// The drawing: shapes, groups, layers, the active layer, live arrays, relief, backdrop.
     pub drawing: bool,
-    /// The rest: stock, job, machine, operations, cutters, clamps, notes, `oid`.
+    /// The rest: stock, job, machine, operations, cutters, clamps, notes. (The id counters `sid` and `oid` are in neither part: undo never lowers them.)
     pub rest: bool,
 }
 
@@ -210,14 +210,33 @@ impl Document {
         }
     }
 
-    /// One undo step of `scope`. Closes an open continuous step first; afterwards ids are normalized (the shape-id counter is
-    /// never lowered), dangling references repaired and the selection pruned to shapes that still exist.
+    /// One undo step of `scope`. Closes an open continuous step first; afterwards ids are normalized (the id counters are
+    /// never lowered), dangling references repaired and the selection pruned to shapes that still exist. `None` when there is
+    /// nothing to undo and when the step is refused ([`Document::step_refused`]).
     pub fn undo(&mut self, scope: Scope) -> Option<Changed> { self.step(scope, true) }
     /// One redo step of `scope`, like [`Document::undo`].
     pub fn redo(&mut self, scope: Scope) -> Option<Changed> { self.step(scope, false) }
 
+    /// True when a step of `scope` is on the list but [`Document::undo`] (or redo) refuses it: [`History::next`] refuses it, or it
+    /// is a drawing step after which the reference repair would change the rest. Such a step takes away a shape that a manual tab
+    /// or another reference of the rest points at; the repair would drop that reference, and since a drawing redo puts back only
+    /// the drawing, it would not come back. The Edit menu (`Scope::All`) takes such a step back together with the rest.
+    pub fn step_refused(&mut self, scope: Scope, undo: bool) -> bool {
+        self.end_continuous();
+        self.hist.blocked(scope, undo) || self.repair_touches_rest(scope, undo)
+    }
+
+    fn repair_touches_rest(&mut self, scope: Scope, undo: bool) -> bool {
+        if scope != Scope::Drawing { return false; }
+        let Some(stepped) = self.hist.preview(&self.file.data, scope, undo) else { return false };
+        let mut repaired = stepped.clone();
+        Self::fix_up(&mut repaired);
+        !history::rest_eq(&repaired, &stepped)
+    }
+
     fn step(&mut self, scope: Scope, undo: bool) -> Option<Changed> {
         self.end_continuous();
+        if self.repair_touches_rest(scope, undo) { return None; }
         let fp0 = self.fingerprints();
         if !self.hist.step(&mut self.file.data, scope, undo) { return None; }
         Self::fix_up(&mut self.file.data);

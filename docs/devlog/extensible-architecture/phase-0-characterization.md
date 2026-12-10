@@ -8,9 +8,10 @@ Added by the coordinator after the table below was written:
 
 | file | test | behaviour pinned |
 |---|---|---|
-| arch_persistence | old_positional_tabs_cut_no_tabs_and_the_warning_is_gone_after_one_save | old `tabPts[].l` anchors become an empty manual list; the profile then cuts exactly like no tabs while `tabs` stays on; after one save `old_tab_note` finds nothing |
-| arch_history | undo_lowers_the_operation_counter_so_an_undone_operation_id_is_handed_out_again | undo All restores `oid`; the next `add_operation` reuses the undone operation id |
-| arch_history | duplicate_operation_ids_are_kept_on_load | two operations with one id survive load unchanged |
+| arch_persistence | old_positional_tabs_become_evenly_spaced_tabs_and_stay_so_after_a_save | **fixed (F2)**: old `tabPts[].l` anchors are dropped and the manual list cleared, so the profile cuts evenly spaced tabs; after one save `old_tab_note` finds nothing |
+| arch_persistence | an_operation_without_a_type_refuses_the_file_and_names_it | **fixed (F8)**: a missing `type` refuses the file ("Operation 2 has no type.") |
+| arch_history | undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_handed_out_again | **fixed (F4)**: undo keeps the larger `oid`; the next `add_operation` takes a new id |
+| arch_history | duplicate_or_missing_operation_ids_are_refused_on_load | **fixed (F7)**: a repeated or zero operation id refuses the file, naming the operation |
 | history_memory | snapshot_history_is_capped_and_whole_project | 60-step cap, every step a whole-project snapshot, a gesture is one step |
 
 | test | behaviour pinned |
@@ -39,10 +40,10 @@ Added by the coordinator after the table below was written:
 |---|---|
 | the_shape_id_counter_survives_deletion_save_and_load_so_no_id_is_reused | delete keeps sid; save/load keeps sid; `ids::fresh` after reload returns max+1 of the old high-water mark |
 | undo_keeps_the_counter_and_a_reopened_document_has_no_history | undo never lowers sid; sid saved with no shapes; `Document::new` has empty history |
-| colliding_ids_across_collections_are_renumbered_in_slot_order | shape 5 / Part 5 / Part shape 5 / instance 5 -> 5,6,7,8, sid 8; `instance.part` NOT remapped (S5) |
-| loading_a_part_whose_id_collides_with_a_shape_loses_the_part_and_its_instance | same file through load: Part and instance silently dropped (S5) |
+| colliding_ids_across_collections_are_renumbered_in_slot_order | shape 5 / Part 5 / Part shape 5 / instance 5 -> 5,6,7,8, sid 8; **fixed (F6)**: `instance.part` follows to 6 (S5) |
+| loading_a_part_whose_id_collides_with_a_shape_keeps_the_part_and_its_instance | same file through load: **fixed (F6)**, Part 6 and its instance are kept (S5) |
 | a_tab_on_a_repeated_shape_id_stays_with_the_first_shape | duplicate shape ids: first keeps id, tab stays on it, second -> 8 |
-| a_part_tab_on_a_renumbered_part_shape_is_dropped | Part shape colliding with a top-level id is renumbered; its PartTabPt silently dropped (S6) |
+| a_part_tab_follows_its_renumbered_part_shape | Part shape colliding with a top-level id is renumbered; **fixed (F6)**: its PartTabPt follows it (S6) |
 | the_shared_id_space_counts_shapes_parts_part_shapes_and_instances | parts fixture: all_ids = {1..8}; fresh -> 9 |
 | expanded_ids_are_a_fixed_hash_of_where_the_shape_came_from | exact `expanded_id` values for 4 inputs (FNV-1a over le bytes, top bit set) |
 | expansion_provenance_maps_every_synthetic_shape_back_to_its_source | every synthetic id = expanded_id(inst/0, arr, col, row, src); provenance names existing shape/instance/array; counts (1 own, 2 array copies, 16 instance shapes); ids unique |
@@ -54,8 +55,8 @@ Added by the coordinator after the table below was written:
 ## tests/arch_history.rs (Document undo/redo, dirty, syncs, gestures)
 | test | behaviour pinned |
 |---|---|
-| a_drawing_undo_of_a_mixed_step_also_reverts_a_later_project_step | Scope::Drawing undo of a Both step under a later Project step reverts that later Project change too; the later step stays and, undone, revives step 1's rest values (S7) |
-| a_drawing_undo_drops_a_later_tab_and_redo_does_not_bring_it_back | drawing undo removes shape -> fix-up drops a tab from a later Project step (Changed.rest=true); drawing redo restores shape but not the tab (S8) |
+| a_drawing_undo_refuses_a_mixed_step_while_a_later_project_step_is_there | **fixed (F3)**: Scope::Drawing refuses a Both step under a later Project step (`History::blocked`); Scope::All takes both back in order (S7) |
+| a_drawing_undo_that_would_drop_a_later_tab_is_refused | **fixed (F3)**: a drawing step whose fix-up would change the rest (drop a later tab) is refused (`Document::step_refused`) (S8) |
 | a_new_edit_forgets_the_redo_steps_of_its_own_part_only | rest edit keeps Drawing redo, drawing edit keeps Project redo, mixed edit clears all |
 | a_kept_drawing_redo_after_a_rest_edit_restores_only_the_drawing | kept drawing redo does not overwrite the newer rest edit |
 | nothing_to_step_returns_none_and_changes_nothing | empty/out-of-scope undo/redo -> None, no version bump, not dirty |
@@ -89,7 +90,7 @@ Added by the coordinator after the table below was written:
 | the_active_operation_after_a_removal_is_the_previous_one_but_after_a_repair_the_first | remove_operation -> previous op; repair_refs -> first op (two different policies) |
 | deleting_a_shape_through_the_document_drops_its_tabs_and_undo_brings_both_back | under both scopes |
 | removing_a_layer_unlinks_operations_and_moves_shapes_and_undo_reverts_it_whole | remove_layer is a Both step; Drawing undo restores op.layers too |
-| an_operations_layer_that_does_not_exist_is_kept_on_load_and_cuts_a_later_layer_of_that_id | stale op.layers / shape.lay kept on load; next add_layer reuses the id and the op cuts it (S16) |
+| a_layer_that_does_not_exist_is_forgotten_on_load_and_a_later_layer_of_that_id_is_not_cut | **fixed (F5)**: stale op.layers / shape.lay / active_layer are forgotten on load; a reused layer id is not cut (S16) |
 | edit_operation_shapes_replace_unlinks_part_shapes_outside_the_selection | Replace unlinks all unselected Part shapes and drops the op's Part tabs; act = op |
 | a_part_defined_by_hand_round_trips_its_tabs_and_links | hand-built Part/instance/PartTabPt round-trip exactly |
 

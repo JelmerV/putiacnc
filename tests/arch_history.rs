@@ -40,7 +40,7 @@ fn kinds(d: &Document) -> Vec<Option<Kind>> {
 }
 
 #[test]
-fn a_drawing_undo_of_a_mixed_step_also_reverts_a_later_project_step() {
+fn a_drawing_undo_refuses_a_mixed_step_while_a_later_project_step_is_there() {
     let mut d = doc();
     let w0 = d.data().stock.w;
     let depth0 = d.data().ops[0].p.depth;
@@ -52,32 +52,29 @@ fn a_drawing_undo_of_a_mixed_step_also_reverts_a_later_project_step() {
     // step 2: the rest only
     d.edit(Some("Depth"), |p| p.ops[0].p.depth = 7.0);
     assert_eq!(kinds(&d), vec![Some(Kind::Both), Some(Kind::Project)]);
-    let c = d.undo(Scope::Drawing).unwrap();
-    assert_eq!(
-        c,
-        Changed {
-            drawing: true,
-            rest: true
-        }
-    );
-    // characterization: current behaviour, see `History::step` + `history::restore`: a Kind::Both step restores the whole rest
-    // from its snapshot, so the later Project step's depth is reverted too, while that step stays on the undo list.
-    assert_eq!(d.data().loops.len(), 1);
-    assert_eq!(d.data().stock.w, w0);
-    assert_eq!(
-        d.data().ops[0].p.depth,
-        depth0,
-        "the later depth change is gone as well"
-    );
-    assert_eq!(kinds(&d), vec![Some(Kind::Project)]);
-    // undoing the remaining Project step now puts back the rest as it was before it: the stock width of the undone step 1
+    // fixed (phase-0 baseline F3, decision M1): putting back step 1's rest would revert the later depth too, so the drawing
+    // scope refuses the step and says why; nothing changes
+    let before = d.data().clone();
+    assert!(!d.history().can_undo(Scope::Drawing));
+    assert!(d.history().blocked(Scope::Drawing, true));
+    assert_eq!(d.history().next_label(d.data(), Scope::Drawing, true), None);
+    assert!(d.undo(Scope::Drawing).is_none());
+    assert!(d.step_refused(Scope::Drawing, true));
+    assert_eq!(d.data(), &before);
+    assert_eq!(kinds(&d), vec![Some(Kind::Both), Some(Kind::Project)]);
+    // the Edit menu takes both back in order, and each comes back whole
     d.undo(Scope::All).unwrap();
-    // characterization: current behaviour, see above: the Project step's snapshot holds step 1's stock width, so it comes back
-    // although step 1 itself is undone.
-    assert_eq!(d.data().stock.w, w0 + 10.0);
-    assert_eq!(d.data().ops[0].p.depth, depth0);
-    assert_eq!(d.data().loops.len(), 1);
-    // and redo of both brings the end state back
+    d.undo(Scope::All).unwrap();
+    assert_eq!(
+        (
+            d.data().loops.len(),
+            d.data().stock.w,
+            d.data().ops[0].p.depth
+        ),
+        (1, w0, depth0)
+    );
+    // with step 2 on the redo list a drawing redo of step 1 is allowed: nothing later in that list is skipped
+    assert!(d.history().can_redo(Scope::Drawing));
     d.redo(Scope::All).unwrap();
     d.redo(Scope::All).unwrap();
     assert_eq!(
@@ -91,36 +88,37 @@ fn a_drawing_undo_of_a_mixed_step_also_reverts_a_later_project_step() {
 }
 
 #[test]
-fn a_drawing_undo_drops_a_later_tab_and_redo_does_not_bring_it_back() {
+fn a_drawing_undo_that_would_drop_a_later_tab_is_refused() {
     let mut d = doc();
     // step 1, drawing: a new circle already cut by the profile
     d.edit(Some("Add circle"), |p| p.loops.push(circle(2, 1)));
     // step 2, rest: a manual tab on that circle
-    d.edit(Some("Tab"), |p| {
-        p.ops[0].p.tab_pts = Some(vec![TabPt {
-            s: 2,
-            u: 0.5,
-            v: 0.0,
-        }])
-    });
+    let tab = vec![TabPt {
+        s: 2,
+        u: 0.5,
+        v: 0.0,
+    }];
+    d.edit(Some("Tab"), |p| p.ops[0].p.tab_pts = Some(tab.clone()));
     assert_eq!(kinds(&d), vec![Some(Kind::Drawing), Some(Kind::Project)]);
-    let c = d.undo(Scope::Drawing).unwrap();
-    // the reference repair after the step drops the tab on the shape that went, and the step says the rest changed
-    assert_eq!(
-        c,
-        Changed {
-            drawing: true,
-            rest: true
-        }
-    );
-    assert_eq!(d.data().ops[0].p.tab_pts.as_deref(), Some(&[][..]));
-    d.redo(Scope::Drawing).unwrap();
-    assert_eq!(d.data().loops.len(), 2, "the circle is back");
-    // characterization: current behaviour, see `Document::step` (fix-up after the step is not recorded in either list): the
-    // redo restores the drawing only, so the tab removed by the repair stays removed.
-    assert_eq!(d.data().ops[0].p.tab_pts.as_deref(), Some(&[][..]));
-    // the Project step that placed the tab is still on the undo list; undoing it puts back the rest from before it (no tab)
-    assert!(d.history().can_undo(Scope::All));
+    // fixed (phase-0 baseline F3): the reference repair after the step would drop the tab, and a drawing redo would not bring
+    // it back, so the step is refused and nothing changes
+    let before = d.data().clone();
+    assert!(d.undo(Scope::Drawing).is_none());
+    assert!(d.step_refused(Scope::Drawing, true));
+    assert_eq!(d.data(), &before);
+    assert_eq!(d.data().ops[0].p.tab_pts.as_ref(), Some(&tab));
+    // the Edit menu undoes the tab, then the circle; redo brings both back
+    d.undo(Scope::All).unwrap();
+    d.undo(Scope::All).unwrap();
+    assert_eq!(d.data().loops.len(), 1);
+    d.redo(Scope::All).unwrap();
+    d.redo(Scope::All).unwrap();
+    assert_eq!(d.data().ops[0].p.tab_pts.as_ref(), Some(&tab));
+    // a drawing step that leaves the rest alone is still taken
+    d.edit(Some("Another circle"), |p| p.loops.push(circle(3, 0)));
+    assert!(!d.step_refused(Scope::Drawing, true));
+    assert!(d.undo(Scope::Drawing).is_some());
+    assert_eq!(d.data().loops.len(), 2);
 }
 
 #[test]
@@ -492,7 +490,7 @@ fn every_edit_runs_the_load_fix_ups() {
 }
 
 #[test]
-fn undo_lowers_the_operation_counter_so_an_undone_operation_id_is_handed_out_again() {
+fn undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_handed_out_again() {
     let mut d = doc();
     let sel: BTreeSet<u64> = [1].into_iter().collect();
     let (first, _) = d.edit(Some("add"), |p| {
@@ -501,28 +499,33 @@ fn undo_lowers_the_operation_counter_so_an_undone_operation_id_is_handed_out_aga
     let first = first.expect("an operation is added");
     assert_eq!(d.data().oid, 2);
     d.undo(Scope::All);
-    // characterization: current behaviour, see `history::restore`, which puts `oid` back with the rest of the project
-    // (unlike `sid`, which only grows), and `add_operation`, which allocates `max(oid, ids) + 1`.
-    assert_eq!(d.data().oid, 1);
+    // fixed (phase-0 baseline F4, decision M3): `history::restore` keeps the larger `oid`, like `sid`
+    assert_eq!(d.data().oid, 2);
     let (second, _) = d.edit(Some("add"), |p| {
         shapes::add_operation(p, &sel, putiacnc_core::opkind::OpKind::Drill)
     });
-    assert_eq!(
+    assert_ne!(
         second.expect("an operation is added"),
         first,
-        "the same operation id is used for a different operation"
+        "an id once handed out is not handed out again"
     );
 }
 
 #[test]
-fn duplicate_operation_ids_are_kept_on_load() {
+fn duplicate_or_missing_operation_ids_are_refused_on_load() {
     let mut f = doc().file().clone();
     let mut twin = f.data.ops[0].clone();
     twin.name = "twin".into();
     f.data.ops.push(twin);
-    let back = putiacnc_core::load_project(&putiacnc_core::save_project(&f).unwrap()).unwrap();
-    // characterization: current behaviour, see `ids::normalize`, which manages shape/Part/instance ids only: two
-    // operations with one id both claim every shape linked to that id.
-    assert_eq!(back.data.ops.len(), 2);
-    assert_eq!(back.data.ops[0].id, back.data.ops[1].id);
+    // fixed (phase-0 baseline F7, decision M5): two operations with one id would both claim every shape linked to it
+    let err = putiacnc_core::load_project(&putiacnc_core::save_project(&f).unwrap()).unwrap_err();
+    assert_eq!(
+        err,
+        "Operation 2 has the id 1, which an earlier operation has too."
+    );
+    f.data.ops[1].id = 0;
+    let err = putiacnc_core::load_project(&putiacnc_core::save_project(&f).unwrap()).unwrap_err();
+    assert_eq!(err, "Operation 2 has no id.");
+    f.data.ops[1].id = 2;
+    assert!(putiacnc_core::load_project(&putiacnc_core::save_project(&f).unwrap()).is_ok());
 }

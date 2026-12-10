@@ -179,6 +179,45 @@ pub fn try_lock_file(path: &Path) -> Result<FileLock, fs::TryLockError> {
     Ok(FileLock { _file: file })
 }
 
+/// A config file that is there but could not be read: where it was put aside, so that the next save does not overwrite it, and why.
+#[derive(Debug)]
+pub struct SetAside {
+    /// The config file.
+    pub file: PathBuf,
+    /// Where it is now; `None` when it could not be moved or copied either (the next save then replaces it).
+    pub kept: Option<PathBuf>,
+    /// Why it could not be read.
+    pub error: String,
+}
+
+/// Reads the config file at `path` with `parse`. `Ok(None)` when there is no file. A file that cannot be read or parsed is not
+/// left for the next save to overwrite with defaults: it is renamed to `<name>.unreadable` (`<name>.unreadable-2` and so on when
+/// that is taken), and the error says where it went.
+pub fn read_config<T>(
+    path: &Path,
+    parse: impl FnOnce(&str) -> Result<T, String>,
+) -> Result<Option<T>, SetAside> {
+    let error = match fs::read_to_string(path) {
+        Ok(s) => match parse(&s) {
+            Ok(v) => return Ok(Some(v)),
+            Err(e) => e,
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => e.to_string(),
+    };
+    Err(SetAside { file: path.to_path_buf(), kept: set_aside(path), error })
+}
+
+/// Moves `path` to the first free `<name>.unreadable[-n]` next to it (copies it when it cannot be moved).
+fn set_aside(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    let to = (1..1000)
+        .map(|n| if n == 1 { format!("{name}.unreadable") } else { format!("{name}.unreadable-{n}") })
+        .map(|f| path.with_file_name(f))
+        .find(|p| fs::symlink_metadata(p).is_err())?;
+    if fs::rename(path, &to).is_ok() || fs::copy(path, &to).is_ok() { Some(to) } else { None }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,6 +234,28 @@ mod tests {
         let mut v: Vec<String> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         v.sort();
         v
+    }
+
+    #[test]
+    fn an_unreadable_config_file_is_set_aside_and_never_overwritten() {
+        let d = temp_dir("config");
+        let p = d.join("settings.json");
+        let parse = |s: &str| serde_json::from_str::<serde_json::Value>(s).map_err(|e| e.to_string());
+        assert!(matches!(read_config(&p, parse), Ok(None)), "no file is no error");
+        fs::write(&p, "{\"ok\": true}").unwrap();
+        assert!(matches!(read_config(&p, parse), Ok(Some(_))));
+        fs::write(&p, "{ broken").unwrap();
+        let e = read_config(&p, parse).unwrap_err();
+        assert_eq!(e.kept.as_deref(), Some(d.join("settings.json.unreadable").as_path()));
+        assert!(!e.error.is_empty());
+        assert_eq!(fs::read_to_string(d.join("settings.json.unreadable")).unwrap(), "{ broken");
+        assert!(!p.exists(), "the next save writes a new file and the old one stays aside");
+        // a second bad file does not replace the first one set aside
+        fs::write(&p, "also broken").unwrap();
+        let e = read_config(&p, parse).unwrap_err();
+        assert_eq!(e.kept.as_deref(), Some(d.join("settings.json.unreadable-2").as_path()));
+        assert_eq!(entries(&d), vec!["settings.json.unreadable", "settings.json.unreadable-2"]);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
