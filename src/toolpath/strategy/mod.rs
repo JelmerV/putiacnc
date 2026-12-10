@@ -2,7 +2,7 @@
 use crate::opkind::OpKind;
 use crate::clip::{self, Path};
 use crate::i18n::tr_f;
-use crate::model::{LoopData, Machine, Operation, ProjectData, Tool, Units};
+use crate::model::{Tool, Units};
 use super::oppath::{Cancel, GenError, OpPath};
 use super::plan::{finish_depths, OpCtx};
 use super::{air_lift, custom_tool, no_shapes_note, num, to_fixed, TabMark, ToolGeo};
@@ -19,24 +19,7 @@ pub(super) mod profile;
 pub(super) mod relief;
 pub(super) mod vcarve;
 
-/// The tools an operation references (after `Machine::hold`, before the operation's own custom feeds).
-#[derive(Clone, Copy)]
-pub struct OpTools<'a> {
-    pub main: Option<&'a Tool>,
-    pub second: Option<&'a Tool>,
-    pub detail: Option<&'a Tool>,
-}
-
-/// Everything a strategy reads for one operation.
-pub struct OpInput<'a> {
-    pub k: usize,
-    pub op: &'a Operation,
-    pub shapes: Vec<&'a LoopData>,
-    pub tools: OpTools<'a>,
-    pub data: &'a ProjectData,
-    pub machine: &'a Machine,
-    pub units: Units,
-}
+pub use super::input::OpInput;
 
 /// Expensive, position-free output of `Strategy::prepare` (cached per operation key).
 pub struct Prepared {
@@ -113,7 +96,7 @@ pub trait Strategy: Send + Sync {
     /// Checks and expensive, position-free work (offsets, rings, rasters). Pure: same input gives same result on any thread.
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError>;
     /// From where the tool is (`from`), plans the order, start points, cuts and dressups as an `OpPath`.
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError>;
+    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], cancel: &Cancel) -> Result<Planned, GenError>;
 }
 
 /// All registered operation strategies. Every `OpKind` maps to exactly one strategy here.
@@ -141,7 +124,7 @@ pub(super) fn find(kind: OpKind, op_index: usize) -> Result<&'static dyn Strateg
 /// Shared preamble for cutting operations (`profile`, `pocket`, `vcarve`, `drill`, `inlay`/`plug`):
 /// shape filtering, tool validation, custom feeds, contours, depths and `OpCtx`.
 pub(super) struct CutSetup<'a> {
-    pub(super) mine: Vec<&'a LoopData>,
+    pub(super) mine: Vec<super::input::Contour<'a>>,
     pub(super) tool: Tool,
     pub(super) geo: ToolGeo,
     pub(super) rr: f64,
@@ -167,18 +150,17 @@ pub(super) fn prepare_cut<'a>(
     custom_which: &str,
     notes: &mut Vec<String>,
 ) -> Result<Option<CutSetup<'a>>, GenError> {
-    let (data, machine, o, k) = (input.data, input.machine, input.op, input.k);
+    let (env, o, k) = (&input.env, &input.params, input.k);
     let ku = input.units.factor();
     let un = input.units.name();
     let imp = input.units == Units::Imperial;
     let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
-    let st = &data.stock;
     let pre = format!("Op {}: ", k + 1);
 
     let mut mine = input.shapes.clone();
     if kind != OpKind::Drill {
         let n = mine.len();
-        mine.retain(|l| !crate::shapes::is_point(l));
+        mine.retain(|l| !l.is_point());
         if mine.len() < n {
             notes.push(tr_f("{pre}{n} drill point(s) skipped: only Drill operations use points.", &[("pre", &pre), ("n", &(n - mine.len()))]));
         }
@@ -187,20 +169,20 @@ pub(super) fn prepare_cut<'a>(
         notes.push(no_shapes_note(k));
         return Ok(None);
     }
-    let tool = input.tools.main
+    let tool = input.tools.main.as_ref()
         .ok_or_else(|| tr_f("Operation {n}: choose a tool (Manage… to create one)", &[("n", &(k + 1))]))?;
     if tool.shape == "pen" {
         return Err(tr_f("Operation {n}: a pen only draws; use a Draw operation for it, or choose a cutting tool", &[("n", &(k + 1))]).into());
     }
     // this operation's own feeds and speeds, held to the machine's limits like the tool's
-    let tool = match &o.p.custom {
-        Some(cf) => custom_tool(cf, tool, machine, notes, &pre, custom_which),
+    let tool = match &o.custom {
+        Some(cf) => custom_tool(cf, tool, &env.limits, notes, &pre, custom_which),
         None => tool.clone(),
     };
     let (dia, so, pd, feed, plunge) = (tool.dia, tool.so, tool.pd, tool.feed, tool.plunge);
-    let depth = o.p.depth;
-    let z0 = if o.p.air || data.job.air { air_lift(depth) } else { 0.0 };
-    let sz = data.job.safe + z0;
+    let depth = o.depth;
+    let z0 = if o.air || env.air { air_lift(depth) } else { 0.0 };
+    let sz = env.safe + z0;
     if !(dia > 0.0 && depth > 0.0 && pd > 0.0 && so > 0.0 && feed > 0.0 && plunge > 0.0) {
         return Err(tr_f("Operation {n}: check tool, depth and feed values", &[("n", &(k + 1))]).into());
     }
@@ -209,19 +191,19 @@ pub(super) fn prepare_cut<'a>(
     // In-place duplicates remain separate editable objects, but an identical closed contour must be cut once.
     // Feeding it twice to the even-odd region would cancel it (and duplicate on-line profile cuts).
     let mut seen_closed = std::collections::HashSet::new();
-    let closed: Vec<Path> = mine.iter().filter(|l| l.closed() && l.pts.len() / 2 > 2)
-        .filter(|l| seen_closed.insert(l.pts.as_slice())).map(|l| l.path()).collect();
+    let closed: Vec<Path> = mine.iter().filter(|l| l.closed() && l.pts().len() / 2 > 2)
+        .filter(|l| seen_closed.insert(l.pts())).map(|l| l.path()).collect();
     let open: Vec<Path> = mine.iter().filter(|l| !l.closed()).map(|l| l.path()).collect();
-    if depth > st.t { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
+    if depth > env.stock_t { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
     // drilling goes by each shape's centre; the union of the shapes (slow when there are many) is not needed
     let region = if kind == OpKind::Drill { Vec::new() } else { clip::simplify_even_odd(&closed) };
     if kind != OpKind::Online && kind != OpKind::Drill && !open.is_empty() {
         notes.push(tr_f("{pre}{n} open path(s) skipped.", &[("pre", &pre), ("n", &open.len())]));
     }
 
-    let requested_pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(pd);
+    let requested_pd = o.pass_depth.filter(|v| *v > 0.0).unwrap_or(pd);
     let (pass_target, pd) = if kind == OpKind::VCarve {
-        (depth.min(geo.z_full).min(o.p.flat.filter(|v| *v > 1e-6).unwrap_or(depth)), requested_pd.min(pd))
+        (depth.min(geo.z_full).min(o.flat.filter(|v| *v > 1e-6).unwrap_or(depth)), requested_pd.min(pd))
     } else {
         (depth, requested_pd)
     };
@@ -232,27 +214,27 @@ pub(super) fn prepare_cut<'a>(
     }
     let zs: Vec<f64> = (0..nz).map(|i| -(pass_target / nz as f64) * (i as f64 + 1.0)).collect();
     // the finishing pass of the walls (when there is one) only takes a thin layer: it may go deeper per step than the passes before it
-    let (fz, fz_limited) = finish_depths(&zs, tool.flute, o.p.f_pass);
-    let tab_h = o.p.tab_h.unwrap_or(2.0);
-    let tabs_req = o.p.tabs && (kind == OpKind::Outside || kind == OpKind::Inside || kind == OpKind::Online); // open paths on a line are cut without tabs
+    let (fz, fz_limited) = finish_depths(&zs, tool.flute, o.f_pass);
+    let tab_h = o.tab_h.unwrap_or(2.0);
+    let tabs_req = o.tabs && (kind == OpKind::Outside || kind == OpKind::Inside || kind == OpKind::Online); // open paths on a line are cut without tabs
     let tabs_on = tabs_req && tab_h > 0.0 && tab_h < depth - 1e-6;
-    let adapt = o.p.adaptive && kind == OpKind::Pocket;
-    let so = if adapt { o.p.adaptive_so.filter(|v| *v > 0.0).unwrap_or(12.0).clamp(2.0, 40.0) } else { so };
+    let adapt = o.adaptive && kind == OpKind::Pocket;
+    let so = if adapt { o.adaptive_so.filter(|v| *v > 0.0).unwrap_or(12.0).clamp(2.0, 40.0) } else { so };
     let ctx = OpCtx {
-        kind, dia, so, adapt, plunge, feed, ramp: o.p.ramp,
-        rev: (kind == OpKind::Inside || kind == OpKind::Pocket || kind == OpKind::VCarve) != (o.p.dir == "conv"),
-        helix: if o.p.helix && matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket) {
-            Some((o.p.helix_d.filter(|v| *v > 0.0).unwrap_or(100.0).clamp(20.0, 400.0), o.p.helix_a.filter(|v| *v > 0.0).unwrap_or(3.0).clamp(0.5, 45.0)))
+        kind, dia, so, adapt, plunge, feed, ramp: o.ramp,
+        rev: (kind == OpKind::Inside || kind == OpKind::Pocket || kind == OpKind::VCarve) != (o.dir == "conv"),
+        helix: if o.helix && matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket) {
+            Some((o.helix_d.filter(|v| *v > 0.0).unwrap_or(100.0).clamp(20.0, 400.0), o.helix_a.filter(|v| *v > 0.0).unwrap_or(3.0).clamp(0.5, 45.0)))
         } else { None },
         z0, sz, zs: zs.clone(),
-        tabs_on, ztab: -(depth - tab_h), tab_w: o.p.tab_w.unwrap_or(5.0), tab_n: o.p.tab_n.unwrap_or(4.0),
-        lead: if kind == OpKind::Outside || kind == OpKind::Inside { o.p.lead.filter(|r| *r > 0.0).unwrap_or(0.0) } else { 0.0 },
-        slow: if matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket) { o.p.cslow.filter(|p| *p > 0.0 && *p < 100.0).map_or(0.0, |p| p / 100.0) } else { 0.0 },
-        troch: if kind == OpKind::Pocket && !adapt && o.p.troch {
-            Some((dia * 0.2, dia * o.p.troch_so.filter(|v| *v > 0.0).unwrap_or(20.0).clamp(3.0, 60.0) / 100.0))
+        tabs_on, ztab: -(depth - tab_h), tab_w: o.tab_w.unwrap_or(5.0), tab_n: o.tab_n.unwrap_or(4.0),
+        lead: if kind == OpKind::Outside || kind == OpKind::Inside { o.lead.filter(|r| *r > 0.0).unwrap_or(0.0) } else { 0.0 },
+        slow: if matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket) { o.cslow.filter(|p| *p > 0.0 && *p < 100.0).map_or(0.0, |p| p / 100.0) } else { 0.0 },
+        troch: if kind == OpKind::Pocket && !adapt && o.troch {
+            Some((dia * 0.2, dia * o.troch_so.filter(|v| *v > 0.0).unwrap_or(20.0).clamp(3.0, 60.0) / 100.0))
         } else { None },
         corners: if matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket) {
-            match o.p.corners.as_deref() {
+            match o.corners.as_deref() {
                 Some("dogbone") => Some(super::dressup::CornerRelief::Dogbone),
                 Some("tbone") => Some(super::dressup::CornerRelief::TBone),
                 _ => None,

@@ -28,13 +28,28 @@ fn without_an_acceleration_the_time_is_length_over_feed() {
 fn an_acceleration_makes_a_job_of_short_moves_take_longer() {
     for name in ["vcarve_circle", "pocket_island", "outside_ramp"] {
         let plain = generate(&with_accel(project(name), None, 1.0), Units::Metric).unwrap();
-        let slow = generate(&with_accel(project(name), Some(50.0), 1.0), Units::Metric).unwrap();
+        let slow_data = with_accel(project(name), Some(50.0), 1.0);
+        let slow = generate(&slow_data, Units::Metric).unwrap();
         let fast = generate(&with_accel(project(name), Some(2000.0), 1.0), Units::Metric).unwrap();
         assert!(slow.time_min > fast.time_min, "{name}: {} {}", slow.time_min, fast.time_min);
         assert!(fast.time_min >= plain.time_min - 1e-9, "{name}: ramps cannot make it faster than the feed allows");
         assert!(slow.time_min > plain.time_min * 1.02, "{name}: 50 mm/s² should cost something");
-        // the G-code is the same whatever the model says
-        assert_eq!(plain.lines, slow.lines, "{name}");
+        if name == "vcarve_circle" {
+            // V-carve routing evaluates machine acceleration/rates to choose transition order and
+            // closed-loop entry points, so `slow` may pick a different safe route than `plain`.
+            assert!(putiacnc_core::verify::trace(&slow.lines).hazards.is_empty(), "{name}: slow route must be hazard-free");
+            assert!(
+                (plain.cut_len_mm - slow.cut_len_mm).abs() / plain.cut_len_mm < 0.01,
+                "{name}: cutting length must match target geometry ({} vs {})",
+                plain.cut_len_mm,
+                slow.cut_len_mm
+            );
+            let min_z = |o: &putiacnc_core::Output| o.moves.iter().filter(|m| m.cut).map(|m| m.to[2]).fold(0.0_f64, f64::min);
+            assert!((min_z(&plain) - min_z(&slow)).abs() < 1e-4, "{name}: target depth unchanged");
+        } else {
+            // Non-V-carve strategies do not consult the acceleration model: G-code stays byte-identical.
+            assert_eq!(plain.lines, slow.lines, "{name}");
+        }
     }
 }
 

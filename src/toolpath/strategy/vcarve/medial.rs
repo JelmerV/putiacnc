@@ -12,6 +12,11 @@ type Segment = [Point; 2];
 // Allow for coordinate and depth rounding in metric and imperial posts.
 const MARGIN: f64 = 0.006;
 const CHORD_TOLERANCE: f64 = 0.015;
+// Explicit resource budgets preventing runaway memory/CPU on hostile or degenerate input.
+const MAX_EDGE_SAMPLES: usize = 4_096;
+const MAX_GRAPH_NODES: usize = 100_000;
+const MAX_GRAPH_EDGES: usize = 200_000;
+const MAX_GRAPH_SAMPLES: usize = 1_000_000;
 
 fn sub(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1]]
@@ -287,24 +292,33 @@ impl Boundary {
         self.safe(a, b, radius + MARGIN, radius + MARGIN)
     }
 
-    pub(super) fn floor_path(&self, pts: &[Point], geo: &ToolGeo, depth: f64) -> Option<CutPath> {
+    /// Validates a linearly varying sharp-cone move whose endpoint radii already include `MARGIN`.
+    pub(super) fn permits_cone(&self, a: Point, b: Point, ra: f64, rb: f64) -> bool {
+        self.safe(a, b, ra, rb)
+    }
+
+    pub(super) fn floor_path(&self, pts: &[Point], geo: &ToolGeo, depth: f64, cancel: &Cancel) -> Result<Option<CutPath>, GenError> {
         let radius = geo.r_at(depth);
         let samples = Sampling {
             boundary: self,
             max_radius: radius,
         };
-        let mut path = vec![samples.point(*pts.first()?)];
+        let Some(&first) = pts.first() else { return Ok(None); };
+        let mut path = vec![samples.point(first)];
         for pair in pts.windows(2) {
+            if cancel.is_cancelled() {
+                return Err(GenError::Cancelled);
+            }
             let curve = Curve {
                 a: pair[0],
                 b: pair[1],
                 parabola: None,
             };
-            if !samples.append(&curve, 0.0, 1.0, 0, &mut path) {
-                return None;
+            if !samples.append(&curve, 0.0, 1.0, 0, &mut path, cancel)? {
+                return Ok(None);
             }
         }
-        Some(to_depths(path, geo))
+        Ok(Some(to_depths(path, geo)))
     }
 }
 
@@ -359,7 +373,13 @@ impl Sampling<'_> {
         [p[0], p[1], radius]
     }
 
-    fn append(&self, curve: &Curve, lo: f64, hi: f64, level: u32, out: &mut CutPath) -> bool {
+    fn append(&self, curve: &Curve, lo: f64, hi: f64, level: u32, out: &mut CutPath, cancel: &Cancel) -> Result<bool, GenError> {
+        if out.len() >= MAX_EDGE_SAMPLES {
+            return Ok(false);
+        }
+        if out.len().is_multiple_of(128) && cancel.is_cancelled() {
+            return Err(GenError::Cancelled);
+        }
         let a = curve.at(lo);
         let b = curve.at(hi);
         let mid = (lo + hi) / 2.0;
@@ -373,11 +393,15 @@ impl Sampling<'_> {
             && self.boundary.safe(a, b, ra, end[2])
         {
             out.push(end);
-            return true;
+            return Ok(true);
         }
-        level < 20
-            && self.append(curve, lo, mid, level + 1, out)
-            && self.append(curve, mid, hi, level + 1, out)
+        if level >= 20 {
+            return Ok(false);
+        }
+        if !self.append(curve, lo, mid, level + 1, out, cancel)? {
+            return Ok(false);
+        }
+        self.append(curve, mid, hi, level + 1, out, cancel)
     }
 }
 
@@ -445,16 +469,16 @@ fn to_depths(mut path: CutPath, geo: &ToolGeo) -> CutPath {
     path
 }
 
-pub(super) fn paths(
+pub(super) fn graphs(
     region: &[Path],
     floor_paths: &[Path],
     geo: &ToolGeo,
     depth: f64,
     keep_floor_connections: bool,
     cancel: &Cancel,
-) -> Result<Option<Vec<CutPath>>, GenError> {
+) -> Result<Option<Vec<super::graph::MedialGraph>>, GenError> {
     let floor = Boundary::new(floor_paths);
-    let mut paths = Vec::new();
+    let mut out = Vec::new();
     // Boolean regions list each exterior followed by its holes. Disconnected
     // exteriors cannot supply a closer wall inside another component.
     // Separate sweeps also bound time spent in the non-interruptible builder.
@@ -462,22 +486,26 @@ pub(super) fn paths(
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let Some(mut out) = component_paths(component, &floor, geo, depth, keep_floor_connections, cancel)? else {
+        let Some(graph) = component_graph(component, &floor, geo, depth, keep_floor_connections, cancel)? else {
             return Ok(None);
         };
-        paths.append(&mut out);
+        if !graph.edges.is_empty() {
+            out.push(graph);
+        }
     }
-    Ok((!paths.is_empty() || !floor_paths.is_empty()).then_some(paths))
+    Ok((!out.is_empty() || !floor_paths.is_empty()).then_some(out))
 }
 
-fn component_paths(
+fn component_graph(
     region: &[Path],
     floor: &Boundary,
     geo: &ToolGeo,
     depth: f64,
     keep_floor_connections: bool,
     cancel: &Cancel,
-) -> Result<Option<Vec<CutPath>>, GenError> {
+) -> Result<Option<super::graph::MedialGraph>, GenError> {
+    use super::graph::{AxisEdge, AxisNode, AxisSample, MedialGraph};
+
     let sites: Vec<[i64; 4]> = region
         .iter()
         .flat_map(|p| p.iter().zip(p.iter().cycle().skip(1)))
@@ -500,9 +528,13 @@ fn component_paths(
         max_radius: geo.r_at(depth),
     };
     let tolerance = 0.045 * geo.tn;
-    let mut degrees = vec![0; diagram.vertices().len()];
-    let mut adjacency = vec![Vec::new(); diagram.vertices().len()];
+    let v_len = diagram.vertices().len();
+    if v_len > MAX_GRAPH_NODES {
+        return Ok(None);
+    }
+    let mut degrees = vec![0; v_len];
     let mut candidates = Vec::new();
+    let mut total_samples = 0usize;
     for edge in diagram.edges() {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
@@ -555,11 +587,15 @@ fn component_paths(
             continue;
         }
         let mut path = vec![sampling.point(curve.a)];
-        if !sampling.append(&curve, 0.0, 1.0, 0, &mut path) {
+        if !sampling.append(&curve, 0.0, 1.0, 0, &mut path, cancel)? {
             return Ok(None);
         }
         if path.iter().all(|p| p[2] == 0.0) {
             continue;
+        }
+        total_samples += path.len();
+        if candidates.len() >= MAX_GRAPH_EDGES || total_samples > MAX_GRAPH_SAMPLES {
+            return Ok(None);
         }
         let (a, b) = (a.usize(), b.usize());
         degrees[a] += 1;
@@ -567,7 +603,10 @@ fn component_paths(
         candidates.push((a, b, path));
     }
 
+    let mut remap = vec![usize::MAX; v_len];
+    let mut nodes = Vec::new();
     let mut edges = Vec::new();
+    let mut optional_floor_transit: Vec<(usize, usize, CutPath)> = Vec::new();
     let mut remaining = degrees.clone();
     for (a, b, path) in candidates {
         if cancel.is_cancelled() {
@@ -590,62 +629,70 @@ fn component_paths(
             && path
                 .windows(2)
                 .all(|p| covered_by_floor(p[0], p[1], floor, &sampling, tolerance));
-        if covered_by_neighbor || covered_by_floor {
+        if covered_by_neighbor {
             remaining[a] -= 1;
             remaining[b] -= 1;
             continue;
         }
-        let index = edges.len();
-        adjacency[a].push((index, b, false));
-        adjacency[b].push((index, a, true));
-        edges.push(to_depths(path, geo));
+        if covered_by_floor {
+            remaining[a] -= 1;
+            remaining[b] -= 1;
+            // Retain non-leaf floor-covered edges as optional transit candidates (never forced
+            // cuts) if both endpoints remain active in the required engraving graph.
+            if degrees[a] > 1 && degrees[b] > 1 {
+                optional_floor_transit.push((a, b, path));
+            }
+            continue;
+        }
+        let mut map_vertex = |v: usize, xy_mm: [f64; 2]| -> usize {
+            if remap[v] == usize::MAX {
+                remap[v] = nodes.len();
+                nodes.push(AxisNode { xy_mm });
+            }
+            remap[v]
+        };
+        let from = map_vertex(a, xy(path[0]));
+        let to = map_vertex(b, xy(*path.last().unwrap()));
+        let samples: Vec<AxisSample> = path
+            .iter()
+            .map(|&p| AxisSample { xy_mm: [p[0], p[1]], clearance_mm: p[2] })
+            .collect();
+        let depths_mm: Vec<f64> = path.iter().map(|p| geo.rise(p[2])).collect();
+        edges.push(AxisEdge {
+            from,
+            to,
+            samples,
+            depths_mm,
+            required_finish: true,
+        });
     }
 
-    // Walk each component with the tool down. Backtrack along already machined
-    // edges at their proven depth, and retain the same entry for depth passes.
-    let mut used = vec![false; edges.len()];
-    let mut paths = Vec::new();
-    let mut roots: Vec<_> = (0..adjacency.len()).collect();
-    roots.sort_by_key(|&i| adjacency[i].len() != 1);
-    for root in roots {
+    // Attach optional transit edges whose endpoints both belong to active required vertices.
+    for (a, b, path) in optional_floor_transit {
         if cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let mut route = Vec::new();
-        let mut last_cut = 0;
-        let mut stack = Vec::new();
-        let mut node = root;
-        loop {
-            let candidate = adjacency[node].pop();
-            if let Some((index, next, reversed)) = candidate {
-                if used[index] {
-                    continue;
-                }
-                used[index] = true;
-                extend(&mut route, &edges[index], reversed);
-                last_cut = route.len();
-                stack.push((node, index, reversed));
-                node = next;
-            } else if let Some((previous, index, reversed)) = stack.pop() {
-                extend(&mut route, &edges[index], !reversed);
-                node = previous;
-            } else {
-                break;
-            }
+        let (from, to) = (remap[a], remap[b]);
+        if from == usize::MAX || to == usize::MAX {
+            continue;
         }
-        route.truncate(last_cut);
-        if !route.is_empty() {
-            paths.push(route);
-        }
+        let samples: Vec<AxisSample> = path
+            .iter()
+            .map(|&p| AxisSample { xy_mm: [p[0], p[1]], clearance_mm: p[2] })
+            .collect();
+        let depths_mm: Vec<f64> = path.iter().map(|p| geo.rise(p[2])).collect();
+        edges.push(AxisEdge {
+            from,
+            to,
+            samples,
+            depths_mm,
+            required_finish: false,
+        });
     }
-    Ok(Some(paths))
-}
 
-fn extend(route: &mut CutPath, edge: &CutPath, reversed: bool) {
-    let skip = usize::from(!route.is_empty());
-    if reversed {
-        route.extend(edge.iter().rev().skip(skip).copied());
-    } else {
-        route.extend(edge.iter().skip(skip).copied());
+    let graph = MedialGraph { nodes, edges };
+    if !graph.validate() {
+        return Ok(None);
     }
+    Ok(Some(graph))
 }

@@ -577,9 +577,10 @@ mod tests {
         let id = d.tools[v].id.clone();
         d.ops[0].p.tool = id;
         d.clamps.push(crate::model::Clamp { x: 10.0, y: 5.0, w: 10.0, h: 10.0, height: 20.0 });
-        let o = generate(&d, Units::Metric).unwrap();
-        assert!(o.moves.iter().any(|m| m.cut), "the v-carve cuts something");
-        assert!(run(&d, &o).iter().any(|f| f.kind == Kind::Clamp), "a V-carve through a clamp is reported");
+        // the V-carve proves every move between its cuts, the full retract included: with the clamp taller than
+        // safe Z over its entry there is no legal move, so the clamp is reported as the operation's error
+        let e = generate(&d, Units::Metric).map(|_| ()).unwrap_err();
+        assert!(e.contains("clamp 1"), "a V-carve through a clamp is reported: {e}");
     }
 
     #[test]

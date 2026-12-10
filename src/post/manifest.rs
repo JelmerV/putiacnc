@@ -404,6 +404,9 @@ impl super::Post for Package {
     fn caps(&self) -> &Caps { &self.caps }
     fn properties(&self) -> &[PropDef] { &self.props }
     fn render(&self, prog: &crate::program::Program, ctx: &super::PostCtx) -> Result<super::Rendered, PostError> { self.render_program(prog, ctx) }
+    fn render_guarded(&self, prog: &crate::program::Program, ctx: &super::PostCtx, guard: &mut dyn super::ArcGuard) -> Result<super::Rendered, PostError> {
+        self.render_program_guarded(prog, ctx, Some(guard))
+    }
     fn writes_inches(&self) -> bool { self.builtin }
     fn read_back(&self, units: crate::model::Units) -> crate::verify::ReadBack {
         use crate::verify::{Comments, Dwell, ReadBack};

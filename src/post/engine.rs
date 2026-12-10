@@ -35,6 +35,7 @@ use std::borrow::Cow;
 
 /// A fitted arc, in event terms: it replaces the cuts `first..=last`, ends at `end` and has its centre `ij` from its start (both in
 /// the output units, as the fitter read and rounded them).
+#[derive(Clone, Copy)]
 struct Fit { first: usize, last: usize, end: [f64; 2], ij: [f64; 2], cw: bool }
 
 /// What a handler sees of one event.
@@ -172,6 +173,15 @@ const MOTION: [&str; 4] = ["G0", "G1", "G2", "G3"];
 
 impl Package {
     pub(crate) fn render_program(&self, prog: &Program, ctx: &PostCtx) -> Result<Rendered, PostError> {
+        self.render_program_guarded(prog, ctx, None)
+    }
+
+    pub(crate) fn render_program_guarded(
+        &self,
+        prog: &Program,
+        ctx: &PostCtx,
+        guard: Option<&mut dyn super::ArcGuard>,
+    ) -> Result<Rendered, PostError> {
         let m = &prog.meta;
         let inch = m.units == Units::Imperial;
         let props = self.prop_values(ctx)?;
@@ -194,7 +204,7 @@ impl Package {
                                source: Vec::with_capacity(prog.events.len() + 8), planning: false, tools: &tools, tool_k: 0, scratch: String::new(),
                                script, script_notes: vec![], script_bytes: 0, dropped_dwells: 0 };
         let mut notes = Vec::new();
-        let (fits, troch_arcs, arcs) = r.plan_arcs(arcs_on, &mut notes)?;
+        let (fits, troch_arcs, arcs) = r.plan_arcs(arcs_on, guard, &mut notes)?;
 
         let ev = &prog.events;
         let mut fi = 0;
@@ -266,7 +276,12 @@ impl<'a> Renderer<'a> {
     fn err(&self, message: String) -> PostError { PostError { file: self.pkg.file.clone(), line: None, message } }
 
     /// Which runs become arcs (step 1).
-    fn plan_arcs(&mut self, arcs_on: bool, notes: &mut Vec<String>) -> Result<(Vec<Fit>, usize, usize), PostError> {
+    fn plan_arcs(
+        &mut self,
+        arcs_on: bool,
+        guard: Option<&mut dyn super::ArcGuard>,
+        notes: &mut Vec<String>,
+    ) -> Result<(Vec<Fit>, usize, usize), PostError> {
         let m = &self.prog.meta;
         if !arcs_on && m.troch.is_empty() { return Ok((vec![], 0, 0)); }
         if self.pkg.caps.arcs == ArcSupport::None {
@@ -327,6 +342,97 @@ impl<'a> Renderer<'a> {
             }
         }
         fits.sort_by_key(|f| f.first);
+        if let Some(g) = guard {
+            if !fits.is_empty() {
+                let zf = self.pkg.words[Word::Z.idx()].format;
+                let mut kept: Vec<Fit> = Vec::with_capacity(fits.len());
+                let mut fi = 0usize;
+                let mut i = 0usize;
+                let mut cur_op: Option<usize> = None;
+                let mut cur_tool = String::new();
+                let mut pos = [0.0_f64; 3];
+                let mut has_pos = [false; 3];
+                let ev = &self.prog.events;
+                while i < n {
+                    if let Some(f) = fits.get(fi).filter(|f| f.first == i) {
+                        let accepted = if has_pos[0] && has_pos[1] && has_pos[2] {
+                            let start_mm = [pos[0], pos[1]];
+                            let end_mm = [f.end[0] * k, f.end[1] * k];
+                            let center_mm = [pos[0] + f.ij[0] * k, pos[1] + f.ij[1] * k];
+                            let rad = (start_mm[0] - center_mm[0]).hypot(start_mm[1] - center_mm[1]);
+                            let mut max_sag = 0.0_f64;
+                            let mut p_cur = start_mm;
+                            for e_sub in &ev[f.first..=f.last] {
+                                if let Event::Feed { to, .. } = e_sub {
+                                    let nx = rd(&xf, to.x()).map_or(p_cur[0], |v| v * k);
+                                    let ny = rd(&yf, to.y()).map_or(p_cur[1], |v| v * k);
+                                    let mid = [0.5 * (p_cur[0] + nx), 0.5 * (p_cur[1] + ny)];
+                                    let dm = (mid[0] - center_mm[0]).hypot(mid[1] - center_mm[1]);
+                                    max_sag = max_sag.max((rad - dm).abs());
+                                    p_cur = [nx, ny];
+                                }
+                            }
+                            let cand = super::ArcCandidate {
+                                op: cur_op,
+                                tool_id: &cur_tool,
+                                start_work_mm: start_mm,
+                                end_work_mm: end_mm,
+                                center_work_mm: center_mm,
+                                z_work_mm: pos[2],
+                                cw: f.cw,
+                                max_chord_sagitta_mm: max_sag,
+                            };
+                            g.accept_arc(&cand)
+                        } else {
+                            true
+                        };
+                        fi += 1;
+                        if accepted {
+                            kept.push(*f);
+                            pos[0] = f.end[0] * k;
+                            pos[1] = f.end[1] * k;
+                            i = f.last + 1;
+                            continue;
+                        }
+                        // Rejected locally: fall through and process events f.first..=f.last as linear moves.
+                    }
+                    match &ev[i] {
+                        Event::OperationStart { index, .. } => cur_op = Some(*index),
+                        Event::OperationEnd { .. } => cur_op = None,
+                        Event::ToolChange { tool } => cur_tool = tool.id.clone(),
+                        Event::Rapid { to } => {
+                            if let Some(x) = rd(&xf, to.x()) { pos[0] = x * k; has_pos[0] = true; }
+                            if let Some(y) = rd(&yf, to.y()) { pos[1] = y * k; has_pos[1] = true; }
+                            if let Some(z) = rd(&zf, to.z()) { pos[2] = z * k; has_pos[2] = true; }
+                        }
+                        Event::Feed { to, .. } => {
+                            let prev = pos;
+                            let prev_ok = has_pos[0] && has_pos[1] && has_pos[2];
+                            if let Some(x) = rd(&xf, to.x()) { pos[0] = x * k; has_pos[0] = true; }
+                            if let Some(y) = rd(&yf, to.y()) { pos[1] = y * k; has_pos[1] = true; }
+                            if let Some(z) = rd(&zf, to.z()) { pos[2] = z * k; has_pos[2] = true; }
+                            if prev_ok && has_pos[0] && has_pos[1] && has_pos[2] {
+                                g.observe_linear(cur_op, &cur_tool, prev, pos);
+                            }
+                        }
+                        Event::Arc(c) => {
+                            if let Some(x) = rd(&xf, c.to.x()) { pos[0] = x * k; has_pos[0] = true; }
+                            if let Some(y) = rd(&yf, c.to.y()) { pos[1] = y * k; has_pos[1] = true; }
+                            if let Some(z) = rd(&zf, c.to.z()) { pos[2] = z * k; has_pos[2] = true; }
+                        }
+                        Event::ProgramEnd { park: Some(p) } => {
+                            if let Some(x) = rd(&xf, p.x()) { pos[0] = x * k; has_pos[0] = true; }
+                            if let Some(y) = rd(&yf, p.y()) { pos[1] = y * k; has_pos[1] = true; }
+                            if let Some(z) = rd(&zf, p.z()) { pos[2] = z * k; has_pos[2] = true; }
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                count = kept.len();
+                fits = kept;
+            }
+        }
         Ok(if arcs_on { (fits, 0, count) } else { (fits, count, 0) })
     }
 

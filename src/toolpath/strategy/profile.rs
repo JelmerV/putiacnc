@@ -42,7 +42,7 @@ enum ProfilePrep {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_jobs(
-    o: &Operation, kind: OpKind, tool: &Tool, geo: &ToolGeo, ctx: &OpCtx,
+    o: &OpParams, kind: OpKind, tool: &Tool, geo: &ToolGeo, ctx: &OpCtx,
     region: &[Path], closed: &[Path], open: &[Path],
     rr: f64, depth: f64, fz_limited: bool, ku: f64, un: &str, imp: bool, pre: &str, notes: &mut Vec<String>,
     cancel: &Cancel,
@@ -53,7 +53,7 @@ pub(super) fn prepare_jobs(
     let mut jobs = mk_jobs_cancel(ctx, region, closed, open, rm, cancel)?;
     let mut fin: Vec<Job> = Vec::new();
     // stock to leave: the depth passes keep `wl` away from the walls, and a finishing pass cuts them to size
-    if let Some(wl) = o.p.w_leave.filter(|v| *v > 0.0 && matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket)).map(|v| v.min(2.0)) {
+    if let Some(wl) = o.w_leave.filter(|v| *v > 0.0 && matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Pocket)).map(|v| v.min(2.0)) {
         let rough = mk_jobs_cancel(ctx, region, closed, open, rm + wl, cancel)?;
         if rough.is_empty() {
             notes.push(tr_f("{pre}too narrow to leave {v} {un} on the walls: it is cut to size in one go.", &[("pre", &pre), ("v", &num(fl(wl))), ("un", &un)]));
@@ -100,8 +100,8 @@ impl Strategy for Profile {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Outside, OpKind::Inside, OpKind::Online] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (data, o, k) = (input.data, input.op, input.k);
-        let kind = o.p.kind;
+        let (o, k) = (&input.params, input.k);
+        let kind = o.kind;
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
         let un = input.units.name();
@@ -122,8 +122,8 @@ impl Strategy for Profile {
         };
 
         // start points the user placed on the shapes: each profile ring begins at the one nearest to it
-        let starts = start_points(data, o.id);
-        let reach = setup.rr * 1.5 + o.p.w_leave.unwrap_or(0.0).max(0.0) + 2.0;
+        let starts = start_points(&input.shapes);
+        let reach = setup.rr * 1.5 + o.w_leave.unwrap_or(0.0).max(0.0) + 2.0;
         apply_starts(&mut jobs, &starts, reach, setup.ctx.rev);
         apply_starts(&mut fin, &starts, reach, setup.ctx.rev);
 
@@ -141,10 +141,9 @@ impl Strategy for Profile {
             notes.push(tr_f("{pre}tabs skipped: the tab height must be smaller than the cut depth.", &[("pre", &pre)]));
         }
         if setup.tabs_on {
-            if let Some(tp) = &o.p.tab_pts {
-                let pts: Vec<[f64; 2]> = tp.iter().filter_map(|t| crate::shapes::tab_resolve(&data.loops, o.id, t).map(|r| r.0)).collect();
-                assign_manual_tabs(&setup.ctx, &mut jobs, &pts, &mut notes, &pre);
-                assign_manual_tabs(&setup.ctx, &mut fin, &pts, &mut Vec::new(), &pre);
+            if let Some(pts) = &input.manual_tabs {
+                assign_manual_tabs(&setup.ctx, &mut jobs, pts, &mut notes, &pre);
+                assign_manual_tabs(&setup.ctx, &mut fin, pts, &mut Vec::new(), &pre);
             }
         }
 
@@ -170,18 +169,18 @@ impl Strategy for Profile {
         ))
     }
 
-    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3]) -> Result<Planned, GenError> {
+    fn plan(&self, prep: &Prepared, input: &OpInput, from: [f64; 3], _cancel: &Cancel) -> Result<Planned, GenError> {
         let Some(pp) = prep.inner.downcast_ref::<ProfilePrep>() else {
             return Err(GenError::Failed("internal: wrong prepared state for Profile".into()));
         };
-        let (o, k) = (input.op, input.k);
+        let (o, k) = (&input.params, input.k);
         let ready = match pp {
             ProfilePrep::Empty => return Ok(Planned::empty(from)),
             ProfilePrep::NoToolpath(info) => {
                 let pre = format!("Op {}: ", k + 1);
                 let mut planned = Planned::empty(from);
                 planned.notes.push(
-                    no_toolpath_reason(input.data, k, info.kind, &info.tool, &info.region, &info.closed, input.units.factor(), input.units.name())
+                    no_toolpath_reason(&input.alternatives, k, info.kind, &info.tool, &info.region, &info.closed, input.units.factor(), input.units.name())
                         .unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])),
                 );
                 return Ok(planned);
@@ -198,7 +197,7 @@ impl Strategy for Profile {
             let mut fin = ready.fin.clone();
             let guard: Vec<Path> = jobs.iter().filter(|j| j.is_guard()).map(|j| j.p.clone()).collect();
             run_jobs(&mut b, &ready.ctx, &mut jobs, &ready.region, &ready.zs, &guard);
-            finish_pass(&mut b, &ready.ctx, &mut fin, &ready.region, &ready.fz, o.p.f_pass.is_some(), k);
+            finish_pass(&mut b, &ready.ctx, &mut fin, &ready.region, &ready.fz, o.f_pass.is_some(), k);
         }
         b.pause(o, k, ready.ctx.sz);
         let (mut path, marks, lead_skipped, helix_skipped) = b.finish();

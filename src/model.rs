@@ -504,6 +504,24 @@ impl Machine {
     /// The wait after the spindle starts, in seconds.
     pub fn spin_up_s(&self) -> f64 { self.spin_up.unwrap_or(2.0).clamp(0.0, 60.0) }
     /// The tool as this machine can run it: spindle speed, feed and plunge held to the machine's limits.
+    pub fn hold(&self, t: &Tool) -> Tool { self.limits().hold(t) }
+    /// What `hold` changes, as words ("spindle 11000 rpm (tool: 12000), feed ..."); empty when nothing changes. Feeds are in mm/min.
+    pub fn hold_text(&self, t: &Tool) -> String { self.limits().hold_text(t) }
+    /// The machine's feed and speed limits.
+    pub fn limits(&self) -> Limits { Limits { rpm_min: self.rpm_min, rpm_max: self.rpm_max, feed_max: self.feed_max, plunge_max: self.plunge_max } }
+}
+
+/// A machine's spindle, feed and plunge limits (`None` = no limit): what [`Machine::hold`] holds a tool to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Limits {
+    pub rpm_min: Option<f64>,
+    pub rpm_max: Option<f64>,
+    pub feed_max: Option<f64>,
+    pub plunge_max: Option<f64>,
+}
+
+impl Limits {
+    /// The tool held to these limits.
     pub fn hold(&self, t: &Tool) -> Tool {
         let mut h = t.clone();
         if let Some(m) = self.rpm_max { if h.rpm > m { h.rpm = m; } }
@@ -512,7 +530,7 @@ impl Machine {
         if let Some(m) = self.plunge_max { if h.plunge > m { h.plunge = m; } }
         h
     }
-    /// What `hold` changes, as words ("spindle 11000 rpm (tool: 12000), feed ..."); empty when nothing changes. Feeds are in mm/min.
+    /// What `hold` changes, as words; empty when nothing changes. Feeds are in mm/min.
     pub fn hold_text(&self, t: &Tool) -> String {
         let h = self.hold(t);
         let n = |v: f64| format!("{}", (v * 100.0).round() / 100.0);
@@ -603,6 +621,10 @@ impl OpParams {
     pub fn vcarve_wall_stock(&self) -> f64 {
         self.flat_stock.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0)
     }
+    /// Requested maximum cusp height (mm) on a sharp V-bit flat floor; `None` uses the default quality.
+    pub fn vcarve_floor_cusp(&self) -> Option<f64> {
+        self.flat_cusp.filter(|v| v.is_finite() && *v > 0.0)
+    }
     /// The operation's third tool: the small ball nose that finishes the detail of a relief (`rest`).
     pub fn detail_tool(&self) -> Option<&str> { if self.kind == OpKind::Relief { self.rest.as_deref() } else { None } }
 }
@@ -643,6 +665,8 @@ pub struct OpParams {
     #[serde(default, rename = "flatPass", skip_serializing_if = "Option::is_none")] pub flat_pass: Option<f64>,
     /// V-carve flat end mill: horizontal stock to leave at the floor edge in mm.
     #[serde(default, rename = "flatStock", skip_serializing_if = "Option::is_none")] pub flat_stock: Option<f64>,
+    /// V-carve sharp V-bit: maximum floor cusp height in mm (`None` = default 0.12 mm full / 0.065 mm residual).
+    #[serde(default, rename = "flatCusp", skip_serializing_if = "Option::is_none")] pub flat_cusp: Option<f64>,
     /// Second tool of an inlay operation: the flat end mill that clears the pocket floor or cuts the plug out.
     #[serde(default, rename = "tool2", skip_serializing_if = "Option::is_none")] pub tool2: Option<String>,
     /// Inlay plug: how much smaller the plug is than the pocket, measured sideways, in mm (the glue gap).
