@@ -59,11 +59,11 @@ fn prepare_rest(
     notes: &mut Vec<String>,
     cancel: &Cancel,
 ) -> Result<Option<RestPlan>, GenError> {
-    let (o, k) = (input.op, input.k);
+    let (o, k) = (&input.params, input.k);
     let pre = format!("Op {}: ", k + 1);
     let ku = input.units.factor();
     let un = input.units.name();
-    let Some(rt) = input.tools.second else {
+    let Some(rt) = input.tools.second.as_ref() else {
         notes.push(tr_f("{pre}rest machining skipped: its tool is not in the tool list.", &[("pre", &pre)]));
         return Ok(None);
     };
@@ -85,9 +85,9 @@ fn prepare_rest(
         notes.push(tr_f("{pre}rest machining: nothing is left for the {v} {un} tool to clear.", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un)]));
         return Ok(None);
     }
-    let pd = o.p.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd).min(rt.pd);
-    let nz = (o.p.depth / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
-    let zs: Vec<f64> = (0..nz).map(|i| -(o.p.depth / nz as f64) * (i as f64 + 1.0)).collect();
+    let pd = o.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd).min(rt.pd);
+    let nz = (o.depth / pd - 1e-9).ceil().clamp(1.0, 5000.0) as usize;
+    let zs: Vec<f64> = (0..nz).map(|i| -(o.depth / nz as f64) * (i as f64 + 1.0)).collect();
     let rctx = OpCtx { kind: OpKind::Pocket, dia: rt.dia, so: rt.so, plunge: rt.plunge, feed: rt.feed, ramp: main.ramp, rev: main.rev, helix: None, adapt: false, z0: main.z0, sz: main.sz, zs: zs.clone(),
         tabs_on: false, ztab: 0.0, tab_w: 5.0, tab_n: 4.0, lead: 0.0, slow: 0.0, troch: None, corners: None };
     let jobs = mk_jobs_cancel(&rctx, &area, &[], &[], rt.dia / 2.0, cancel)?;
@@ -113,7 +113,7 @@ impl Strategy for Pocket {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Pocket] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        let (o, k) = (input.op, input.k);
+        let (o, k) = (&input.params, input.k);
         let pre = format!("Op {}: ", k + 1);
         let ku = input.units.factor();
         let un = input.units.name();
@@ -136,7 +136,7 @@ impl Strategy for Pocket {
 
         if !by_pass && jobs.is_empty() {
             // a pocket the main tool is too wide for is cut whole by its Corners tool, when it has one
-            if o.p.rest.is_some() {
+            if o.rest.is_some() {
                 if let Some(rp) = prepare_rest(input, &setup.ctx, &setup.region, &setup.tool, &mut notes, cancel)? {
                     let rn = tool_label(&rp.tool.name);
                     notes.push(tr_f("{pre}the {tool} is wider than the shape (about {w} {un}), so the whole pocket is cut with the Corners tool, the {corners}.",
@@ -153,7 +153,7 @@ impl Strategy for Pocket {
             })), bytes));
         }
 
-        let rest = if !by_pass && o.p.rest.is_some() {
+        let rest = if !by_pass && o.rest.is_some() {
             if cancel.is_cancelled() { return Err(GenError::Cancelled); }
             prepare_rest(input, &setup.ctx, &setup.region, &setup.tool, &mut notes, cancel)?
         } else { None };
@@ -185,14 +185,14 @@ impl Strategy for Pocket {
         let Some(pp) = prep.inner.downcast_ref::<PocketPrep>() else {
             return Err(GenError::Failed("internal: wrong prepared state for Pocket".into()));
         };
-        let (o, k) = (input.op, input.k);
+        let (o, k) = (&input.params, input.k);
         match pp {
             PocketPrep::Empty => Ok(Planned::empty(from)),
             PocketPrep::NoToolpath(info) => {
                 let pre = format!("Op {}: ", k + 1);
                 let mut planned = Planned::empty(from);
                 planned.notes.push(
-                    no_toolpath_reason(input.data, k, OpKind::Pocket, &info.tool, &info.region, &info.closed, input.units.factor(), input.units.name())
+                    no_toolpath_reason(&input.alternatives, k, OpKind::Pocket, &info.tool, &info.region, &info.closed, input.units.factor(), input.units.name())
                         .unwrap_or_else(|| tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)])),
                 );
                 Ok(planned)
@@ -218,7 +218,7 @@ impl Strategy for Pocket {
                     let mut jobs = ready.jobs.clone();
                     let mut fin = ready.fin.clone();
                     run_jobs(&mut b, &ready.ctx, &mut jobs, &ready.region, &ready.zs, &[]);
-                    finish_pass(&mut b, &ready.ctx, &mut fin, &ready.region, &ready.fz, o.p.f_pass.is_some(), k);
+                    finish_pass(&mut b, &ready.ctx, &mut fin, &ready.region, &ready.fz, o.f_pass.is_some(), k);
                     corner_slow::apply_items(&mut b.items, ready.ctx.dia * 0.75, ready.ctx.slow);
                     if let Some(rp) = &ready.rest {
                         emit_rest(&mut b, k, rp, ready.ctx.sz, input.units, &mut tools);

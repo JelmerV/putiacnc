@@ -105,6 +105,17 @@ fn job_names_a_dialect(json: &str) -> bool {
 
 pub fn save_project(p:&ProjectFile)->Result<String,String>{ serde_json::to_string(p).map_err(|e|e.to_string()) }
 
+/// The project as it is written to a file named `stem`: its name follows the file name, and its tool list keeps only the tools an
+/// operation references, through any of `tool`, `tool2` (inlay/plug flat, V-carve clearing mill, relief roughing) or `rest`
+/// (pocket rest tool, relief detail tool). Dropping a referenced tool would change the program the file makes on another computer.
+pub fn project_for_save(p: &ProjectFile, stem: &str) -> ProjectFile {
+    let mut out = p.clone();
+    out.name = stem.to_string();
+    let used: std::collections::BTreeSet<&str> = p.data.ops.iter().flat_map(|o| o.p.tool_refs()).collect();
+    out.data.tools.retain(|t| used.contains(t.id.as_str()));
+    out
+}
+
 pub mod alignment;
 
 pub mod objects;

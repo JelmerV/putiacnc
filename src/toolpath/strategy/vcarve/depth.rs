@@ -17,7 +17,8 @@ use super::route::{
 };
 use super::simplify::{simplify_stage_tasks, simplify_vpath, SimplifyConfig};
 use super::stock::{ObstacleChecker, StockEvidence};
-use crate::model::{Machine, ProjectData, Tool};
+use crate::model::Tool;
+use crate::toolpath::input::PlanEnv;
 use crate::toolpath::oppath::{Cancel, GenError, PathBuilder};
 use crate::toolpath::ToolGeo;
 
@@ -432,8 +433,7 @@ pub(super) fn emit_depth_plan(
     boundary: &Boundary,
     geo: &ToolGeo,
     tool: &Tool,
-    data: &ProjectData,
-    machine: &Machine,
+    env: &PlanEnv,
     z0: f64,
     sz: f64,
     pass_depth: f64,
@@ -512,7 +512,8 @@ pub(super) fn emit_depth_plan(
     }
     plan.rough_levels.retain(|lvl| !lvl.is_empty());
 
-    let obs = ObstacleChecker::new(data, machine, tool, z0, sz);
+    let obs = ObstacleChecker::new(env, tool, z0, sz);
+    let machine = &env.motion;
     let mut pass_counter = 0u32;
     let mut had_prior_v_cut = false;
 

@@ -1,0 +1,317 @@
+//! The explicit computational inputs of one operation: everything a [`super::strategy::Strategy`] may read, resolved once from the
+//! expanded project before any operation is prepared, and the only thing [`super::cache::OpKey`] is made from.
+//!
+//! A strategy never sees `ProjectData`, `Machine`, `LoopData` or `Relief`: it gets an [`OpInput`] made of minimal computational
+//! types. [`Contour`] and [`HeightMap`] borrow a shape and the relief model but show only the values a cut depends on (a shape's
+//! outline, closed flag, circle and point marks and start point; never its id, name, layer, group or lock); tools are owned copies held
+//! to the machine's limits, without the library's notes, colour and unit system; the advice for a too-wide tool gets [`ToolChoice`]s,
+//! a name and a diameter; a V-carve's plan and its safety proofs get a [`PlanEnv`] (raw and effective machine travel, holder, stock,
+//! clamps, [`MotionEnv`]). `OpInput` serializes to exactly these values: the prepare key hashes it without the [`PlanEnv`]
+//! ([`super::cache::prep_key`]) and the plan key hashes the [`PlanEnv`] ([`super::cache::plan_key`]), so a value a strategy reads
+//! cannot be missing from its stage's key and a value none reads cannot invalidate a cached operation. The source check `toolpath::tests::strategies_read_only_their_resolved_inputs` keeps strategies from reaching
+//! back into the project.
+//!
+//! Machine limits are applied here, once: [`resolve`] holds every tool it hands out to [`Limits`], and [`held_tool_notes`] words what
+//! was held, so the generator never clones the project to hold its library.
+pub use crate::model::Limits;
+use crate::model::{Clamp, LoopData, Machine, OpParams, ProjectData, Relief, Stock, Tool, Units};
+use crate::motion::{Motion, Rates};
+use crate::opkind::OpKind;
+use serde::ser::{Serialize, SerializeStruct, Serializer};
+
+/// The machine a project is cut on: its own copy (or the default), normalized (`machines::normalize`: no speed or time factor of zero).
+pub fn machine_of(data: &ProjectData) -> Machine {
+    let mut m = data.machine.clone().unwrap_or_default();
+    crate::machines::normalize(&mut m);
+    m
+}
+
+/// A shape as a cut reads it. Borrowed: nothing is copied, and only these values can be read (and are hashed).
+#[derive(Clone, Copy)]
+pub struct Contour<'a>(&'a LoopData);
+
+impl<'a> Contour<'a> {
+    pub fn of(l: &'a LoopData) -> Self { Contour(l) }
+    /// The outline: x, y pairs in µm (`clip::S` units).
+    pub fn pts(&self) -> &'a [i64] { &self.0.pts }
+    pub fn path(&self) -> crate::clip::Path { self.0.path() }
+    pub fn closed(&self) -> bool { self.0.closed() }
+    /// A drill point (only Drill cuts it).
+    pub fn is_point(&self) -> bool { crate::shapes::is_point(self.0) }
+    /// A circle (Drill drills it at its centre without a warning).
+    pub fn is_circle(&self) -> bool { crate::shapes::is_circle(self.0) }
+    /// Bounding box `[x0, y0, x1, y1]` in mm.
+    pub fn bbox(&self) -> Option<[f64; 4]> { crate::shapes::bbox(self.0) }
+    /// The start point placed on the shape (mm), if any.
+    pub fn start_point(&self) -> Option<[f64; 2]> { self.0.start.and_then(|f| crate::shapes::point_at_fraction(self.0, f)) }
+}
+
+impl Serialize for Contour<'_> {
+    /// Exactly what the accessors above read: `c` (closed), `pts`, `cr` (circle), `pt` (point), `start`.
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let l = self.0;
+        let mut st = s.serialize_struct("Contour", 5)?;
+        st.serialize_field("c", &l.c)?;
+        st.serialize_field("pts", &l.pts)?;
+        st.serialize_field("cr", &l.cr.is_some_and(|v| v != 0.0))?;
+        st.serialize_field("pt", &l.pt.is_some())?;
+        st.serialize_field("start", &l.start)?;
+        st.end()
+    }
+}
+
+/// The relief model as a cut reads it: its height map and placement, never its name.
+#[derive(Clone, Copy)]
+pub struct HeightMap<'a>(&'a Relief);
+
+impl<'a> HeightMap<'a> {
+    pub fn of(r: &'a Relief) -> Self { HeightMap(r) }
+    /// Width and height on the stock, mm.
+    pub fn size(&self) -> (f64, f64) { self.0.size() }
+    /// Lower-left corner on the stock, mm.
+    pub fn x(&self) -> f64 { self.0.x }
+    pub fn y(&self) -> f64 { self.0.y }
+    /// The model's height at its current size, mm.
+    pub fn height(&self) -> f64 { self.0.zmax * self.0.scale }
+    /// The height field for a relief cut `depth` deep with `margin_mm` around it.
+    pub fn field(&self, depth: f64, margin_mm: f64) -> crate::relief::Field { crate::relief::Field::new(self.0, depth, margin_mm) }
+    /// The picture's tones, for a photo V-carve.
+    pub fn tones(&self) -> crate::photo::Tones { crate::photo::Tones::new(self.0) }
+}
+
+impl Serialize for HeightMap<'_> {
+    /// Everything but the name (`hm` is the height map itself).
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let r = self.0;
+        let mut st = s.serialize_struct("HeightMap", 9)?;
+        st.serialize_field("nx", &r.nx)?;
+        st.serialize_field("ny", &r.ny)?;
+        st.serialize_field("res", &r.res)?;
+        st.serialize_field("zmax", &r.zmax)?;
+        st.serialize_field("x", &r.x)?;
+        st.serialize_field("y", &r.y)?;
+        st.serialize_field("scale", &r.scale)?;
+        st.serialize_field("edge", &r.edge)?;
+        st.serialize_field("hm", &*r.hm)?;
+        st.end()
+    }
+}
+
+/// A library tool the advice for a too-wide tool may name.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ToolChoice {
+    pub name: String,
+    pub dia: f64,
+}
+
+/// The tools an operation references: held to the machine's limits, before the operation's own custom feeds.
+#[derive(Clone, Default, serde::Serialize)]
+pub struct OpTools {
+    pub main: Option<Tool>,
+    pub second: Option<Tool>,
+    pub detail: Option<Tool>,
+}
+
+/// A tool as a cut uses it: held to `limits`, without what only the library shows (its notes, colour and unit system).
+pub fn cut_tool(t: &Tool, limits: &Limits) -> Tool {
+    let mut h = limits.hold(t);
+    h.notes.clear();
+    h.color = None;
+    h.sys.clear();
+    h
+}
+
+/// The project and machine values every operation shares: the stock's size, the job's safe height and air-cut flag, the machine's limits.
+/// Work zero, the WCS, the rapid rate and the post are the emitter's and the post's, never a strategy's.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct OpEnv {
+    /// Stock width, height and thickness, mm.
+    pub stock_w: f64,
+    pub stock_h: f64,
+    pub stock_t: f64,
+    /// The job's safe height above Z0, mm.
+    pub safe: f64,
+    /// The old project-wide air-cut flag (every operation cuts in the air when it is set).
+    pub air: bool,
+    pub limits: Limits,
+}
+
+impl OpEnv {
+    pub fn new(stock: &Stock, safe: f64, air: bool, machine: &Machine) -> Self {
+        Self { stock_w: stock.w, stock_h: stock.h, stock_t: stock.t, safe, air, limits: machine.limits() }
+    }
+    pub fn of(data: &ProjectData, machine: &Machine) -> Self { Self::new(&data.stock, data.job.safe, data.job.air, machine) }
+}
+
+/// The machine copy as the project holds it, before `machines::normalize` fills in defaults. Planning must never take a default
+/// filled in by normalization for a known machine: a missing, zero or non-finite travel here makes the machine's travel unknown.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct RawMachine {
+    /// X, Y and Z travel, mm, exactly as entered (zero, negative or non-finite included).
+    pub travel: [f64; 3],
+    pub holder_on: bool,
+    pub holder: Option<f64>,
+}
+
+/// The machine's motion as a plan's time estimate reads it: the effective values of `Machine::rates` and `Machine::motion` (the same
+/// motion model the emitter and `motion::retime` use), the rapid rate and the time correction factor.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct MotionEnv {
+    /// Rapid rate, mm/min (normalized).
+    pub rapid: f64,
+    /// Time correction factor (normalized).
+    pub tsc: f64,
+    /// Top speed of each axis (`rate`, `rate_y`, `rate_z`), mm/min; infinite where there is none.
+    rates: Rates,
+    /// Acceleration per axis and junction deviation, when the machine has an acceleration set.
+    motion: Option<Motion>,
+}
+
+impl MotionEnv {
+    pub fn of(m: &Machine) -> Self { Self { rapid: m.rapid, tsc: m.tsc, rates: m.rates(), motion: m.motion() } }
+    pub fn rates(&self) -> Rates { self.rates }
+    pub fn motion(&self) -> Option<Motion> { self.motion }
+}
+
+/// What planning and its safety proofs read beyond [`OpEnv`]: the machine's travel (raw and effective), the tool holder, the stock
+/// the job is mounted on, the clamps and the motion model. Resolved only for the kinds that read it ([`reads_plan_env`]: V-carve), for
+/// which `Strategy::plan` and the post arc guard read it; `Strategy::prepare` never does.
+///
+/// It is not part of the prepare key ([`super::cache::prep_key`]): its own serialization is the plan key ([`super::cache::plan_key`]),
+/// so a clamp, holder, travel or motion edit re-plans the operation while its prepared geometry stays cached.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PlanEnv {
+    /// The project's own machine copy, before normalization; `None` when no machine is selected (travel then unknown, even though
+    /// the effective values below hold normalization's defaults).
+    pub raw: Option<RawMachine>,
+    /// Effective (normalized) X, Y and Z travel, mm.
+    pub travel: [f64; 3],
+    /// The holder check is on.
+    pub holder_on: bool,
+    /// Holder diameter, mm (`None`: not known).
+    pub holder: Option<f64>,
+    /// Stock width, height and thickness, mm.
+    pub stock: [f64; 3],
+    /// Every clamp, as entered (validity is the planner's to judge).
+    pub clamps: Vec<Clamp>,
+    pub motion: MotionEnv,
+}
+
+impl PlanEnv {
+    /// `machine` is `data`'s machine normalized ([`machine_of`]); the raw copy is read from `data.machine`.
+    pub fn of(data: &ProjectData, machine: &Machine) -> Self {
+        Self {
+            raw: data.machine.as_ref().map(|m| RawMachine { travel: [m.x, m.y, m.z], holder_on: m.holder_on, holder: m.holder }),
+            travel: [machine.x, machine.y, machine.z],
+            holder_on: machine.holder_on,
+            holder: machine.holder,
+            stock: [data.stock.w, data.stock.h, data.stock.t],
+            clamps: data.clamps.clone(),
+            motion: MotionEnv::of(machine),
+        }
+    }
+}
+
+/// The kinds whose plan reads a [`PlanEnv`] (and whose program the post arc guard checks).
+pub fn reads_plan_env(kind: OpKind) -> bool { kind == OpKind::VCarve }
+
+fn imperial<S: Serializer>(u: &Units, s: S) -> Result<S::Ok, S::Error> { s.serialize_bool(*u == Units::Imperial) }
+
+/// Everything a strategy reads for one operation, built by [`resolve`]. Every field is in a key: `plan` in the plan key, every other
+/// field in the prepare key (its serialization).
+#[derive(serde::Serialize)]
+pub struct OpInput<'a> {
+    /// The operation's index (its notes and comments say "Op k+1").
+    pub k: usize,
+    /// The operation's parameters with the references that are not computational cleared: the preset link (only a name), the layers
+    /// it cuts (already resolved into `shapes` by `expand::cutting`) and the manual tabs (given resolved in `manual_tabs`: a tab names
+    /// its shape by id, which must never decide a cut).
+    pub params: OpParams,
+    /// Manual tabs, resolved to points on their shapes (mm). `None`: evenly spaced tabs; `Some(vec![])`: manual placement with no tab
+    /// placed on a shape this operation cuts.
+    pub manual_tabs: Option<Vec<[f64; 2]>>,
+    /// The shapes this operation cuts, in project order.
+    pub shapes: Vec<Contour<'a>>,
+    pub tools: OpTools,
+    /// For Pocket and Profile inside: the library tools of the main tool's kind (flat, ball…) with a diameter, in library order, for the
+    /// "your … fits" advice when the tool is too wide. Empty for every other kind.
+    pub alternatives: Vec<ToolChoice>,
+    /// The relief model, for Relief and Photo operations only.
+    pub relief: Option<HeightMap<'a>>,
+    pub env: OpEnv,
+    #[serde(serialize_with = "imperial")]
+    pub units: Units,
+    /// What the plan and its safety proofs read beyond `env`, for the kinds that read it ([`reads_plan_env`]). Skipped here: the plan
+    /// key hashes it on its own ([`super::cache::plan_key`]), so it never invalidates prepared geometry.
+    #[serde(skip)]
+    pub plan: Option<PlanEnv>,
+}
+
+/// The library tools the advice for a too-wide tool may name (see [`OpInput::alternatives`]).
+fn alternatives(kind: OpKind, main: Option<&Tool>, library: &[Tool]) -> Vec<ToolChoice> {
+    match main {
+        Some(m) if matches!(kind, OpKind::Pocket | OpKind::Inside) => library.iter()
+            .filter(|t| t.shape == m.shape && t.dia > 0.0)
+            .map(|t| ToolChoice { name: t.name.clone(), dia: t.dia })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Resolves operation `k` of `data` (already expanded by `expand::cutting`), holding its tools to `env.limits`; `plan` is cloned
+/// into the kinds that read it. `None` when there is no operation `k`.
+pub fn resolve<'a>(data: &'a ProjectData, env: OpEnv, plan: &PlanEnv, k: usize, units: Units) -> Option<OpInput<'a>> {
+    let o = data.ops.get(k)?;
+    let find = |id: &str| data.tools.iter().find(|t| t.id == id);
+    let held = |t: Option<&Tool>| t.map(|t| cut_tool(t, &env.limits));
+    let main = find(&o.p.tool);
+    let tools = OpTools { main: held(main), second: held(o.p.second_tool().and_then(find)), detail: held(o.p.detail_tool().and_then(find)) };
+    let manual_tabs = o.p.tab_pts.as_ref().map(|tp| tp.iter().filter_map(|t| crate::shapes::tab_resolve(&data.loops, o.id, t).map(|r| r.0)).collect());
+    let mut params = o.p.clone();
+    params.preset = None;
+    params.tab_pts = None;
+    params.layers.clear();
+    Some(OpInput {
+        k,
+        manual_tabs,
+        shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).map(Contour::of).collect(),
+        alternatives: alternatives(o.p.kind, main, &data.tools),
+        tools,
+        relief: if matches!(o.p.kind, OpKind::Relief | OpKind::Photo) { data.relief.as_ref().map(HeightMap::of) } else { None },
+        env,
+        units,
+        plan: reads_plan_env(o.p.kind).then(|| plan.clone()),
+        params,
+    })
+}
+
+/// Resolves every operation of `data` once, in order (see [`resolve`]).
+pub fn resolve_all<'a>(data: &'a ProjectData, env: OpEnv, plan: &PlanEnv, units: Units) -> Vec<OpInput<'a>> {
+    (0..data.ops.len()).filter_map(|k| resolve(data, env, plan, k, units)).collect()
+}
+
+/// One "held to the machine's limits" note for each library tool an operation uses whose spindle speed, feed or plunge `limits` hold
+/// (library order; values in `units`). Empty when the machine has no limits.
+pub fn held_tool_notes(data: &ProjectData, limits: &Limits, units: Units) -> Vec<String> {
+    use super::{num, to_fixed};
+    use crate::i18n::{tr, tr_f};
+    if *limits == Limits::default() { return Vec::new(); }
+    let (ku, imp, un) = (units.factor(), units == Units::Imperial, units.name());
+    let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
+    let used = serde_json::to_string(&data.ops).unwrap_or_default();
+    let mut notes = Vec::new();
+    for t in &data.tools {
+        if !used.contains(&format!("\"{}\"", t.id)) { continue; }
+        let h = limits.hold(t);
+        let mut what: Vec<String> = vec![];
+        if h.rpm != t.rpm { what.push(format!("spindle {} rpm (tool: {})", num(h.rpm), num(t.rpm))); }
+        if h.feed != t.feed { what.push(format!("feed {} {}/min (tool: {})", num(fl(h.feed)), un, num(fl(t.feed)))); }
+        if h.plunge != t.plunge { what.push(format!("plunge {} {}/min (tool: {})", num(fl(h.plunge)), un, num(fl(t.plunge)))); }
+        if !what.is_empty() { notes.push(tr_f("⚠ {tool}: held to the machine's limits, {what}.", &[("tool", &if t.name.is_empty() { tr("Tool") } else { &t.name }), ("what", &what.join(", "))])); }
+    }
+    notes
+}
+
+/// How deep a relief operation cuts: what was typed in, or else the model's height at its current size (never more than the stock is
+/// thick). For the window, which has the whole project; a strategy reads the same from its [`OpInput`].
+pub fn relief_depth(data: &ProjectData, p: &OpParams) -> f64 { super::strategy::relief::depth_of(data.relief.as_ref().map(HeightMap::of), data.stock.t, p) }

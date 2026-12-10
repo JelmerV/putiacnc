@@ -2,29 +2,31 @@
 //! so the two produce the same output for the same project.
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::*;
-use crate::program::{CommentKind, Event, Meta, Program, ToolRef, Xyz};
-use crate::post::{DwellUnit, Post, PostCtx, PropValue, SpindleCtl, ToolChangeMode, ToolNumbers};
+use crate::program::{Event, Program, ToolRef};
+use crate::post::{Post, PropValue, ToolChangeMode};
 pub use crate::post::{number_lines, stop_message};
 
 pub mod cache;
 mod dressup;
 mod emit;
 mod geom;
+pub mod input;
 pub mod note;
 pub mod oppath;
+mod pipeline;
 mod plan;
 mod strategy;
 
-pub use cache::{op_key, Cache, CacheStats, OpKey};
+pub use cache::{op_key, op_keys, Cache, CacheStats, OpKey};
 pub use note::{Note, NoteCode, NoteLevel};
 pub use oppath::{Cancel, GenError};
 pub use plan::finish_depths;
-pub use strategy::relief::relief_depth;
+pub use input::relief_depth;
 pub use strategy::STRATEGIES;
-pub(crate) use emit::{zero_offsets, zero_text};
+pub(crate) use emit::zero_text;
+#[cfg(test)]
+pub(crate) use emit::zero_offsets;
 pub(crate) use geom::inside_eo;
-use emit::{Em, ToolSt};
-use strategy::{OpInput, OpTools};
 
 /// A tool's name as the G-code writes it in a comment: plain ASCII, no brackets (the posts' `comment` filter).
 pub(crate) fn tool_label(name: &str) -> String { crate::post::text::comment_text(name) }
@@ -269,14 +271,14 @@ impl ToolGeo {
 fn air_lift(depth: f64) -> f64 { 10.0_f64.max(depth + 2.0) }
 
 /// `tool` with an operation's custom feeds and speeds, held to the machine's limits (with a note when they were held).
-fn custom_tool(cf: &CustomFeeds, tool: &Tool, machine: &Machine, notes: &mut Vec<String>, pre: &str, which: &str) -> Tool {
+fn custom_tool(cf: &CustomFeeds, tool: &Tool, limits: &crate::model::Limits, notes: &mut Vec<String>, pre: &str, which: &str) -> Tool {
     let asked = cf.apply(tool);
-    let what = machine.hold_text(&asked);
+    let what = limits.hold_text(&asked);
     if !what.is_empty() {
         let who = if which.is_empty() { String::new() } else { format!(" ({which})") };
         notes.push(tr_f("⚠ {pre}Custom feeds and speeds{who} held to the machine's limits: {what}.", &[("pre", &pre), ("who", &who), ("what", &what)])); // the sign first, like every warning note
     }
-    machine.hold(&asked)
+    limits.hold(&asked)
 }
 
 /// Numbers no machine could use: a damaged or hand-edited project file can hold them, and they would make the generator run for
@@ -314,8 +316,7 @@ pub fn generate(data: &ProjectData, units: Units) -> Result<Output, String> {
 
 /// Like [`generate`], reusing `cache` across edits and honouring `cancel`.
 pub fn generate_cached(data: &ProjectData, units: Units, cache: &Cache, cancel: &Cancel) -> Result<Output, GenError> {
-    let mut m = data.machine.clone().unwrap_or_default();
-    crate::machines::normalize(&mut m);
+    let m = input::machine_of(data);
     let post = crate::post::for_machine(&m).map_err(GenError::Failed)?;
     generate_cached_with(data, units, &*post, &m.post_props, cache, cancel)
 }
@@ -334,247 +335,26 @@ pub fn generate_cached_with(
     cache: &Cache,
     cancel: &Cancel,
 ) -> Result<Output, GenError> {
-    // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
-    if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() { return Err(GenError::Failed(e)); }
-    let expanded = crate::expand::cutting(data);
-    let data = expanded.as_ref();
-    sanity(data).map_err(GenError::Failed)?;
-    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-    let ku = units.factor();
-    let un = units.name();
-    let imp = units == Units::Imperial;
-    let fl = |v: f64| to_fixed(v / ku, if imp { 4 } else { 3 });
-    let st = &data.stock;
-    let mut machine = data.machine.clone().unwrap_or_default();
-    // a speed or time factor of zero would make the time infinite
-    crate::machines::normalize(&mut machine);
-    if imp && !post.writes_inches() { return Err(GenError::Failed(crate::post::inch_refused(post, &machine))); }
-    let mut limit_notes: Vec<String> = Vec::new();
-    let limited;
-    let data = if machine.rpm_min.is_some() || machine.rpm_max.is_some() || machine.feed_max.is_some() || machine.plunge_max.is_some() {
-        let mut d = data.clone();
-        let used = serde_json::to_string(&d.ops).unwrap_or_default();
-        for t in d.tools.iter_mut() {
-            if !used.contains(&format!("\"{}\"", t.id)) { continue; }
-            let (r0, f0, p0) = (t.rpm, t.feed, t.plunge);
-            let h = machine.hold(t);
-            let mut what: Vec<String> = vec![];
-            if h.rpm != r0 { what.push(format!("spindle {} rpm (tool: {})", num(h.rpm), num(r0))); }
-            if h.feed != f0 { what.push(format!("feed {} {}/min (tool: {})", num(fl(h.feed)), un, num(fl(f0)))); }
-            if h.plunge != p0 { what.push(format!("plunge {} {}/min (tool: {})", num(fl(h.plunge)), un, num(fl(p0)))); }
-            if !what.is_empty() { limit_notes.push(tr_f("⚠ {tool}: held to the machine's limits, {what}.", &[("tool", &if t.name.is_empty() { tr("Tool") } else { &t.name }), ("what", &what.join(", "))])); }
-        }
-        for t in d.tools.iter_mut() { *t = machine.hold(t); }
-        limited = d;
-        &limited
-    } else { data };
-    // air cut is per operation; an old project-level flag still applies to every operation
-    let sz_init = data.job.safe + if data.job.air { 10.0 } else { 0.0 };
-    let (ox, oy) = zero_offsets(st);
-    let zt = if st.zm == "top" { 0.0 } else { st.t - st.zh };
-    // what the controller can do decides what is emitted; the post writes the text at the end
-    let caps = post.caps();
-    let manual_spindle = caps.spindle == SpindleCtl::Manual;
-    let mut e = Em { ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, ox, oy, zt, ku, imp, rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle, atc: caps.tool_change_halts(),
-                    length_offset: caps.length_offset, rearm: false, stop_prop: crate::post::bool_prop_of(post, props, crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE),
-                    change_z: crate::post::number_prop(post, props, crate::post::PARK_Z).filter(|_| caps.tool_change_halts()).map(|pz| pz - zt), used: vec![], known: [false; 2] };
-    let mut notes: Vec<Note> = limit_notes.into_iter().map(|t| Note::warning(t).code(NoteCode::MachineLimits)).collect();
-    let mut marks: Vec<TabMark> = Vec::new();
-
-    if !crate::checks::shapes_outside_stock(data).is_empty() {
-        notes.push(Note::warning(tr("⚠ Shapes extend beyond the stock.")).code(NoteCode::OutsideStock));
-    }
-    if data.loops.iter().any(|l| !data.ops.iter().any(|o| l.uses_operation(o.id))) { notes.push(Note::info(tr("Some shapes have no operation (not machined).")).code(NoteCode::NoOperation)); }
-    if crate::checks::stock_exceeds_machine(st, &machine) {
-        notes.push(Note::warning(tr_f("⚠ The stock is larger than the machine work area ({v} × {v2} × {v3} {un}).", &[("v", &num(fl(machine.x))), ("v2", &num(fl(machine.y))), ("v3", &num(fl(machine.z))), ("un", &un)])).code(NoteCode::StockExceedsMachine));
-    }
-    e.comment(CommentKind::Info, format!("PutiaCNC - {}", post.name()));
-    e.comment(CommentKind::Info, format!("Stock {} x {} x {} {}; {}", num(fl(st.w)), num(fl(st.h)), num(fl(st.t)), un, zero_text(st, units)));
-    // units, absolute, plane, feed mode and the work coordinate system (G54 unless the job says another), as the post writes them
-    e.ev.push(Event::Setup);
-
-    // the machine's own start lines (the post's `start_code` property) go in front of this event, after arc fitting, so the fitting
-    // never sees them
-    let start_at = e.ev.len();
-
-    // the tool may be wherever the last job or the zeroing left it, so lift to safe Z before anything moves sideways
-    // (the moves below assume the tool is already there and write nothing, so this one has no move of its own). Not with length offsets:
-    // a work Z means nothing before the first tool's G43, so the post's own header lifts (G53 G0 Z0), and after the first tool change the
-    // first move goes across, then down to this height (`Em::go`)
-    if !caps.length_offset { e.ev.push(Event::Rapid { to: Xyz::new(None, None, Some(sz_init + zt)) }); }
-    let mut ts = ToolSt::default();
-    let mut any = false;
-
-    // 1. Resolve inputs, keys and cache hits for every operation; prepare misses in parallel.
-    let n_ops = data.ops.len();
-    let mut inputs: Vec<OpInput<'_>> = Vec::with_capacity(n_ops);
-    let mut keys: Vec<OpKey> = Vec::with_capacity(n_ops);
-    let mut strats: Vec<Result<&'static dyn strategy::Strategy, String>> = Vec::with_capacity(n_ops);
-    let mut preps: Vec<Option<Result<std::sync::Arc<strategy::Prepared>, GenError>>> = (0..n_ops).map(|_| None).collect();
-    let mut misses: Vec<(usize, OpKey, &'static dyn strategy::Strategy)> = Vec::new();
-
-    for (k, o) in data.ops.iter().enumerate() {
-        let strat = strategy::find(o.p.kind, k);
-        let input = OpInput {
-            k,
-            op: o,
-            shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),
-            tools: OpTools {
-                main: data.tools.iter().find(|t| t.id == o.p.tool),
-                second: o.p.second_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-                detail: o.p.detail_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-            },
-            data,
-            machine: &machine,
-            units,
-        };
-        let key = cache::op_key(data, &machine, k, units);
-        match strat {
-            Ok(s) => {
-                if let Some(hit) = cache.get_prep(key) {
-                    preps[k] = Some(Ok(hit));
-                } else {
-                    misses.push((k, key, s));
-                }
-            }
-            Err(ref msg) => {
-                preps[k] = Some(Err(GenError::Failed(msg.clone())));
-            }
-        }
-        inputs.push(input);
-        keys.push(key);
-        strats.push(strat);
-    }
-
-    if misses.len() == 1 {
-        let (k, key, strat) = misses[0];
-        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-        cache.record_prep_run();
-        let r = strat.prepare(&inputs[k], cancel).map(std::sync::Arc::new);
-        if let Ok(ref p) = r { cache.insert_prep(key, std::sync::Arc::clone(p)); }
-        preps[k] = Some(r);
-    } else if misses.len() > 1 {
-        use rayon::prelude::*;
-        let computed: Vec<(usize, Result<std::sync::Arc<strategy::Prepared>, GenError>)> = misses.par_iter().map(|&(k, key, strat)| {
-            if cancel.is_cancelled() { return (k, Err(GenError::Cancelled)); }
-            cache.record_prep_run();
-            let r = strat.prepare(&inputs[k], cancel).map(std::sync::Arc::new);
-            // finished prepares stay in the cache even when another op cancels or fails
-            if let Ok(ref p) = r { cache.insert_prep(key, std::sync::Arc::clone(p)); }
-            (k, r)
-        }).collect();
-        for (k, r) in computed { preps[k] = Some(r); }
-    }
-    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-
-    // 2. Plan (memoised by `(key, from)`) and emit in operation order.
-    let mut vcarve_arc_ctxs: Vec<Option<strategy::vcarve::VCarveOpArcCtx>> = (0..n_ops).map(|_| None).collect();
-    for (k, o) in data.ops.iter().enumerate() {
-        if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-        e.end_op();
-        e.ev.push(Event::OperationStart { index: k, name: o.p.kind.to_string() });
-        e.oi = k;
-        let pre = format!("Op {}: ", k + 1);
-        let strat = strats[k].as_ref().copied().map_err(|s| GenError::Failed(s.clone()))?;
-        // every slot is filled above (a cache hit, a miss, or the strategy's own error), so an empty one means the
-        // caller asked for an operation that was never resolved; report that instead of panicking on it
-        let Some(prep) = preps[k].take() else { return Err(GenError::Failed(format!("operation {} was not prepared", k + 1))) };
-        let prep = prep?;
-        if o.p.kind == crate::opkind::OpKind::VCarve {
-            vcarve_arc_ctxs[k] = strategy::vcarve::arc_ctx_from_prepared(&prep, o, data, &machine);
-        }
-        let key = keys[k];
-        let motion_key = cache::plan_motion_key(data, &machine, k);
-        let from = e.cur;
-        let planned = if let Some(hit) = cache.get_plan(key, motion_key, from) {
-            hit
-        } else {
-            cache.record_plan_run();
-            let p = std::sync::Arc::new(strat.plan(&prep, &inputs[k], from, cancel)?);
-            cache.insert_plan(key, motion_key, from, std::sync::Arc::clone(&p));
-            p
-        };
-        notes.extend(prep.notes.iter().chain(&planned.notes).map(|t| Note::of_op(k, t.clone())));
-        if planned.helix_skipped > 0 {
-            notes.push(Note::info(tr_f("{pre}helical entry skipped on {n} path(s): not enough room for the circle, so they enter as the Ramp in setting says.", &[("pre", &pre), ("n", &planned.helix_skipped)])).op(k));
-        }
-        if planned.lead_skipped > 0 {
-            notes.push(Note::info(tr_f("{pre}lead-in/out skipped on {n} path(s): not enough room for the arc.", &[("pre", &pre), ("n", &planned.lead_skipped)])).op(k));
-        }
-        marks.extend(planned.marks.iter().cloned());
-        e.emit_op(&mut ts, &planned.path, &planned.tools);
-        debug_assert_eq!(planned.path.end, e.cur, "OpPath.end diverged from Em.cur on op {} ({})", k + 1, o.p.kind);
-        if planned.produced { any = true; }
-    }
-    e.end_op();
-    if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-    if !any {
-        // say why, operation by operation, when we know; the general advice only when nothing more specific is known
-        let why: Vec<&str> = notes.iter().filter(|n| n.starts_with("Op ")).map(|n| n.text.as_str()).collect();
-        let all: Vec<&str> = notes.iter().map(|n| n.text.as_str()).collect();
-        return Err(GenError::Failed(if why.is_empty() { tr_f("No toolpath: attach closed shapes to an operation (or the tool is too large). {notes}", &[("notes", &all.join(" "))]) }
-            else { tr_f("No toolpath. {why}", &[("why", &why.join(" "))]) }));
-    }
-    if ts.spun && e.manual_spindle { e.stop("Stop the spindle, then resume"); } else if ts.spun { e.ev.push(Event::SpindleOff); }
-    // the park: X0 Y0, at the post's park height when it has one (`park_z`, work coordinates), never below the last lift
-    let park_z = crate::post::number_prop(post, props, crate::post::PARK_Z).map(|pz| {
-        let last = e.cur[2] + zt;
-        if pz < last - 1e-9 {
-            notes.push(Note::info(tr_f("The post's park height (park_z = {z} mm) is below the last lift of the program: it parks at {last} mm instead.", &[("z", &num(pz)), ("last", &num(to_fixed(last, 3)))])));
-        }
-        pz.max(last)
-    });
-    e.ev.push(Event::ProgramEnd { park: Some(Xyz::new(Some(0.0), Some(0.0), park_z)) });
-    // tool numbers and length offsets: the machine's rack, the tool's own number, or the order of first use (`toolnum`)
-    let used: Vec<&Tool> = e.used.iter().collect();
-    let nums = crate::toolnum::resolve(&used, &machine, caps.tool_numbers).map_err(GenError::Failed)?;
-    for ev in e.ev.iter_mut() {
-        if let Event::ToolChange { tool } = ev {
-            if let Some(r) = e.used.iter().position(|t| t.id == tool.id).map(|i| nums[i]) {
-                tool.number = r.number; tool.length_offset = Some(r.offset); tool.from = r.from;
-            }
-        }
-    }
-    if caps.tool_change == ToolChangeMode::Atc && !caps.length_offset && caps.tool_numbers == ToolNumbers::Required && used.len() > 1 {
-        notes.push(Note::info(tr("This post writes no length offsets (G43 H): every tool after the first relies on the controller's own tool length handling.")));
-    }
+    // the stages are in `pipeline`; each takes only what the stages before it made
+    let to = pipeline::Target { post, props, units };
+    let mut job = pipeline::resolve_job(data, units, post, cancel)?;
+    let job_notes = std::mem::take(&mut job.notes);
+    let pipeline::Started { em: mut e, mut notes, start_at } = pipeline::start_program(&job, to, job_notes);
+    let ops = pipeline::prepare_ops(&job, units, cache, cancel)?;
+    let mut emitted = pipeline::plan_and_emit(&mut e, ops, cache, cancel)?;
+    notes.append(&mut emitted.notes);
+    let program = pipeline::finish_program(&mut e, &emitted, &mut notes, &job, start_at, to)?;
     let cut_len: f64 = e.moves.iter().filter(|m| m.cut).map(|m| ((m.to[0] - m.from[0]).powi(2) + (m.to[1] - m.from[1]).powi(2) + (m.to[2] - m.from[2]).powi(2)).sqrt()).sum();
-    let program = Program {
-        meta: Meta { units, wcs: caps.wcs_name(data.job.wcs), start_at, troch: std::mem::take(&mut e.troch) },
-        events: std::mem::take(&mut e.ev),
-    };
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-    // the text: arcs (the trochoidal loops always), the events, the machine's own start and end lines, line numbers
-    let post_ctx = PostCtx { machine: &machine, props, safe_z: data.job.safe };
-    let r = if vcarve_arc_ctxs.iter().any(Option::is_some) {
-        let mut arc_guard = strategy::vcarve::VCarveArcGuard::new(ox, oy, zt, vcarve_arc_ctxs);
-        post.render_guarded(&program, &post_ctx, &mut arc_guard)
-            .map_err(|e| GenError::Failed(e.to_string()))?
-    } else {
-        post.render(&program, &post_ctx).map_err(|e| GenError::Failed(e.to_string()))?
-    };
-    if r.troch_arcs > 0 { notes.push(Note::info(tr_f("Trochoidal loops written as {n} G2/G3 arcs: run an air cut first if this machine has not done arcs before.", &[("n", &r.troch_arcs)]))); }
-    if r.arcs > 0 { notes.push(Note::info(tr_n(r.arcs as u64, "{n} arc written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before.", "{n} arcs written as G2/G3: shorter file; run an air cut first if this machine has not done arcs before."))); }
-    notes.extend(r.notes.iter().map(|t| Note::signed(t.clone())));
-    if r.start_lines > 0 || r.end_lines > 0 {
-        notes.push(Note::info(tr_f("{machine}: {start} and {end} of your own G-code added; the time estimate does not include any moves in them.", &[("machine", &machine.name),
-            ("start", &tr_n(r.start_lines as u64, "{n} start line", "{n} start lines")), ("end", &tr_n(r.end_lines as u64, "{n} end line", "{n} end lines"))])));
-    }
-    let (lines, source, numbered) = (r.lines, r.source, r.numbered);
-    let (extension, line_ending) = (r.extension, r.line_ending);
+    let text = pipeline::render(&program, &job, to, std::mem::take(&mut emitted.arc_ctxs), &mut notes)?;
     if e.capped > 0 { notes.push(Note::info(tr_n(e.capped as u64, "{n} cutting move asked for more than the machine's top speed on an axis; the time estimate holds it down to it, as the controller does.", "{n} cutting moves asked for more than the machine's top speed on an axis; the time estimate holds them down to it, as the controller does."))); }
     if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-    // last of all, the text itself is read back by a checker that shares nothing with the code above: its hazards are notes, and its
-    // moves must be the program's (the cross-check), and on a tool changer its tool changes safe (the ATC checks); those stop the export
-    notes.extend(read_back(&program, &lines, &source, numbered, post, props, units).map_err(GenError::Failed)?.into_iter().map(Note::signed));
-    // with an acceleration set, the moves take what the machine really needs (the waits for the spindle stay as they were)
-    if let Some(m) = machine.motion() {
-        let before: f64 = e.moves.iter().map(|mv| mv.dt).sum();
-        let after = crate::motion::retime(&mut e.moves, &m, machine.tsc);
-        e.time += after - before;
-        e.tc = e.moves.iter().filter(|mv| mv.cut).map(|mv| mv.dt).sum();
-    }
-    Ok(Output { lines, source, program, moves: e.moves, time_min: e.time, cut_time_min: e.tc, cut_len_mm: cut_len, notes, tab_marks: marks, numbered, extension, line_ending, comments: caps.comments })
+    notes.extend(pipeline::verify(&program, &text, to)?);
+    let (time_min, cut_time_min) = pipeline::retime(&mut e.moves, &job.machine, e.time, e.tc);
+    Ok(Output {
+        lines: text.lines, source: text.source, program, moves: e.moves, time_min, cut_time_min, cut_len_mm: cut_len, notes, tab_marks: emitted.marks,
+        numbered: text.numbered, extension: text.extension, line_ending: text.line_ending, comments: post.caps().comments,
+    })
 }
 
 /// The final text read back by `verify` (which knows only the post's [`crate::verify::ReadBack`]): the hazards as notes, then the motion
@@ -629,6 +409,8 @@ mod to_fixed_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use emit::{Em, ToolSt};
+    use input::OpEnv;
     #[test]
     fn the_finishing_pass_goes_full_depth_or_in_its_own_steps() {
         let zs = [-3.0, -6.0, -9.0];
@@ -826,6 +608,78 @@ mod tests {
         assert!(bad.is_empty(), "dependency boundary violations:\n{}", bad.join("\n"));
     }
 
+    /// Strategies, dressups and the planning helpers read only their resolved [`OpInput`]: no path back to the whole project or the
+    /// machine, whose other values are not in the operation's cache key.
+    #[test]
+    fn strategies_read_only_their_resolved_inputs() {
+        fn rs_files(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for ent in std::fs::read_dir(d).expect("read dir") {
+                let p = ent.expect("dir entry").path();
+                if p.is_dir() { rs_files(&p, out); } else if p.extension().and_then(|e| e.to_str()) == Some("rs") { out.push(p); }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath");
+        let mut files = vec![root.join("plan.rs"), root.join("geom.rs"), root.join("oppath.rs")];
+        rs_files(&root.join("strategy"), &mut files);
+        rs_files(&root.join("dressup"), &mut files);
+        let forbidden = ["ProjectData", "Machine", "LoopData", "model::Relief", "input.data", "input.machine", "Document", "crate::expand", "crate::parts", "crate::stale"];
+        let mut bad = Vec::new();
+        for f in &files {
+            let src = std::fs::read_to_string(f).expect("read source");
+            // the unit tests below a module (`#[cfg(test)] mod …`) may build a whole project to drive it; a single test-only item
+            // elsewhere in the file is still checked, and does not end the check
+            let code = test_module_start(&src).map_or(src.as_str(), |at| &src[..at]);
+            for (i, line) in code.lines().enumerate() {
+                let t = line.trim();
+                if t.starts_with("//") { continue; }
+                for &pat in &forbidden {
+                    let hit = t.match_indices(pat).any(|(at, _)| {
+                        let before = t[..at].chars().next_back();
+                        let after = t[at + pat.len()..].chars().next();
+                        !before.is_some_and(|c| c.is_alphanumeric() || c == '_') && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                    });
+                    if hit { bad.push(format!("{}:{}: `{pat}` in `{t}`", f.display(), i + 1)); }
+                }
+            }
+        }
+        assert!(files.len() > 15, "the strategy and dressup sources were not found: {files:?}");
+        assert!(bad.is_empty(), "a strategy reaches past its OpInput (pass the value through toolpath::input and its key instead):\n{}", bad.join("\n"));
+    }
+
+    /// Where a source file's unit-test module starts: the first `#[cfg(test)]` whose next item is a `mod`.
+    fn test_module_start(src: &str) -> Option<usize> {
+        src.match_indices("#[cfg(test)]").map(|(at, _)| at).find(|&at| {
+            src[at + "#[cfg(test)]".len()..].lines().map(str::trim).find(|l| !l.is_empty()).is_some_and(|l| l.starts_with("mod ") || l.starts_with("pub mod "))
+        })
+    }
+
+    /// A strategy's `prepare` never reads the planning inputs (`OpInput::plan`): they are not in the prepare key, so a prepare that
+    /// read them would be served stale from the cache after a clamp, holder, travel or motion edit.
+    #[test]
+    fn no_prepare_reads_the_planning_inputs() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath/strategy");
+        let mut bad = Vec::new();
+        let mut prepares = 0;
+        for ent in std::fs::read_dir(&dir).expect("read dir") {
+            let p = ent.expect("dir entry").path();
+            if p.extension().and_then(|e| e.to_str()) != Some("rs") { continue; }
+            let src = std::fs::read_to_string(&p).expect("read source");
+            for (at, _) in src.match_indices("    fn prepare(") {
+                prepares += 1;
+                // the body runs to the next method of the impl
+                let rest = &src[at + 4..];
+                let body = &rest[..rest.find("\n    fn ").unwrap_or(rest.len())];
+                for pat in [".plan", "plan_env("] {
+                    if body.match_indices(pat).any(|(i, _)| !body[i + pat.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '(') || pat.ends_with('(')) {
+                        bad.push(format!("{}: `{pat}` in prepare", p.display()));
+                    }
+                }
+            }
+        }
+        assert!(prepares >= 9, "every strategy's prepare was found ({prepares})");
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
     #[test]
     fn dressups_never_read_operation_kinds() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/toolpath/dressup");
@@ -858,37 +712,13 @@ mod tests {
         let verify_project = |data: &ProjectData, units: Units, post: &dyn Post, props: &std::collections::BTreeMap<String, PropValue>| {
             let mut machine = data.machine.clone().unwrap_or_default();
             crate::machines::normalize(&mut machine);
-            let st = &data.stock;
-            let sz_init = data.job.safe + if data.job.air { 10.0 } else { 0.0 };
-            let (ox, oy) = zero_offsets(st);
-            let zt = if st.zm == "top" { 0.0 } else { st.t - st.zh };
-            let caps = post.caps();
-            let manual_spindle = caps.spindle == SpindleCtl::Manual;
-            let ku = units.factor();
-            let imp = units == Units::Imperial;
-            let mut e = Em {
-                ev: vec![], cur: [ox, oy, sz_init], lf: None, time: 0.0, tc: 0.0, pn: 0, oi: 0, lap: false, pw: None, troch: vec![], moves: vec![], last_ev: 0, alt: false, det: false, ox, oy, zt, ku, imp,
-                rap: machine.rapid, tsc: machine.tsc, spin: if manual_spindle || caps.dwell == DwellUnit::None { 0.0 } else { machine.spin_up_s() }, rates: machine.rates(), capped: 0, manual_spindle,
-                atc: caps.tool_change_halts(), length_offset: caps.length_offset, rearm: false,
-                stop_prop: crate::post::bool_prop_of(post, props, crate::post::STOP_SPINDLE_BEFORE_TOOL_CHANGE),
-                change_z: crate::post::number_prop(post, props, crate::post::PARK_Z).filter(|_| caps.tool_change_halts()).map(|pz| pz - zt),
-                used: vec![], known: [false; 2],
-            };
+            let mut e = pipeline::new_emitter(data, &machine, units, post, props);
             let mut ts = ToolSt::default();
             let cancel = Cancel::never();
             for (k, o) in data.ops.iter().enumerate() {
                 e.oi = k;
                 let strat = strategy::find(o.p.kind, k).expect("known kind");
-                let input = OpInput {
-                    k, op: o,
-                    shapes: data.loops.iter().filter(|l| l.uses_operation(o.id)).collect(),
-                    tools: OpTools {
-                        main: data.tools.iter().find(|t| t.id == o.p.tool),
-                        second: o.p.second_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-                        detail: o.p.detail_tool().and_then(|id| data.tools.iter().find(|t| t.id == id)),
-                    },
-                    data, machine: &machine, units,
-                };
+                let input = input::resolve(data, OpEnv::of(data, &machine), &input::PlanEnv::of(data, &machine), k, units).expect("operation");
                 let prep = strat.prepare(&input, &cancel).expect("prepare");
                 let planned = strat.plan(&prep, &input, e.cur, &cancel).expect("plan");
                 e.emit_op(&mut ts, &planned.path, &planned.tools);

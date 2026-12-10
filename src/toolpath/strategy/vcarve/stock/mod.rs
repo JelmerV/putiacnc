@@ -98,7 +98,8 @@ mod tests {
         let (d, m) = test_project_and_machine();
         let tool = test_tool();
         let geo = ToolGeo::new(&tool);
-        let obs = ObstacleChecker::new(&d, &m, &tool, 0.0, 5.0);
+        let obs_env = crate::toolpath::input::PlanEnv::of(&d, &m);
+        let obs = ObstacleChecker::new(&obs_env, &tool, 0.0, 5.0);
         let mut stock = StockEvidence::new();
 
         let mut items = Vec::new();
@@ -179,7 +180,8 @@ mod tests {
             h: 20.0,
             height: 8.0,
         });
-        let obs = ObstacleChecker::new(&d, &m, &tool, 0.0, 15.0);
+        let obs_env = crate::toolpath::input::PlanEnv::of(&d, &m);
+        let obs = ObstacleChecker::new(&obs_env, &tool, 0.0, 15.0);
         assert!(obs.obstacles_known);
         assert!(
             !obs.seg_clear_of_obstacles([10.0, 15.0, 1.0], [40.0, 15.0, 1.0]),
@@ -196,7 +198,8 @@ mod tests {
         m_h.holder = Some(40.0);
         let mut stubby = tool.clone();
         stubby.stick = 3.0;
-        let obs_stock_hit = ObstacleChecker::new(&d_noclamp, &m_h, &stubby, 0.0, 15.0);
+        let obs_stock_hit_env = crate::toolpath::input::PlanEnv::of(&d_noclamp, &m_h);
+        let obs_stock_hit = ObstacleChecker::new(&obs_stock_hit_env, &stubby, 0.0, 15.0);
         assert!(obs_stock_hit.obstacles_known);
         assert!(
             !obs_stock_hit.seg_clear_of_obstacles([20.0, 20.0, -3.5], [30.0, 20.0, -3.5]),
@@ -207,7 +210,8 @@ mod tests {
         // Machine Z travel insufficient for stock.t (15) + safe_z (15) > machine.z (20) -> known unsafe, refused.
         let mut m_low_z = m.clone();
         m_low_z.z = 20.0;
-        let obs_z = ObstacleChecker::new(&d_noclamp, &m_low_z, &tool, 0.0, 15.0);
+        let obs_z_env = crate::toolpath::input::PlanEnv::of(&d_noclamp, &m_low_z);
+        let obs_z = ObstacleChecker::new(&obs_z_env, &tool, 0.0, 15.0);
         assert!(
             !obs_z.obstacles_known,
             "insufficient machine Z travel must refuse every low link"
@@ -222,7 +226,8 @@ mod tests {
         // Missing holder diameter when holder_on == true must refuse.
         m.holder_on = true;
         m.holder = None;
-        let obs_unknown = ObstacleChecker::new(&d, &m, &tool, 0.0, 25.0);
+        let obs_unknown_env = crate::toolpath::input::PlanEnv::of(&d, &m);
+        let obs_unknown = ObstacleChecker::new(&obs_unknown_env, &tool, 0.0, 25.0);
         assert!(!obs_unknown.obstacles_known);
         assert!(!obs_unknown.seg_clear_of_obstacles([0.0, 80.0, 1.0], [10.0, 80.0, 1.0]));
     }
@@ -232,7 +237,8 @@ mod tests {
         let (d, m) = test_project_and_machine();
         let tool = test_tool();
         let geo = ToolGeo::new(&tool);
-        let obs = ObstacleChecker::new(&d, &m, &tool, 0.0, 5.0);
+        let obs_env = crate::toolpath::input::PlanEnv::of(&d, &m);
+        let obs = ObstacleChecker::new(&obs_env, &tool, 0.0, 5.0);
         let mut stock = StockEvidence::new();
         let mut scratch = Vec::new();
 
@@ -268,8 +274,15 @@ mod tests {
         let (d, m) = test_project_and_machine();
         let tool = test_tool();
         let geo = ToolGeo::new(&tool);
-        let obs = ObstacleChecker::new(&d, &m, &tool, 0.0, 15.0);
-        let cost = MotionCost::new(&m, &tool, 0.0, 15.0, 2.0);
+        let obs_env = crate::toolpath::input::PlanEnv::of(&d, &m);
+        let obs = ObstacleChecker::new(&obs_env, &tool, 0.0, 15.0);
+        let cost = MotionCost::new(
+            &crate::toolpath::input::MotionEnv::of(&m),
+            &tool,
+            0.0,
+            15.0,
+            2.0,
+        );
         let s = S as i64;
         let outer: Path = vec![[0, 0], [50 * s, 0], [50 * s, 50 * s], [0, 50 * s]];
         let island: Path = vec![
@@ -359,7 +372,13 @@ mod tests {
         tool.flute = 1.0; // short flute, 6 mm shank!
         tool.shank = 6.0;
         let geo = ToolGeo::new(&tool);
-        let cost = MotionCost::new(&m, &tool, 0.0, 15.0, 2.0);
+        let cost = MotionCost::new(
+            &crate::toolpath::input::MotionEnv::of(&m),
+            &tool,
+            0.0,
+            15.0,
+            2.0,
+        );
         let s = S as i64;
         // Narrow 4 mm corridor: tip fits at depth 2 mm (r = 2 mm), but 6 mm shank (r = 3 mm) DOES NOT!
         let narrow: Path = vec![[0, 0], [20 * s, 0], [20 * s, 4 * s], [0, 4 * s]];
@@ -369,7 +388,8 @@ mod tests {
 
         // Legacy short link (0.3 mm <= 0.45 mm) at depth 2.0 > flute 1.0 must be refused because shank rubs walls:
         // any XY move must happen strictly ABOVE stock (z > 0.0)!
-        let obs = ObstacleChecker::new(&d, &m, &tool, 0.0, 15.0);
+        let obs_env = crate::toolpath::input::PlanEnv::of(&d, &m);
+        let obs = ObstacleChecker::new(&obs_env, &tool, 0.0, 15.0);
         let trans = select_transition(
             [10.0, 2.0, -2.0],
             [10.3, 2.0, -2.0],
@@ -402,7 +422,8 @@ mod tests {
         let mut d_bad = d.clone();
         m.x = 0.0;
         d_bad.machine.as_mut().unwrap().x = 0.0;
-        let obs_bad = ObstacleChecker::new(&d_bad, &m, &test_tool(), 0.0, 15.0);
+        let obs_bad_env = crate::toolpath::input::PlanEnv::of(&d_bad, &m);
+        let obs_bad = ObstacleChecker::new(&obs_bad_env, &test_tool(), 0.0, 15.0);
         let trans_bad = select_transition(
             [10.0, 2.0, -0.5],
             [10.3, 2.0, -0.5],
@@ -435,7 +456,8 @@ mod tests {
         );
         d_bad.machine = None;
         let default_m = Machine::default();
-        let obs_none = ObstacleChecker::new(&d_bad, &default_m, &test_tool(), 0.0, 15.0);
+        let obs_none_env = crate::toolpath::input::PlanEnv::of(&d_bad, &default_m);
+        let obs_none = ObstacleChecker::new(&obs_none_env, &test_tool(), 0.0, 15.0);
         assert!(
             !obs_none.obstacles_known,
             "missing data.machine must mark obstacles unknown"
@@ -451,8 +473,15 @@ mod tests {
         entry: [f64; 3],
     ) -> Result<Transition, TransitionFailure> {
         let geo = ToolGeo::new(tool);
-        let obs = ObstacleChecker::new(d, m, tool, 0.0, sz);
-        let cost = MotionCost::new(m, tool, 0.0, sz, 2.0);
+        let obs_env = crate::toolpath::input::PlanEnv::of(d, m);
+        let obs = ObstacleChecker::new(&obs_env, tool, 0.0, sz);
+        let cost = MotionCost::new(
+            &crate::toolpath::input::MotionEnv::of(m),
+            tool,
+            0.0,
+            sz,
+            2.0,
+        );
         let s = S as i64;
         let all: Path = vec![[0, 0], [120 * s, 0], [120 * s, 120 * s], [0, 120 * s]];
         let boundary = Boundary::new(&[all]);

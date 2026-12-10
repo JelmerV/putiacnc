@@ -24,52 +24,52 @@ impl Strategy for Photo {
     fn kinds(&self) -> &'static [OpKind] { &[OpKind::Photo] }
 
     fn prepare(&self, input: &OpInput, cancel: &Cancel) -> Result<Prepared, GenError> {
-        use crate::photo::{lines_cancel, Pass, Tones};
-        let (data, machine, o, k) = (input.data, input.machine, input.op, input.k);
+        use crate::photo::{lines_cancel, Pass};
+        let (env, o, k) = (&input.env, &input.params, input.k);
         let pre = format!("Op {}: ", k + 1);
         let un = input.units.name();
         let ku = input.units.factor();
         let mut notes = Vec::new();
-        let Some(rel) = &data.relief else {
+        let Some(rel) = input.relief else {
             return Err(tr_f("Operation {n}: import a picture first (File menu, Import picture)", &[("n", &(k + 1))]).into());
         };
-        let tool = input.tools.main
+        let tool = input.tools.main.as_ref()
             .ok_or_else(|| tr_f("Operation {n}: choose a tool (Manage… to create one)", &[("n", &(k + 1))]))?;
         if !matches!(tool.shape.as_str(), "vbit" | "engrave" | "taper") {
             return Err(tr_f("Operation {n}: Photo V-carve needs a V-bit or an engraving bit", &[("n", &(k + 1))]).into());
         }
         let tool_own;
-        let tool = match &o.p.custom {
-            Some(cf) => { tool_own = custom_tool(cf, tool, machine, &mut notes, &pre, ""); &tool_own }
+        let tool = match &o.custom {
+            Some(cf) => { tool_own = custom_tool(cf, tool, &env.limits, &mut notes, &pre, ""); &tool_own }
             None => tool,
         };
-        let depth = o.p.depth;
+        let depth = o.depth;
         if !(tool.dia > 0.0 && depth > 0.0 && tool.feed > 0.0 && tool.plunge > 0.0) {
             return Err(tr_f("Operation {n}: check tool, depth and feed values", &[("n", &(k + 1))]).into());
         }
-        let z0 = if o.p.air || data.job.air { air_lift(depth) } else { 0.0 };
-        let sz = data.job.safe + z0;
-        let hop = data.job.safe.min(1.0);
+        let z0 = if o.air || env.air { air_lift(depth) } else { 0.0 };
+        let sz = env.safe + z0;
+        let hop = env.safe.min(1.0);
         let geo = ToolGeo::new(tool);
         // the groove at full depth is as wide as the lines are far apart (at 100 %), so black leaves no flat wood between them
         let wmax = 2.0 * geo.r_at(depth);
         if !(wmax > 0.0) {
             return Err(tr_f("Operation {n}: check tool, depth and feed values", &[("n", &(k + 1))]).into());
         }
-        let pct = o.p.f_so.filter(|v| *v > 0.0).unwrap_or(100.0).clamp(20.0, 400.0);
+        let pct = o.f_so.filter(|v| *v > 0.0).unwrap_or(100.0).clamp(20.0, 400.0);
         let spacing = wmax * pct / 100.0;
-        let st = &data.stock;
-        if depth > st.t + 1e-6 { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
+
+        if depth > env.stock_t + 1e-6 { notes.push(tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)])); }
         let (mw, mh) = rel.size();
-        if rel.x < -1e-6 || rel.y < -1e-6 || rel.x + mw > st.w + 1e-6 || rel.y + mh > st.h + 1e-6 {
+        if rel.x() < -1e-6 || rel.y() < -1e-6 || rel.x() + mw > env.stock_w + 1e-6 || rel.y() + mh > env.stock_h + 1e-6 {
             notes.push(tr_f("⚠ {pre}the picture ({mw} x {mh} mm) extends beyond the stock.", &[("pre", &pre), ("mw", &format!("{:.0}", mw)), ("mh", &format!("{:.0}", mh))]));
         }
         if spacing < 0.15 {
             notes.push(tr_f("⚠ {pre}the lines are only {v} {un} apart: that is finer than most machines can follow; use a bigger depth or a wider bit.", &[("pre", &pre), ("v", &format!("{:.2}", spacing / ku)), ("un", &un)]));
         }
         if cancel.is_cancelled() { return Err(GenError::Cancelled); }
-        let tones = Tones::new(rel);
-        let dir = o.p.f_dir.as_deref().unwrap_or("x");
+        let tones = rel.tones();
+        let dir = o.f_dir.as_deref().unwrap_or("x");
         let mut sets = Vec::new();
         let (p1, p2) = if dir == "xy" { (Pass::First, Pass::Second) } else { (Pass::Single, Pass::Single) };
         if dir == "x" || dir == "xy" {
@@ -110,7 +110,7 @@ impl Strategy for Photo {
         let Some(pp) = prep.inner.downcast_ref::<PhotoPrep>() else {
             return Err(GenError::Failed("internal: wrong prepared state for Photo".into()));
         };
-        let (o, k) = (input.op, input.k);
+        let (o, k) = (&input.params, input.k);
         let ku = input.units.factor();
         let imp = input.units == Units::Imperial;
         let un = input.units.name();

@@ -22,8 +22,9 @@
 
 use super::medial::Boundary;
 use crate::checks::{self, Holder};
-use crate::model::{Clamp, Machine, ProjectData, Tool};
+use crate::model::{Clamp, Tool};
 use crate::post::{ArcCandidate, ArcGuard};
+use crate::toolpath::input::PlanEnv;
 use crate::toolpath::ToolGeo;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -61,8 +62,8 @@ pub(in crate::toolpath) struct ArcObstacles {
 }
 
 impl ArcObstacles {
-    pub(in crate::toolpath) fn new(data: &ProjectData, machine: &Machine, tool: &Tool) -> Self {
-        let holder = match (machine.holder_on, machine.holder) {
+    pub(in crate::toolpath) fn new(env: &PlanEnv, tool: &Tool) -> Self {
+        let holder = match (env.holder_on, env.holder) {
             (true, Some(dia))
                 if dia.is_finite() && dia > 0.0 && tool.stick.is_finite() && tool.stick > 0.0 =>
             {
@@ -73,7 +74,7 @@ impl ArcObstacles {
             }
             _ => None,
         };
-        let clamps_ok = data.clamps.iter().all(|c| {
+        let clamps_ok = env.clamps.iter().all(|c| {
             [c.x, c.y, c.w, c.h, c.height].iter().all(|v| v.is_finite())
                 && c.w >= 0.0
                 && c.h >= 0.0
@@ -82,17 +83,16 @@ impl ArcObstacles {
         let shank_r = (tool.shank * 0.5).max(tool.dia * 0.5).max(0.0);
         // Known machine travel (the raw project machine, before defaults are filled in); else the
         // stock footprint, which every program must be able to reach.
-        let travel = data
-            .machine
-            .as_ref()
-            .filter(|raw| [raw.x, raw.y].iter().all(|v| v.is_finite() && *v > 0.0))
-            .map(|_| [machine.x, machine.y])
+        let travel = env
+            .raw
+            .filter(|raw| raw.travel[..2].iter().all(|v| v.is_finite() && *v > 0.0))
+            .map(|_| [env.travel[0], env.travel[1]])
             .filter(|m| m.iter().all(|v| v.is_finite() && *v > 0.0));
-        let reach = travel.unwrap_or([data.stock.w.max(0.0), data.stock.h.max(0.0)]);
+        let reach = travel.unwrap_or([env.stock[0].max(0.0), env.stock[1].max(0.0)]);
         Self {
-            clamps: data.clamps.clone(),
+            clamps: env.clamps.clone(),
             holder,
-            holder_unknown: machine.holder_on && holder.is_none(),
+            holder_unknown: env.holder_on && holder.is_none(),
             clamps_ok,
             body_r: shank_r + ARC_XY_MARGIN,
             shank_r,
@@ -717,7 +717,10 @@ mod tests {
             v_max_depth: max_depth,
             flat_tool: None,
             z0: 0.0,
-            obstacles: ArcObstacles::new(&data, &Machine::default(), &tool),
+            obstacles: ArcObstacles::new(
+                &PlanEnv::of(&data, &crate::model::Machine::default()),
+                &tool,
+            ),
             flat_obstacles: None,
         }
     }
@@ -1016,7 +1019,10 @@ mod tests {
             number: None,
             length_offset: None,
         };
-        ctx.flat_obstacles = Some(ArcObstacles::new(&data, &Machine::default(), &flat));
+        ctx.flat_obstacles = Some(ArcObstacles::new(
+            &PlanEnv::of(&data, &crate::model::Machine::default()),
+            &flat,
+        ));
         // Shallow flat pass, big circle boundary: the arc is accepted.
         let mut guard = VCarveArcGuard::new(0.0, 0.0, 0.0, vec![Some(ctx)]);
         let c = [20.0, 20.0];

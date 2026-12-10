@@ -601,12 +601,9 @@ impl App {
     }
 
     fn write_project(&mut self, path: &str) -> bool {
-        let mut p = self.doc.file().clone();
-        // Keep the name in the file format in sync with the filename.
-        p.name = Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-        // a project file only carries the tools its operations use (and no embedded G-code)
-        let used: Vec<String> = p.data.ops.iter().map(|o| o.p.tool.clone()).collect();
-        p.data.tools.retain(|t| used.contains(&t.id));
+        // the name follows the file name, and the file carries only the tools its operations reference (decided in core)
+        let stem = Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let p = putiacnc_core::project_for_save(self.doc.file(), &stem);
         match save_project(&p).and_then(|s| putiacnc_core::persist::write_atomic(Path::new(path), s.as_bytes()).map_err(|e| e.to_string())) {
             Ok(()) => {
                 self.ui.recovery.clear();
