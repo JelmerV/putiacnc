@@ -91,6 +91,18 @@ pub fn badge(ui: &mut Ui, text: &str, tone: Tone) -> egui::Response {
         .response
 }
 
+/// A slider whose rail can be seen on every surface: egui paints the rail in the control fill, which is meant to sit inside an
+/// outline and all but disappears on the panels. Here the rail is the controls' outline colour and the part before the handle the
+/// accent (the handle, when idle, takes the rail's colour; under the pointer and dragged it has the usual control fills).
+pub fn slider(ui: &mut Ui, slider: egui::Slider<'_>) -> egui::Response {
+    let rail = tokens(ui.ctx()).line_strong;
+    ui.scope(|ui| {
+        ui.visuals_mut().widgets.inactive.bg_fill = rail;
+        ui.add(slider.trailing_fill(true))
+    })
+    .inner
+}
+
 /// What an empty list shows: one line of secondary text, saying what will be here and how to add it, on a quiet fill.
 pub fn empty_state(ui: &mut Ui, text: &str) {
     let k = tokens(ui.ctx());

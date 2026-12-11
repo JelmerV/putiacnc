@@ -87,7 +87,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.horizontal(|ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Toolpath opacity"));
                 let mut opacity = app.ui.prefs.toolpath_opacity.unwrap_or(0.4);
-                if ui.add(egui::Slider::new(&mut opacity, 0.1..=1.0).show_value(true)).changed() { app.ui.prefs.toolpath_opacity = Some(opacity); }
+                if crate::theme::components::slider(ui, egui::Slider::new(&mut opacity, 0.1..=1.0).show_value(true)).changed() { app.ui.prefs.toolpath_opacity = Some(opacity); }
             });
             ui.add_space(8.0);
             section(ui, tr("Units"));

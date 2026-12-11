@@ -57,7 +57,7 @@ pub fn tool_bar(
     let two_rows = split && bar_two_rows(ui);
     ui.horizontal(|ui| {
         // Operations draws nothing: its bar has Arrange and the 2D + 3D split where Design has the grid and snapping (the spec's table)
-        if chrome.step == crate::app::Step::Operations { split_toggle(ui, chrome); } else {
+        if chrome.step == crate::app::Step::Operations { split_toggle(ui, chrome, !two_rows); } else {
             crate::widgets::check(ui, &mut canvas.snap.grid_on, tr("Grid"));
             { let r = crate::widgets::len(ui, [if crate::widgets::inches(ui) { 56.0 } else { 54.0 }, ui.spacing().interact_size.y], &mut canvas.snap.snap_mm, 0.01, 500.0, 0.1, 2, ""); ui.weak(crate::widgets::len_unit(ui)); r }.on_hover_text(tr("Grid size (also the snap step)"));
             dropup(ui, "snap_menu", tr("Snap"), |ui| {
@@ -82,6 +82,10 @@ pub fn tool_bar(
     if two_rows {
         ui.horizontal(|ui| {
             let h = ui.spacing().interact_size.y;
+            // on two rows the first is full (Arrange, 2D + 3D and the view toggles): the split's orientation goes before the timeline
+            if chrome.step == crate::app::Step::Operations {
+                split_orientation(ui, chrome);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 crate::view3d::speed_box(ui, &mut chrome.v3, 64.0);
                 let w = ui.available_width().max(0.0);
@@ -234,27 +238,32 @@ pub(super) fn dropup(ui: &mut Ui, name: &str, label: &str, contents: impl FnOnce
     }
 }
 
-/// The `2D + 3D` toggle of `Operations` and, while it is on, the orientation of the split.
-fn split_toggle(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
+/// The `2D + 3D` toggle of `Operations` and, while it is on and `orientation` is set, the orientation of the split.
+fn split_toggle(ui: &mut Ui, chrome: &mut crate::app::Chrome, orientation: bool) {
     crate::widgets::check(ui, &mut chrome.arrange, tr("Arrange")).on_hover_text(tr("Move, rotate and resize shapes here (A). Off, a click only selects, so operations, tabs and start points are safe to pick"));
     ui.separator();
     crate::widgets::check(ui, &mut chrome.ops_split, tr("2D + 3D"))
         .on_hover_text(tr("Show the 3D preview beside the drawing"));
-    if chrome.ops_split {
-        egui::ComboBox::from_id_source("split_orientation")
-            .width(0.0)
-            .selected_text(if chrome.prefs.split_vertical {
-                tr("Stacked")
-            } else {
-                tr("Side by side")
-            })
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut chrome.prefs.split_vertical, false, tr("Side by side"));
-                ui.selectable_value(&mut chrome.prefs.split_vertical, true, tr("Stacked"));
-            })
-            .response
-            .on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
+    if chrome.ops_split && orientation {
+        split_orientation(ui, chrome);
     }
+}
+
+/// Side by side or stacked: the orientation of the `2D + 3D` split.
+fn split_orientation(ui: &mut Ui, chrome: &mut crate::app::Chrome) {
+    egui::ComboBox::from_id_source("split_orientation")
+        .width(0.0)
+        .selected_text(if chrome.prefs.split_vertical {
+            tr("Stacked")
+        } else {
+            tr("Side by side")
+        })
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut chrome.prefs.split_vertical, false, tr("Side by side"));
+            ui.selectable_value(&mut chrome.prefs.split_vertical, true, tr("Stacked"));
+        })
+        .response
+        .on_hover_text(tr("Arrange the 2D and 3D views horizontally or vertically"));
 }
 
 #[cfg(test)]
@@ -273,6 +282,8 @@ mod bar_tests {
         a.ui.ops_split = split;
         let ctx = egui::Context::default();
         crate::theme::apply_style(&ctx, &a.ui.theme);
+        // measured in the fonts the app draws with (Inter is wider than egui's default font)
+        crate::theme::apply_fonts(&ctx, false);
         let h = 640.0;
         let frame = |a: &mut App, i: usize| {
             let input = egui::RawInput {
@@ -313,7 +324,7 @@ mod bar_tests {
                 )),
                 _ => None,
             })
-            .filter(|(_, r)| r.min.y > h - 80.0 && r.width() > 0.0)
+            .filter(|(_, r)| r.min.y > h - 120.0 && r.width() > 0.0 && r.height() > 0.0)
             .collect();
         let mut bad = vec![];
         for (i, (ta, ra)) in texts.iter().enumerate() {

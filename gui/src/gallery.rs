@@ -235,7 +235,10 @@ fn states(ui: &mut Ui) {
             });
             state_row(ui, "Slider", |ui, _, _| {
                 let mut v = 40.0_f32;
-                ui.add(egui::Slider::new(&mut v, 0.0..=100.0).show_value(false));
+                crate::theme::components::slider(
+                    ui,
+                    egui::Slider::new(&mut v, 0.0..=100.0).show_value(false),
+                );
             });
             state_row(ui, "Link", |ui, _, _| {
                 let _ = ui.link("Edit in Design");

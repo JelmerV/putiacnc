@@ -6,6 +6,8 @@
 //!   `.rounding(…)`: the interface uses `crate::theme::radius::{S, M, L}`. Square corners (0) and the sub-pixel details of
 //!   icon art (under 2 px) are numbers on purpose. The drawing and the 3D view, and pictures of real things, keep their own
 //!   shapes: [`ALLOWED`] lists them with how many and why.
+//! * a slider added on its own: egui paints the rail in the control fill, which cannot be seen on the panels, so every
+//!   `Slider::new(…)` goes through `crate::theme::components::slider`.
 
 /// The files that may hold corner radii as numbers: how many, and why.
 const ALLOWED: &[(&str, usize, &str)] = &[
@@ -207,6 +209,27 @@ fn icons_use_the_theme_tiers() {
             bad.push(format!(
                 "{rel}: icons at a size of their own on lines {found:?} (test modules left out); \
                  use crate::theme::icon::{{LARGE, MEDIUM, SMALL, INLINE}} or icon::for_button(side)"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn sliders_use_the_component() {
+    let mut bad = Vec::new();
+    for (rel, text) in gui_sources() {
+        if rel.starts_with("theme/") || rel == "style_lint.rs" {
+            continue;
+        }
+        let (sliders, wrapped) = (
+            text.matches("Slider::new(").count(),
+            text.matches("components::slider(").count(),
+        );
+        if sliders > wrapped {
+            bad.push(format!(
+                "{rel}: {sliders} slider(s), {wrapped} through crate::theme::components::slider (test modules left out); \
+                 a bare egui slider's rail cannot be seen on the panels"
             ));
         }
     }

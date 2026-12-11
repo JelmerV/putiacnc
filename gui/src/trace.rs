@@ -200,7 +200,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
             let mut th = t.opts.threshold as i32;
             // the slider takes the rest of the row, up to the number box
             ui.spacing_mut().slider_width = (ui.available_width() - 64.0).max(80.0);
-            if ui.add(egui::Slider::new(&mut th, 1..=254)).tip(tr("Pixels darker than this become part of the shape")).changed() { t.opts.threshold = th as u8; changed = true; }
+            if crate::theme::components::slider(ui, egui::Slider::new(&mut th, 1..=254)).tip(tr("Pixels darker than this become part of the shape")).changed() { t.opts.threshold = th as u8; changed = true; }
             ui.end_row();
         });
         ui.add_space(8.0);

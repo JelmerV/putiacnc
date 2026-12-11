@@ -146,7 +146,7 @@ pub(super) fn imports_section(
                 // the rail takes what the label and a value box of fixed width leave (the slider's own value box has no fixed width)
                 let vw = 70.0;
                 ui.spacing_mut().slider_width = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - vw - 6.0).max(60.0);
-                let moved = ui.add(egui::Slider::new(&mut pct, 5.0..=100.0).show_value(false)).tip(tr("How strongly the picture shows")).changed();
+                let moved = crate::theme::components::slider(ui, egui::Slider::new(&mut pct, 5.0..=100.0).show_value(false)).tip(tr("How strongly the picture shows")).changed();
                 let typed = dv_w(ui, vw - 18.0, &mut pct, 5.0, 100.0, ""); ui.weak("%");
                 if moved || typed { bd.opacity = (pct / 100.0).clamp(0.05, 1.0); *changed = true; }
             });
