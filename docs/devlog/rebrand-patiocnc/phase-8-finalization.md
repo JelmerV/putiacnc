@@ -253,7 +253,15 @@ Pictures taken before `1fc9de5` show the old slider rail in light: Preferences, 
 
 ## Gate
 
-GATE_PLACEHOLDER
+On `67f5a93` (the commit after it changes only this log):
+
+- `cargo nextest run --workspace --locked`: **1,644 passed**, 18 skipped.
+- `cargo test --workspace --locked`: core 750 passed (1 ignored), integration 465 passed (11 ignored), GUI 426 passed
+  (6 ignored), i18n 3 passed; doc tests green.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean. `cargo fmt --all -- --check`: clean.
+- `git diff --stat 9079e40..HEAD -- tests src/sample.rs examples/projects`: empty. No golden, fixture or sample changed.
+- Visual: the review above, plus the sweep (`scripts/shot-sweep.py --full`, 222 pictures, no problems reported).
+- Not run: the ignored release-mode stress, fuzz and benchmark tests (nothing in generation changed).
 
 ## Open problems
 
