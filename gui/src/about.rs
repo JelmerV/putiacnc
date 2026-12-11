@@ -208,11 +208,7 @@ pub fn gl_summary(gl: &eframe::glow::Context) -> String {
     }
 }
 
-pub fn window(
-    ctx: &egui::Context,
-    open: &mut bool,
-    gl_info: &str,
-) {
+pub fn window(ctx: &egui::Context, open: &mut bool, gl_info: &str) {
     if !*open {
         return;
     }

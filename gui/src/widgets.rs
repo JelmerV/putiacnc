@@ -2120,7 +2120,11 @@ pub fn paint_flag(painter: &egui::Painter, r: egui::Rect, code: &str, ink: egui:
             return;
         }
     }
-    painter.rect_stroke(r, 1.5, Stroke::new(1.0_f32, crate::theme::tokens(painter.ctx()).line_strong));
+    painter.rect_stroke(
+        r,
+        1.5,
+        Stroke::new(1.0_f32, crate::theme::tokens(painter.ctx()).line_strong),
+    );
 }
 
 /// Collapsible sidebar headers, saved with the user's preferences.

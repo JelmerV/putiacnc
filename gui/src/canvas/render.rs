@@ -406,7 +406,11 @@ pub(super) fn paint(
                 4.0,
             ));
         } else if let Some(p) = pts.first() {
-            painter.circle_stroke(*p, 5.0, Stroke::new(1.5_f32, th.accent().gamma_multiply(0.8)));
+            painter.circle_stroke(
+                *p,
+                5.0,
+                Stroke::new(1.5_f32, th.accent().gamma_multiply(0.8)),
+            );
         }
     }
     // a hidden object the pointer is over in the object list is suggested, dashed, so it can still be found

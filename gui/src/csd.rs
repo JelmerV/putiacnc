@@ -179,7 +179,8 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     let name_min = 80.0;
     // the mark at the far left: who the window belongs to
     let mark_h = crate::theme::icon::HEADER;
-    let mark_w = crate::theme::space::L + crate::theme::mark_width(mark_h) + crate::theme::space::XS;
+    let mark_w =
+        crate::theme::space::L + crate::theme::mark_width(mark_h) + crate::theme::space::XS;
     let layout = |name_on: bool, undo_on: bool, cc_on: bool, action_on: bool, menus_on: bool| {
         let left = rect.min.x
             + mark_w
@@ -216,7 +217,10 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     crate::theme::paint_mark(
         &ctx,
         ui.painter(),
-        Pos2::new(rect.min.x + crate::theme::space::L, rect.min.y + (HEADER_H - mark_h) / 2.0),
+        Pos2::new(
+            rect.min.x + crate::theme::space::L,
+            rect.min.y + (HEADER_H - mark_h) / 2.0,
+        ),
         mark_h,
         crate::theme::mark_ink(ui.visuals().dark_mode),
     );

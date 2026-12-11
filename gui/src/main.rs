@@ -25,11 +25,11 @@ mod backup;
 mod boxgen;
 mod canvas;
 mod checkui;
-#[cfg(test)]
-mod colour_lint;
 mod cleanup;
 mod clipboard;
 mod colorpick;
+#[cfg(test)]
+mod colour_lint;
 mod combine;
 mod compareui;
 mod corners;
@@ -504,11 +504,7 @@ impl App {
         }
         cleanup::dialog(ctx, self);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
-        about::window(
-            ctx,
-            &mut self.ui.win.about,
-            &self.ui.gl_info,
-        );
+        about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
         checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);

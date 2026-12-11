@@ -510,12 +510,7 @@ const WOOD_INK: Color32 = Color32::from_rgb(0x6f, 0x5a, 0x28);
 /// A ruler for the unit tiles: ticks every unit, longer every fifth (mm) or at the halves (inches).
 fn ruler(p: &egui::Painter, r: egui::Rect, inches: bool) {
     let bar = egui::Rect::from_min_size(r.min, egui::vec2(r.width(), 30.0));
-    p.rect(
-        bar,
-        3.0,
-        WOOD,
-        egui::Stroke::new(1.0_f32, WOOD_EDGE),
-    );
+    p.rect(bar, 3.0, WOOD, egui::Stroke::new(1.0_f32, WOOD_EDGE));
     let n = if inches { 8 } else { 20 };
     let ink = WOOD_INK;
     for k in 1..n {

@@ -253,7 +253,10 @@ pub fn button(
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let v = *ui.style().interact(&resp);
     let (fill, fg) = if selected {
-        (ui.visuals().selection.bg_fill, ui.visuals().selection.stroke.color)
+        (
+            ui.visuals().selection.bg_fill,
+            ui.visuals().selection.stroke.color,
+        )
     } else {
         (v.bg_fill, v.fg_stroke.color)
     };
