@@ -93,6 +93,15 @@ pub fn font_size(ctx: &egui::Context, scale: f32) -> f32 {
     TextStyle::Body.resolve(&ctx.style()).size * scale
 }
 
+/// The UI font size the layout's fixed widths were drawn for (11 pt at 96 dpi).
+pub const DEFAULT_FONT_SIZE: f32 = 11.0 * 96.0 / 72.0;
+
+/// How much larger the text is than [`DEFAULT_FONT_SIZE`] (1 at the default or smaller, at most 1.5): widths laid out for the
+/// default size (side panels, number fields) grow by it so larger text is not cut off.
+pub fn text_scale(ctx: &egui::Context) -> f32 {
+    (font_size(ctx, type_scale::BODY) / DEFAULT_FONT_SIZE).clamp(1.0, 1.5)
+}
+
 /// The proportional font of a [`type_scale`] role, for text painted directly.
 pub fn font(ctx: &egui::Context, scale: f32) -> FontId {
     FontId::proportional(font_size(ctx, scale))

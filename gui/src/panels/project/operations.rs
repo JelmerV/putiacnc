@@ -371,7 +371,12 @@ pub(super) fn operations_section(
         let card_hdr: (egui::Rect, bool, Color32);
         {
             let kind_icon = crate::icons::kind_icon(o_kind);
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(lw, 40.0), egui::Sense::click());
+            // two lines (the name and its summary) with room around them: 40 px at the default font size, taller with larger text
+            let head_h = (crate::theme::font_size(ui.ctx(), crate::theme::type_scale::BODY)
+                + crate::theme::font_size(ui.ctx(), crate::theme::type_scale::SMALL))
+            .mul_add(1.25, 6.0)
+            .max(40.0);
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(lw, head_h), egui::Sense::click());
             let selected = hi_ids.contains(&id) || crate::hoverlink::active(ui.ctx(), id);
             if resp.hovered() {
                 crate::hoverlink::operation(ui.ctx(), Some(id));
@@ -459,7 +464,10 @@ pub(super) fn operations_section(
             );
             crate::opdrag::handle(
                 ui,
-                egui::Rect::from_min_size(rect.min + egui::vec2(30.0, 0.0), egui::vec2(25.0, 40.0)),
+                egui::Rect::from_min_size(
+                    rect.min + egui::vec2(30.0, 0.0),
+                    egui::vec2(25.0, head_h),
+                ),
                 id,
             );
             paint_icon(

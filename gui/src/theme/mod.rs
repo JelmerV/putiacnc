@@ -19,7 +19,8 @@ mod viewport;
 pub use fonts::apply_fonts;
 pub use mark::{mark, mark_ink, mark_width, paint_mark};
 pub use style::{
-    apply_style, button, font, font_size, icon, radius, space, stroke, tokens, type_scale,
+    apply_style, button, font, font_size, icon, radius, space, stroke, text_scale, tokens,
+    type_scale,
 };
 pub use tokens::{best_ink, ink_on, palette, status, Colours, Tokens};
 #[cfg(test)]

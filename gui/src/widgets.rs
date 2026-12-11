@@ -459,7 +459,10 @@ pub fn num_with(
         drag: false,
         focusable: !typing,
     };
-    let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(size[0], size[1]), sense);
+    // the widths callers give are for the default font size; larger text gets a wider and taller box
+    let k = crate::theme::text_scale(ui.ctx());
+    let box_size = egui::vec2(size[0] * k, size[1] * k);
+    let (rect, mut resp) = ui.allocate_exact_size(box_size, sense);
     let id = resp.id;
     let frac = unit_mm.is_some_and(|k| k > 25.0) && fractions(ui);
     let edit_id = id.with("edit");
