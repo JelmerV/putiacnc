@@ -47,7 +47,7 @@ Planned next: registries that let new tools, importers, generators and checks pl
 ![3D preview: the finished cut in light wood](docs/site/screenshot-3d.png)
 *3D preview, here in inches shown as fractions (millimetres, decimal inches and fractions are a setting): the job is replayed on the stock, so you can check the finished cut before sending the G-code to the machine.*
 
-https://github.com/user-attachments/assets/125b44a8-97f7-4a43-9ab0-32ccd8410e06
+[![The 3D preview replaying a job (click to play the video)](docs/site/demo-poster.jpg)](docs/site/demo.mp4)
 
 *The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes ([full-quality video](docs/site/demo.mp4)).*
 
