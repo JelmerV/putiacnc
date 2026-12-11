@@ -795,7 +795,8 @@ inspected and attached to the log; no golden change. Then do the deferred phase 
 | 4 | Rename `packaging/` files; update CI/release workflows, `about.hbs`, docs & site HTML | `desktop-file-validate`, `appstreamcli`, `docs_links`, install/uninstall clean | open | |
 | 5 | Replace/rename icons, banners, favicons, social preview; revised palette (D4); product language; phase 7 extended; screenshot refresh deferred to after 7 | builds cleanly; About & window screenshots verified; `docs_links` green; deterministic regeneration | done (11 Dec 2026) | |
 | 6 | Rename GitHub repo `JelmerV/patiocnc`; leftover audit; dry-run release build | leftover audit clean; all-platform release workflow green | open | |
-| 7 | Application styling system: tokens, neutral surfaces, type, spacing, states; brand palette and bundled Inter / IBM Plex Mono, with desktop opt-outs (D6, D7); then the deferred phase 5 screenshots | light/dark and 1.0/1.5/2.0 screenshots inspected; contrast test; colour lint; i18n green | done (11 Dec 2026); site and AppStream screenshots refreshed (sign text in Inter Bold); gallery and demo video open | |
+| 7 | Application styling system: tokens, neutral surfaces, type, spacing, states; brand palette and bundled Inter / IBM Plex Mono, with desktop opt-outs (D6, D7); then the deferred phase 5 screenshots | light/dark and 1.0/1.5/2.0 screenshots inspected; contrast test; colour lint; i18n green | done (11 Dec 2026); site and AppStream screenshots refreshed (sign text in Inter Bold); gallery and demo video done in phase 8 | |
+| 8 | Finalization: CI formatting; 4.5:1 text on every accent surface (desktop accent included); focus ring on text fields; icon, button and type scales; component variants; colour and style lints; text scaling; dev component gallery; README, website fonts, demonstration projects, gallery, AppStream and demo video; visual review; follow-up sprint proposed | full CI gate green; no golden or test-data change; light/dark, small window, 1.5 scale, 18 px font, Italian and pseudo-locale screenshots inspected | done (11 Dec 2026), except the built-in samples' engraved text (golden-bound) | #105 |
 
 ## Risks and decisions
 
@@ -833,6 +834,7 @@ inspected and attached to the log; no golden change. Then do the deferred phase 
 | 11 Dec 2026 | Screenshots and the engraved sample text? | Recapture after phase 7; the built-in samples' text waits for a separately approved golden change | Phase 5 deferred list |
 | 11 Dec 2026 | Phase 7 deviations | *Colours: Desktop* is the look before the rebrand; status hues are functional and darkened for 4.5:1; headings Inter Semibold; number fields stay proportional; viewport literals allowlisted, not moved; icon sizes left for later | [Phase 7 log](phase-7-styling-system.md) |
 | 11 Dec 2026 | Deferred screenshots after phase 7? | The sign projects' E-SQUARE text is re-laid as "PatioCNC" in Inter Bold; site and AppStream screenshots retaken | Phase 7 log |
+| 11 Dec 2026 | Phase 8 scope? | A finalization pass on phases 5 and 7: CI, contrast, focus, disabled and font scaling; component variants and lints; public presentation; visual verification. Layout and workflow of the workspaces stay as they are and go to a follow-up sprint, [Workspace & Interaction Design](../workspace-interaction-design/spec.md) (U0–U5) | [Phase 8 log](phase-8-finalization.md) |
 
 ## Sources
 

@@ -129,4 +129,5 @@ On `wsC-brand` (results for the code commit ``f1ecfcd``; this log's commit chang
 - The built-in samples (`src/sample.rs` name plate, `examples/projects/oval-sign.project.json`) still engrave "PutiaCNC" and
   "toolpath studio": they feed the golden tests and wait for a separately approved golden change. `relay_group` and `demo_text`
   are the tools for it.
-- The demo video and its poster (`docs/site/demo.mp4`, `demo-poster.jpg`) are recorded by hand and were not redone.
+- ~~The demo video and its poster were not redone~~: redone after this log, see [workstreams A, B and D](phase-8-finalization.md)
+  (`f1e0b85`); the site and AppStream screenshots were retaken once more on the final GUI there (`ba9fb35`).

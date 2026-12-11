@@ -33,6 +33,11 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   Setup welcome. Text and outlines meet the WCAG contrast levels in both themes (warning and secondary text are darker than
   before). *Preferences → Appearance* has *Colours: PatioCNC / Desktop* (the desktop's accent on grey, the look before) and
   *Use desktop fonts*.
+- **Clearer controls.** Every text field shows a focus ring while you type in it, and keyboard focus on other controls is drawn in
+  the same colour. Text on the accent (the main button, the selection, a chosen option) is readable at 4.5:1 in every mode,
+  including *Colours: Desktop*: a light desktop accent is darkened a little, or gets dark text. Disabled icons are greyed like
+  disabled text. Buttons, icons and text follow one set of sizes, and a larger UI font makes the side panels, the number fields
+  and the operation cards larger with it.
 
 ### Designing and editing
 
