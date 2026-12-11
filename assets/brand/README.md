@@ -31,6 +31,7 @@ Everything except `reference/` is written by the scripts in `tools/`; edit a scr
 | [`tools/gen_logos.py`](tools/gen_logos.py) | Writes every SVG above from one geometry. |
 | [`tools/export_rasters.py`](tools/export_rasters.py) | Writes `assets/patiocnc.svg`, `assets/patiocnc.ico`, `assets/icons/patiocnc-*.png` and the PNG/ICO files of `docs/site/`. |
 | [`tools/preview_sheet.py`](tools/preview_sheet.py) | Writes `preview.png`. |
+| [`tools/export_webfonts.py`](tools/export_webfonts.py) | Writes the website's fonts (`docs/site/fonts/`: Inter, Manrope SemiBold and IBM Plex Mono as WOFF2, with their OFL texts) and `docs/site/patiocnc.css`, the copy of `patiocnc.css`. `tools/Manrope-OFL.txt` is Manrope's licence, which it copies. |
 
 ### Regenerating
 
@@ -39,6 +40,8 @@ pip install fonttools cairosvg==2.9.1 pillow
 python3 assets/brand/tools/gen_logos.py "Manrope[wght].ttf" "Inter[opsz,wght].ttf" assets/brand
 python3 assets/brand/tools/export_rasters.py
 python3 assets/brand/tools/preview_sheet.py
+pip install fonttools==4.69.1 brotli==1.2.1
+python3 assets/brand/tools/export_webfonts.py "Manrope[wght].ttf"   # --check compares instead of writing
 git status   # nothing changes when nothing in the scripts or fonts changed
 ```
 
@@ -46,7 +49,8 @@ The fonts are the variable TTFs of [google/fonts](https://github.com/google/font
 files were made with `Manrope[wght].ttf` SHA-256 `3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6` and
 `Inter[opsz,wght].ttf` SHA-256 `29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031`, with cairosvg 2.9.1 (cairo
 1.18.0) and Pillow 13.0.0. The SVGs depend only on the fonts; the PNGs also on the cairo version (anti-aliased edge pixels), so
-regenerate all rasters with one setup.
+regenerate all rasters with one setup. The WOFF2 files depend on the fonts and on the fontTools and brotli versions (4.69.1 and
+1.2.1 made the committed ones).
 
 ## The mark
 
@@ -131,9 +135,11 @@ accent is needed for small text on light, use Petrol, not a darkened Jade.
 | G-code, coordinates, numbers | IBM Plex Mono | Regular (400) |
 
 All three are under the SIL Open Font License 1.1, which allows bundling with a GPL-3.0-or-later program as long as the
-licence text goes with them and the fonts are not sold on their own. The logos need no font (their text is outlined). The
-website names the fonts in its CSS but does not load them (it falls back to the system font); the app bundles Inter and IBM
-Plex Mono, with their `OFL.txt`, in phase 7.
+licence text goes with them and the fonts are not sold on their own. The logos need no font (their text is outlined). The app
+bundles Inter (Regular, Medium, SemiBold) and IBM Plex Mono, with their OFL texts, in `assets/fonts/` (phase 7); its headings
+are Inter SemiBold. The website hosts its own copies (`docs/site/fonts/`, written by `tools/export_webfonts.py`, with the
+`@font-face` rules in `patiocnc.css`), so every visitor sees the same type: Inter and Manrope SemiBold cut down to Latin,
+IBM Plex Mono whole, because its licence reserves the name "Plex", which a cut-down copy could not keep.
 
 ## Visual language
 
