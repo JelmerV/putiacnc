@@ -161,19 +161,32 @@ the error banner; *Colours: Desktop* with *Use desktop fonts* in both modes; the
 fixed before the final run: the dark slider rail vanished on the dialog surface (dark control fills raised a step) and Setup's
 unselected tiles were drawn in the fade colour (now the control fill).
 
-## Deferred phase 5 screenshot refresh: blocked
+## Deferred phase 5 screenshot refresh: done, in Inter Bold
 
-The refresh first replaces the engraved "PutiaCNC" in the screenshot projects (`docs/screenshot-projects/sign-{mm,in}`,
-the gallery's name plate and oval sign). Their text is set in **E-SQUARE**, a font that is not on this machine and that no
-allowed host serves; the projects store the outlines, and without the font the app cannot lay out the new word (it says so
-and offers only *To outlines*). Retaking the pictures with the old word would show the new theme with the old name and need
-doing again. So the list in the spec's phase 5 stays open, unchanged: re-lay the text with E-SQUARE installed (or choose
-another font), then `screenshots.yml` for `docs/site/screenshot-{2d,3d}.png`, `scripts/shot.sh` for
-`docs/images/appstream-2d.png`, and the gallery pictures and demo video by hand.
+The engraved "PutiaCNC" of the screenshot projects (`docs/screenshot-projects/sign-{mm,in}.project.json`) was set in
+**E-SQUARE**, which is not on this machine, and the projects store only the outlines. On the maintainer's direction the word was
+re-laid in **Inter Bold** (the brand typeface, phase 5) as "PatioCNC": a throwaway program laid it out with
+`patiocnc_core::text::text_loops` with the group's own size and spacing, unchanged (size 20 mm in the mm project, 19.05 mm
+in the inch one), centred it on the old text's box with the baseline where it was, and replaced the group's outlines, its name
+("Text: PatioCNC") and its font ("Inter Bold"); the rest of each file is byte-for-byte the same. The word is 133.4 mm wide
+(was 148.4). `patio-gcode` on both: exit 0, no notes (sign-mm 6339 lines, 25.9 min; sign-in 3940 lines, 18.6 min).
+
+`.github/ci/capture-sign.sh` still set `PATIOCNC_VIEW`, which the three-step window no longer reads, so the pictures opened in
+Design without the operations panel. It now sets `PATIOCNC_STEP=operations PATIOCNC_OP=1` (2D, dark) and
+`PATIOCNC_STEP=export PATIOCNC_OP=2 PATIOCNC_PLAY=1.0` (3D, light, inches). Retaken and inspected:
+
+- `docs/site/screenshot-2d.png` and `screenshot-3d.png`: `capture-sign.sh` under Xvfb (1920 × 1080, cropped to 1876 × 1077
+  as before).
+- `docs/images/appstream-2d.png`: `scripts/shot.sh -t dark -w 1600x900 -e PATIOCNC_STEP=operations -e PATIOCNC_OP=1` on
+  `sign-mm`.
+
+Still open, and why: the gallery's name plate and oval sign (`docs/site/gallery/`) come from the built-in samples through
+`examples/gallery.rs`, whose text feeds the golden matrix and waits for a separately approved golden change; the demo video
+and its poster are recorded by hand.
 
 ## Open problems
 
-- The deferred screenshots (above).
+- The gallery pictures and the demo video (above).
 - Icon sizes per context (spec step 5), and moving the drawing's computed colours into `theme::viewport` (step 6): both are
   layout or drawing changes left for a focused follow-up.
 
