@@ -25,6 +25,9 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   and `.msi`. The Windows installer is a new product: it installs beside an installed PutiaCNC rather than replacing it, so remove
   PutiaCNC in *Apps & features* yourself. On Linux and macOS, `.patio` files open PatioCNC, and it offers to open `.putia` and
   `.putiacnc` files too.
+- **A new icon and look of its own**: a geometric P with a jade accent on a petrol tile, in every size from 16 px (hand-hinted
+  for the smallest sizes) to 512 px, on the window, in About, the installers, the menu entry and the website, which also gets
+  the PatioCNC colours. The app's own colours and fonts follow in a later version.
 
 ### Designing and editing
 

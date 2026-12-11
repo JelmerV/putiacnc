@@ -1,6 +1,6 @@
 # Phase 4: packaging, CI workflows and docs
 
-[Index](README.md) · previous: [Phase 3](phase-3-gcode-headers-and-ui-text.md)
+[Index](README.md) · previous: [Phase 3](phase-3-gcode-headers-and-ui-text.md) · next: [Phase 5](phase-5-visual-branding.md)
 
 The installers, the release and Flatpak workflows, the CI helper scripts, the issue templates, the licence notices, the README
 and the docs now name PatioCNC. The release files are `patiocnc-<v>-x86_64.AppImage`, `PatioCNC-<v>-macos.dmg`,
