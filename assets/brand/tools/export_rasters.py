@@ -13,6 +13,8 @@ Writes:
     docs/site/favicon.ico               16, 32, 48 px
     docs/site/favicon-48.png, icon-192.png, apple-touch-icon.png (180 px, full-bleed square)
     docs/site/social-preview.png        1280 x 640 (GitHub social preview, Open Graph image)
+    assets/icons/patiocnc-mark-mask-<h>.png   the P of the mark without its Jade corner, white on transparent, 64 and 256 px
+                                        high: the app tints it with a theme colour and draws the corner itself (theme/mark.rs)
 
 Deterministic: the PNGs carry no time or text chunks, so the same SVGs and the same cairosvg/cairo and Pillow versions
 give the same bytes (rerun it and `git status` shows nothing). Another cairo version may anti-alias edge pixels
@@ -20,7 +22,9 @@ differently; regenerate everything with one setup rather than mixing.
 """
 
 import io
+import re
 import shutil
+import tempfile
 from pathlib import Path
 
 import cairosvg
@@ -45,6 +49,20 @@ def icon(size):
     return render(hinted if hinted.exists() else BRAND / "patiocnc-icon.svg", size)
 
 
+def mark_mask(height):
+    """The mark's P without the Jade corner, as a white silhouette (alpha only) `height` px high."""
+    svg = (BRAND / "patiocnc-mark.svg").read_text()
+    body, n = re.subn(r'<path fill="#45B892"[^>]*/>', "", svg)
+    assert n == 1, "the mark's Jade corner is no longer one path"
+    with tempfile.NamedTemporaryFile("w", suffix=".svg", delete=False) as f:
+        f.write(body)
+    img = render(Path(f.name), round(height * 401 / 478), height)
+    Path(f.name).unlink()
+    white = Image.new("RGBA", img.size, (255, 255, 255, 0))
+    white.putalpha(img.getchannel("A"))
+    return white
+
+
 def save_png(img, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     img.save(path, format="PNG", optimize=True)  # Pillow writes no tIME/tEXt chunk unless asked
@@ -62,6 +80,8 @@ def main():
     for s, img in icons.items():
         save_png(img, Path(f"assets/icons/patiocnc-{s}.png"))
     save_ico([icons[s] for s in ICO_SIZES], Path("assets/patiocnc.ico"))
+    for h in (64, 256):
+        save_png(mark_mask(h), Path(f"assets/icons/patiocnc-mark-mask-{h}.png"))
 
     site = Path("docs/site")
     save_png(render(BRAND / "patiocnc-banner-light.svg", 960, 240), site / "banner-light.png")
