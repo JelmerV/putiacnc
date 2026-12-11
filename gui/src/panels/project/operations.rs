@@ -397,7 +397,7 @@ pub(super) fn operations_section(
                 fill
             };
             let rnd = if folded {
-                egui::Rounding::same(6.0)
+                egui::Rounding::same(crate::theme::radius::M)
             } else {
                 egui::Rounding {
                     nw: 6.0,
@@ -416,7 +416,7 @@ pub(super) fn operations_section(
                 if folded {
                     ui.painter().rect_stroke(
                         rect.expand(1.5),
-                        7.0,
+                        crate::theme::radius::M + 1.5,
                         egui::Stroke::new(2.5_f32, ui.visuals().text_color()),
                     );
                 }
@@ -446,7 +446,7 @@ pub(super) fn operations_section(
             if chev.hovered() {
                 ui.painter().rect_filled(
                     chev_rect.shrink2(egui::vec2(3.0, 8.0)),
-                    5.0,
+                    crate::theme::radius::M,
                     ink.gamma_multiply(0.18),
                 );
             }
@@ -455,7 +455,7 @@ pub(super) fn operations_section(
                 if folded { Icon::ChevR } else { Icon::ChevD },
                 egui::pos2(rect.min.x + 15.0, rect.center().y),
                 ink,
-                0.62,
+                crate::theme::icon::SMALL,
             );
             crate::opdrag::handle(
                 ui,
@@ -467,7 +467,7 @@ pub(super) fn operations_section(
                 kind_icon,
                 egui::pos2(rect.min.x + 42.0, rect.center().y),
                 ink,
-                0.6,
+                crate::theme::icon::SMALL,
             );
             let btn_w = if in3d {
                 5.0 * 26.0 + 4.0 * 2.0
@@ -535,14 +535,14 @@ pub(super) fn operations_section(
             if multi && op_sel.contains(&id) {
                 ui.painter().rect_stroke(
                     rect.shrink(1.0),
-                    6.0,
+                    crate::theme::radius::M,
                     egui::Stroke::new(2.0_f32, ui.visuals().selection.stroke.color),
                 );
                 ui.painter().text(
                     egui::pos2(rect.max.x - btn_w - 14.0, rect.min.y + 9.0),
                     egui::Align2::CENTER_CENTER,
                     "✔",
-                    egui::FontId::proportional(12.0),
+                    crate::theme::font(ui.ctx(), crate::theme::type_scale::SMALL),
                     ink,
                 );
             }
@@ -689,7 +689,7 @@ pub(super) fn operations_section(
                 if card_hdr.1 {
                     ui.painter().rect_stroke(
                         card.shrink(1.0),
-                        5.0,
+                        crate::theme::radius::M,
                         egui::Stroke::new(2.0_f32, ui.visuals().text_color()),
                     );
                 }

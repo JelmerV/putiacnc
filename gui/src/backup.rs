@@ -505,7 +505,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(tr("Restore")).fill(ui.visuals().selection.bg_fill)).clicked() { go = true; }
+                if ui.add(crate::theme::components::primary(ui, tr("Restore"))).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { cancel = true; }
             });
         });

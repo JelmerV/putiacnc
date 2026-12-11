@@ -7,11 +7,9 @@ use eframe::egui;
 use patiocnc_core::i18n::tr;
 use patiocnc_core::toollib::SPEED_UNITS;
 
-/// A section title with a thin rule under it, the same in every section.
+/// A section title with a thin rule under it, the same in every section and window.
 fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(4.0);
-    ui.label(egui::RichText::new(title).strong());
-    ui.separator();
+    crate::theme::components::section_header(ui, title);
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {

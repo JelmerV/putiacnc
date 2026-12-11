@@ -151,10 +151,10 @@ pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<b
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 match &v.same_id {
                     Some(other) => {
-                        if ui.add(egui::Button::new(tr_f("Replace \"{name}\"", &[("name", &crate::widgets::elide_text(ui, other, 160.0))])).fill(ui.visuals().selection.bg_fill)).clicked() { go = Some(true); }
+                        if ui.add(crate::theme::components::primary(ui, tr_f("Replace \"{name}\"", &[("name", &crate::widgets::elide_text(ui, other, 160.0))]))).clicked() { go = Some(true); }
                         if ui.button(tr("Add as a new machine")).clicked() { go = Some(false); }
                     }
-                    None => { if ui.add(egui::Button::new(tr("Import")).fill(ui.visuals().selection.bg_fill)).clicked() { go = Some(false); } }
+                    None => { if ui.add(crate::theme::components::primary(ui, tr("Import"))).clicked() { go = Some(false); } }
                 }
                 if ui.button(tr("Cancel")).clicked() { cancel = true; }
             });

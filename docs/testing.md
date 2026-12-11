@@ -119,6 +119,7 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_WIN=WxH` | Window size (the smallest allowed is about 1354 wide). |
 | `PATIOCNC_THEME=light\|dark` | Overrides the desktop theme. |
 | `PATIOCNC_COLOURS=patiocnc\|desktop`, `PATIOCNC_FONTS=bundled\|desktop` | Overrides Preferences → Colours and *Use desktop fonts* (the PatioCNC palette or the desktop's accent on grey; Inter and IBM Plex Mono or the desktop's fonts). |
+| `PATIOCNC_FONT_SIZE=px` | Overrides the desktop's UI font size, in logical pixels (the default is 14.7; try 18 or 22 for large text). |
 | `PATIOCNC_LANG=code` | Overrides the UI language (`en`, `it`, `pseudo`, …). |
 | `PATIOCNC_UNITS=in\|mm`, `PATIOCNC_FRACTIONS=1\|0` | Overrides display units and fractional inches. |
 | `PATIOCNC_STEP=design\|operations\|export` | The step of the workflow (`export` shows the 3D preview). `PATIOCNC_OPS_SPLIT` opens `Operations` with the 2D + 3D split. |

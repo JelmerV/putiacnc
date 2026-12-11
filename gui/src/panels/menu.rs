@@ -9,7 +9,7 @@ pub fn menu_style(ui: &mut Ui) {
     st.spacing.button_padding = egui::vec2(12.0, 6.0);
     st.spacing.item_spacing.x = 4.0;
     st.spacing.interact_size.y = 32.0;
-    let r = egui::Rounding::same(7.0);
+    let r = egui::Rounding::same(crate::theme::radius::M);
     st.visuals.widgets.hovered.rounding = r;
     st.visuals.widgets.active.rounding = r;
     st.visuals.widgets.open.rounding = r;

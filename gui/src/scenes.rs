@@ -1075,6 +1075,7 @@ mod tests {
             "PATIOCNC_EDIT_SIZE",
             "PATIOCNC_FONTS",
             "PATIOCNC_FONT_LIST",
+            "PATIOCNC_FONT_SIZE",
             "PATIOCNC_HISTORY_HOVER",
             "PATIOCNC_THEME",
             "PATIOCNC_T_FILE",

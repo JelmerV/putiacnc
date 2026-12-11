@@ -31,16 +31,81 @@ pub mod stroke {
     pub const FOCUS: f32 = 1.5;
 }
 
-/// Icon sizes by context (the boxes `icons::paint_icon` draws into).
+/// Icon sizes by context. `icons::paint_icon` takes a scale (1.0 fits a 36 px button); every icon the interface draws uses one
+/// of these four tiers, so the same kind of place gets the same size everywhere (`crate::style_lint` keeps it so).
 pub mod icon {
-    /// Toolbars and operation cards.
+    /// The indent and check box width (egui's `spacing.indent` / `icon_width`).
     pub const TOOL: f32 = 16.0;
-    /// The header bar.
+    /// The mark in the header bar.
     pub const HEADER: f32 = 20.0;
+
+    /// Tool palette buttons ([`super::button::LARGE`]).
+    pub const LARGE: f32 = 1.0;
+    /// Compact buttons ([`super::button::MEDIUM`]): list rows, the zoom card, segmented pills.
+    pub const MEDIUM: f32 = 0.72;
+    /// Row toggles and dense buttons ([`super::button::SMALL`]), icons in front of a button's text, card headers.
+    pub const SMALL: f32 = 0.6;
+    /// Marks inside a line of text: tree chevrons, the kind of an object, the pen of a renamable row.
+    pub const INLINE: f32 = 0.44;
+
+    /// The tier for a square button of side `side`.
+    pub fn for_button(side: f32) -> f32 {
+        if side >= super::button::LARGE - 2.0 {
+            LARGE
+        } else if side >= super::button::MEDIUM - 2.0 {
+            MEDIUM
+        } else {
+            SMALL
+        }
+    }
 }
 
-/// The control height of buttons and fields at the default font size: compact, for a desktop.
+/// Square icon buttons, by context; the icon in each is [`icon::for_button`].
+pub mod button {
+    /// The tool palette and the drawing's floating bars.
+    pub const LARGE: f32 = 36.0;
+    /// List rows, the zoom card and other compact bars.
+    pub const MEDIUM: f32 = 26.0;
+    /// Toggles in dense tree rows, the close button of a card.
+    pub const SMALL: f32 = 22.0;
+}
+
+/// Type sizes relative to the body text (the desktop's UI font size, or the override): a size written in pixels would not
+/// follow a larger desktop font. The body, button, heading, small and monospace roles are egui's `TextStyle`s; these name the
+/// other sizes the interface uses, for [`font`] and [`font_size`].
+pub mod type_scale {
+    /// Counts on tiny badges, the faces of the view cube.
+    pub const MICRO: f32 = 0.65;
+    /// Captions, hints, key caps (`TextStyle::Small`).
+    pub const SMALL: f32 = 0.85;
+    /// Body text.
+    pub const BODY: f32 = 1.0;
+    /// Section headings (`TextStyle::Heading`).
+    pub const HEADING: f32 = 1.15;
+    /// The title of a dialog or a tour step.
+    pub const TITLE: f32 = 1.3;
+    /// The title of a welcome page.
+    pub const DISPLAY: f32 = 1.75;
+}
+
+/// The size in pixels of a [`type_scale`] role for the current style.
+pub fn font_size(ctx: &egui::Context, scale: f32) -> f32 {
+    TextStyle::Body.resolve(&ctx.style()).size * scale
+}
+
+/// The proportional font of a [`type_scale`] role, for text painted directly.
+pub fn font(ctx: &egui::Context, scale: f32) -> FontId {
+    FontId::proportional(font_size(ctx, scale))
+}
+
+/// The control height of buttons and fields at the default font size (14.7 px): compact, for a desktop.
 pub const CONTROL_HEIGHT: f32 = 28.0;
+
+/// The control height for a UI font size: [`CONTROL_HEIGHT`] at the default size, growing with larger fonts so the text of a
+/// button or field keeps its padding.
+pub fn control_height(font_size: f32) -> f32 {
+    CONTROL_HEIGHT.max((font_size * 1.9).round())
+}
 
 pub fn apply_style(ctx: &egui::Context, t: &Theme) {
     let k = t.tokens();
@@ -62,7 +127,7 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
     v.menu_rounding = Rounding::same(radius::L);
     v.selection.bg_fill = k.selection_bg;
     v.selection.stroke = Stroke::new(stroke::HAIRLINE, k.text_on_accent);
-    v.hyperlink_color = k.accent;
+    v.hyperlink_color = k.accent_text;
     v.warn_fg_color = k.warning;
     v.error_fg_color = k.error;
     v.text_cursor = Stroke::new(stroke::FOCUS, k.text_primary);
@@ -114,7 +179,7 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
     .into();
     s.spacing.item_spacing = Vec2::new(space::M, space::S);
     s.spacing.button_padding = Vec2::new(space::M + space::XXS, space::XS);
-    s.spacing.interact_size = Vec2::new(36.0, CONTROL_HEIGHT);
+    s.spacing.interact_size = Vec2::new(button::LARGE, control_height(size));
     // 14 px: kept from before the styling system so dialogs keep their size and layout
     s.spacing.window_margin = egui::Margin::same(space::L + space::XXS);
     s.spacing.menu_margin = egui::Margin::same(space::S);
@@ -124,7 +189,7 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
     // scrollbars get their own lane beside the content instead of floating over it
     s.spacing.scroll = egui::style::ScrollStyle {
         bar_width: space::S,
-        handle_min_length: CONTROL_HEIGHT,
+        handle_min_length: control_height(size),
         bar_inner_margin: 3.0,
         bar_outer_margin: 0.0,
         ..egui::style::ScrollStyle::solid()
@@ -176,7 +241,45 @@ mod tests {
                 assert_eq!(v.weak_text_color(), k.text_secondary());
                 assert_eq!(v.error_fg_color, k.error);
                 assert_eq!(v.warn_fg_color, k.warning);
+                assert_eq!(v.hyperlink_color, k.accent_text);
             }
         }
+    }
+
+    /// Controls grow with the font: the default size keeps the compact 28 px, larger fonts get taller controls.
+    #[test]
+    fn controls_follow_the_font_size() {
+        assert_eq!(control_height(14.7), CONTROL_HEIGHT);
+        assert_eq!(control_height(11.0), CONTROL_HEIGHT);
+        assert!(control_height(20.0) >= 38.0);
+        for size in [10.0, 14.7, 18.0, 24.0] {
+            let t = Theme {
+                size,
+                ..super::super::for_mode("light", Colours::Brand, &Desktop::default())
+            };
+            let ctx = egui::Context::default();
+            apply_style(&ctx, &t);
+            let h = ctx.style().spacing.interact_size.y;
+            let font = TextStyle::Body.resolve(&ctx.style()).size;
+            assert!(
+                h >= font * 1.7,
+                "size {size}: control {h} for a {font} px font"
+            );
+        }
+    }
+
+    /// The icon tiers fall from the tool palette to text marks, and each button size gets its own tier.
+    #[test]
+    fn icon_tiers_match_the_button_sizes() {
+        const {
+            assert!(
+                icon::LARGE > icon::MEDIUM
+                    && icon::MEDIUM > icon::SMALL
+                    && icon::SMALL > icon::INLINE
+            )
+        };
+        assert_eq!(icon::for_button(button::LARGE), icon::LARGE);
+        assert_eq!(icon::for_button(button::MEDIUM), icon::MEDIUM);
+        assert_eq!(icon::for_button(button::SMALL), icon::SMALL);
     }
 }

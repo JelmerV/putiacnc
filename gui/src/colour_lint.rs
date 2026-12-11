@@ -8,20 +8,20 @@
 const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "canvas/render.rs",
-        17,
+        24,
         "the drawing's functional colours: cut sides, lead-ins, tabs, warnings on the sheet",
     ),
     (
         "view3d.rs",
-        13,
-        "the 3D preview's functional colours: cuts, rapids, the tool, markers",
+        27,
+        "the 3D preview's functional colours: cuts, rapids, the tool, markers and their white outlines",
     ),
     ("canvas/rulers.rs", 2, "the guide lines on the drawing"),
     ("canvas/measure.rs", 2, "the measuring tape on the drawing"),
     (
         "checkui.rs",
-        1,
-        "the red of a warning marker in the 3D preview",
+        7,
+        "a warning marker in the 3D preview: its red and white, and its label on a dark plate",
     ),
     (
         "trace.rs",
@@ -35,11 +35,27 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         3,
         "a picture of a wooden ruler and a sheet of wood",
     ),
-    ("widgets.rs", 4, "the language flags"),
+    ("widgets.rs", 8, "the language flags"),
+    (
+        "startpt.rs",
+        1,
+        "a start point on the drawing: white on the light sheet",
+    ),
+    (
+        "cutcues.rs",
+        1,
+        "the white start dot of a cut direction cue on the drawing",
+    ),
+    (
+        "colorpick.rs",
+        2,
+        "the black and white rings of the colour picker's handle, seen on any colour",
+    ),
+    ("model3d.rs", 1, "the empty pixels of a height map preview"),
 ];
 
 /// `s` without the bodies of `#[cfg(test)] mod … { … }` blocks.
-fn without_tests(s: &str) -> String {
+pub(crate) fn without_tests(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(at) = rest.find("#[cfg(test)]") {
@@ -76,26 +92,50 @@ fn without_tests(s: &str) -> String {
     out
 }
 
-/// The lines (1-based, in the text given) of literal colours in `s`.
+/// The lines (1-based, in the text given) of literal colours in `s`: a colour built from numbers (also when the numbers are on
+/// the next line), and egui's named colours (`Color32::WHITE`, `RED`, …) except `TRANSPARENT` and where the colour is never
+/// seen: the colour a text is laid out with only to measure it (`layout_no_wrap`), and the white tint that draws a picture as
+/// it is (`.image(`).
 fn literal_colours(s: &str) -> Vec<usize> {
+    let line_of = |at: usize| s[..at].matches('\n').count() + 1;
     let mut lines = Vec::new();
-    for (n, line) in s.lines().enumerate() {
-        for f in [
-            "Color32::from_rgb(",
-            "Color32::from_rgba_unmultiplied(",
-            "Color32::from_rgba_premultiplied(",
-            "Color32::from_gray(",
-        ] {
-            let mut from = 0;
-            while let Some(i) = line[from..].find(f) {
-                let arg = line[from + i + f.len()..].trim_start();
-                if arg.starts_with(|c: char| c.is_ascii_digit()) {
-                    lines.push(n + 1);
-                }
-                from += i + f.len();
+    for f in [
+        "Color32::from_rgb(",
+        "Color32::from_rgba_unmultiplied(",
+        "Color32::from_rgba_premultiplied(",
+        "Color32::from_gray(",
+        "Color32::from_hex(",
+    ] {
+        let mut from = 0;
+        while let Some(i) = s[from..].find(f) {
+            let at = from + i;
+            let arg = s[at + f.len()..].trim_start();
+            if arg.starts_with(|c: char| c.is_ascii_digit() || c == '"') {
+                lines.push(line_of(at));
             }
+            from = at + f.len();
         }
     }
+    let mut from = 0;
+    while let Some(i) = s[from..].find("Color32::") {
+        let at = from + i;
+        let name: String = s[at + "Color32::".len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        from = at + "Color32::".len();
+        let named = !name.is_empty() && name.chars().all(|c| c.is_ascii_uppercase() || c == '_');
+        if !named || name == "TRANSPARENT" || name == "PLACEHOLDER" {
+            continue;
+        }
+        // the statement so far (a call may span lines): from the last `;`, `{` or `}` before the colour
+        let stmt = &s[s[..at].rfind([';', '{', '}']).map_or(0, |i| i + 1)..at];
+        if stmt.contains("layout_no_wrap(") || stmt.contains(".image(") {
+            continue;
+        }
+        lines.push(line_of(at));
+    }
+    lines.sort_unstable();
     lines
 }
 
@@ -162,4 +202,16 @@ fn the_lint_sees_literals_and_skips_tests_and_computed_colours() {
     let found = literal_colours(&without_tests(src));
     assert_eq!(found.len(), 2, "{found:?}");
     assert_eq!(found[0], 1);
+}
+
+/// Numbers on the next line, and named colours, count too; a colour used only to measure text or to draw a picture untinted,
+/// and `TRANSPARENT`, do not.
+#[test]
+fn the_lint_sees_split_calls_and_named_colours() {
+    let src = "let a = Color32::from_rgba_unmultiplied(\n    160,\n    0, 0, 9,\n);\n\
+               let w = Color32::WHITE;\nlet r = egui::Color32::RED;\nlet t = Color32::TRANSPARENT;\n\
+               let g = f.layout_no_wrap(s, font, Color32::WHITE);\npainter.image(id, r, uv, Color32::WHITE);\n\
+               let h = Color32::from_hex(\"#fff\");\nlet k = theme.tokens().accent;\n\
+               let m = p.layout_no_wrap(\n    s,\n    Color32::WHITE,\n);\n";
+    assert_eq!(literal_colours(src), vec![1, 5, 6, 10]);
 }

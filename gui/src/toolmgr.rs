@@ -581,11 +581,15 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                                 let sel = t.id == app.libs.tool_sel;
                                 let vis = ui.visuals().clone();
                                 if sel {
-                                    ui.painter().rect_filled(rect, 6.0, vis.selection.bg_fill);
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        crate::theme::radius::M,
+                                        vis.selection.bg_fill,
+                                    );
                                 } else if resp.hovered() {
                                     ui.painter().rect_filled(
                                         rect,
-                                        6.0,
+                                        crate::theme::radius::M,
                                         vis.widgets.hovered.bg_fill,
                                     );
                                 }

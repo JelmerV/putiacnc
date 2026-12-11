@@ -147,7 +147,7 @@ pub(super) fn show_advanced(
                         let text = if n_on > 0 && !adv { tr_n(n_on as u64, "Advanced options ({n} on)", "Advanced options ({n} on)") } else { tr("Advanced options").to_string() };
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(tw(ui, &text) + 20.0, 20.0), egui::Sense::click());
                         let col = if resp.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() };
-                        paint_icon(ui.painter(), if adv { Icon::ChevD } else { Icon::ChevR }, egui::pos2(rect.min.x + 7.0, rect.center().y), col, 0.5);
+                        paint_icon(ui.painter(), if adv { Icon::ChevD } else { Icon::ChevR }, egui::pos2(rect.min.x + 7.0, rect.center().y), col, crate::theme::icon::SMALL);
                         ui.painter().text(egui::pos2(rect.min.x + 18.0, rect.center().y), egui::Align2::LEFT_CENTER, &text, egui::TextStyle::Body.resolve(ui.style()), col);
                         resp
                     }).inner.tip(tr("Show or hide the options most jobs do not need: helical entry, clearing strategy, slowing in corners, lead-in, air cut, a pause afterwards and this operation's own feeds and speeds. An option that is on is always shown. The choice is the same for every operation"));

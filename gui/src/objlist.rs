@@ -650,10 +650,10 @@ impl TreeRows<'_> {
                 Color32::TRANSPARENT
             };
             if bg != Color32::TRANSPARENT {
-                ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), 4.0, bg);
+                ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), crate::theme::radius::M, bg);
             }
             if drag_over {
-                ui.painter().rect_stroke(row_rect.shrink(1.0), 4.0, Stroke::new(1.5_f32, ui.visuals().selection.bg_fill));
+                ui.painter().rect_stroke(row_rect.shrink(1.0), crate::theme::radius::M, Stroke::new(1.5_f32, ui.visuals().selection.bg_fill));
             }
             // Distinct active drawing layer indicator: crisp left accent bar (not blue row fill)
             if active {
@@ -682,7 +682,7 @@ impl TreeRows<'_> {
                     } else {
                         ui.visuals().weak_text_color()
                     };
-                    paint_icon(ui.painter(), if expanded { Icon::ChevD } else { Icon::ChevR }, chev_rect.center(), chev_col, 0.42);
+                    paint_icon(ui.painter(), if expanded { Icon::ChevD } else { Icon::ChevR }, chev_rect.center(), chev_col, crate::theme::icon::INLINE);
                     if chev_resp.on_hover_text(if expanded { tr("Collapse layer") } else { tr("Expand layer") }).clicked() && !self.searching {
                         if expanded { self.collapsed.set.insert(layer_id); } else { self.collapsed.set.remove(&layer_id); }
                         self.collapsed_changed = true;
@@ -743,7 +743,7 @@ impl TreeRows<'_> {
                             } else {
                                 ui.visuals().weak_text_color().gamma_multiply(0.55)
                             };
-                            paint_icon(ui.painter(), Icon::Pen, pen_rect.center(), pen_col, 0.44);
+                            paint_icon(ui.painter(), Icon::Pen, pen_rect.center(), pen_col, crate::theme::icon::INLINE);
                             let pen_tip = if active {
                                 tr("Active drawing layer: new shapes go on this layer")
                             } else {
@@ -867,7 +867,7 @@ impl TreeRows<'_> {
         ui.push_id("obj_mixed_header", |ui| {
             let row_rect = Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), ROW_H));
             let warn = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
-            ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), 4.0, warn.gamma_multiply(0.12));
+            ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), crate::theme::radius::M, warn.gamma_multiply(0.12));
             ui.allocate_ui_with_layout(
                 Vec2::new(ui.available_width(), ROW_H),
                 egui::Layout::left_to_right(egui::Align::Center),
@@ -875,7 +875,7 @@ impl TreeRows<'_> {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     ui.add_space(5.0);
                     let (chev_rect, chev_resp) = ui.allocate_exact_size(Vec2::new(16.0, ROW_H), Sense::click());
-                    paint_icon(ui.painter(), if expanded { Icon::ChevD } else { Icon::ChevR }, chev_rect.center(), warn, 0.42);
+                    paint_icon(ui.painter(), if expanded { Icon::ChevD } else { Icon::ChevR }, chev_rect.center(), warn, crate::theme::icon::INLINE);
                     if chev_resp.clicked() && !self.searching {
                         if expanded { self.collapsed.set.insert(MIXED_LAYER_ID); } else { self.collapsed.set.remove(&MIXED_LAYER_ID); }
                         self.collapsed_changed = true;
@@ -913,7 +913,7 @@ impl TreeRows<'_> {
     fn parts_header(&mut self, ui: &mut Ui, count: usize, expanded: bool) {
         ui.push_id("obj_parts_header", |ui| {
             let row_rect = Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), ROW_H));
-            ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), 4.0, ui.visuals().faint_bg_color);
+            ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), crate::theme::radius::M, ui.visuals().faint_bg_color);
             ui.allocate_ui_with_layout(
                 Vec2::new(ui.available_width(), ROW_H),
                 egui::Layout::left_to_right(egui::Align::Center),
@@ -922,7 +922,7 @@ impl TreeRows<'_> {
                     ui.add_space(5.0);
                     let (chev_rect, chev_resp) = ui.allocate_exact_size(Vec2::new(16.0, ROW_H), Sense::click());
                     let chev_col = if chev_resp.hovered() { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
-                    paint_icon(ui.painter(), if expanded { Icon::ChevD } else { Icon::ChevR }, chev_rect.center(), chev_col, 0.42);
+                    paint_icon(ui.painter(), if expanded { Icon::ChevD } else { Icon::ChevR }, chev_rect.center(), chev_col, crate::theme::icon::INLINE);
                     if chev_resp.on_hover_text(if expanded { tr("Collapse Parts") } else { tr("Expand Parts") }).clicked() && !self.searching {
                         if expanded { self.collapsed.set.insert(PARTS_SECTION_ID); } else { self.collapsed.set.remove(&PARTS_SECTION_ID); }
                         self.collapsed_changed = true;
@@ -968,7 +968,7 @@ impl TreeRows<'_> {
                 Color32::TRANSPARENT
             };
             if fill != Color32::TRANSPARENT {
-                ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), 4.0, fill);
+                ui.painter().rect_filled(row_rect.shrink2(Vec2::new(0.0, 1.0)), crate::theme::radius::M, fill);
             }
 
             // Subtle vertical tree guide lines tying child rows to their header (and instances to their Part)
@@ -997,7 +997,7 @@ impl TreeRows<'_> {
                     } else {
                         ui.visuals().weak_text_color()
                     };
-                    paint_icon(ui.painter(), row_kind_icon(row.row_kind), icon_rect.center(), icon_col, 0.44);
+                    paint_icon(ui.painter(), row_kind_icon(row.row_kind), icon_rect.center(), icon_col, crate::theme::icon::INLINE);
 
                     // Right-aligned Lock, (Scissors for Parts), and Eye buttons (inherited states clearly muted)
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

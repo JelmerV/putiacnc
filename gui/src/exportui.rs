@@ -241,7 +241,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(ready, egui::Button::new(tr("Export…")).fill(ui.visuals().selection.bg_fill)).on_disabled_hover_text(why_not).clicked() { go = true; }
+                if ui.add_enabled(ready, crate::theme::components::primary(ui, tr("Export…"))).on_disabled_hover_text(why_not).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
             });
         });

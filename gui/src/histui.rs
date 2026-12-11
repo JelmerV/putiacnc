@@ -103,9 +103,12 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                                 }
                             }
                             let now = ui.add(
-                                egui::Button::new(egui::RichText::new(tr("● Now")).strong())
-                                    .frame(false)
-                                    .selected(true),
+                                crate::theme::components::toggle(
+                                    ui,
+                                    egui::RichText::new(tr("● Now")).strong(),
+                                    true,
+                                )
+                                .frame(false),
                             );
                             now.on_hover_text(tr("The project as it is"));
                             for i in (0..n_undo).rev() {

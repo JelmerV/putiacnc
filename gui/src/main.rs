@@ -79,6 +79,8 @@ mod scenes;
 mod setup;
 mod shortcuts;
 mod startpt;
+#[cfg(test)]
+mod style_lint;
 mod surface;
 mod testpost;
 mod text;

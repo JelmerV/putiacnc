@@ -224,7 +224,7 @@ pub fn window(ctx: &egui::Context, open: &mut bool, gl_info: &str) {
             crate::theme::mark(ui, 64.0, crate::theme::mark_ink(ui.visuals().dark_mode));
             ui.add_space(12.0);
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("PatioCNC").heading().size(22.0));
+                ui.label(egui::RichText::new("PatioCNC").heading().size(crate::theme::font_size(ui.ctx(), crate::theme::type_scale::TITLE)));
                 ui.label(tr_f("Version {v}", &[("v", &crate::update::CURRENT)]));
                 ui.weak(tr("Design and CAM software for CNC routers. From design to machining."));
             });

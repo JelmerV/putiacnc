@@ -956,13 +956,15 @@ fn section(
     ui.add_space(2.0);
     ui.separator();
     let is_open = open.contains(key);
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        egui::Sense::click(),
+    );
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if resp.hovered() {
         ui.painter().rect_filled(
             rect.shrink2(egui::vec2(0.0, 2.0)),
-            5.0,
+            crate::theme::radius::M,
             ui.visuals().widgets.hovered.bg_fill.gamma_multiply(0.5),
         );
     }
@@ -976,7 +978,7 @@ fn section(
         },
         egui::pos2(rect.min.x + 12.0, rect.center().y),
         ink,
-        0.55,
+        crate::theme::icon::SMALL,
     );
     let g = ui.painter().layout_no_wrap(
         title.to_string(),

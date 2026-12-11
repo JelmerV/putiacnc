@@ -82,6 +82,9 @@ pub struct Tokens {
 
     // accent and states
     pub accent: Color32,
+    /// The accent as text and links on the surfaces: the accent itself with the PatioCNC colours; a desktop accent is darkened
+    /// (light) or lightened (dark) until it reaches 4.5:1 on the window, panel and raised surfaces.
+    pub accent_text: Color32,
     /// The selection fill (selected items, selected text, a pressed toggle).
     pub selection_bg: Color32,
     /// The keyboard focus ring and the outline of a widget being pressed.
@@ -110,14 +113,74 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// The text colour for a desktop accent of any colour: white, as desktops draw it, while it reaches 3:1 (WCAG's floor for
-/// large and bold text, which is what sits on an accent), else black (a light accent such as yellow).
+/// The surfaces text sits on with *Colours: Desktop*: window, panel and raised (light, then dark).
+const DESKTOP_LIGHT_SURFACES: [Color32; 3] =
+    [rgb(0xfa, 0xfa, 0xfa), rgb(0xeb, 0xeb, 0xeb), Color32::WHITE];
+const DESKTOP_DARK_SURFACES: [Color32; 3] = [
+    rgb(0x24, 0x24, 0x24),
+    rgb(0x30, 0x30, 0x30),
+    rgb(0x38, 0x38, 0x38),
+];
+
+/// WCAG AA for ordinary text: every text the interface draws on a fill reaches it, on an accent fill too.
+pub const TEXT_CONTRAST: f64 = 4.5;
+
+/// The text colour for a fill of any colour: white while it reaches 4.5:1, else black (which then always does: one of the two
+/// reaches 4.58:1 on any colour).
 pub fn ink_on(bg: Color32) -> Color32 {
-    if contrast(Color32::WHITE, bg) >= 3.0 {
+    if contrast(Color32::WHITE, bg) >= TEXT_CONTRAST {
         Color32::WHITE
     } else {
         Color32::BLACK
     }
+}
+
+/// A desktop accent as a fill that carries text: unchanged when white text reaches 4.5:1 on it; darkened just enough for white
+/// when that keeps the colour (a mid blue, green or red, as desktops draw selected items with white text); else, for a light
+/// accent such as yellow, unchanged with black text. Returns the fill and its text colour, which reach 4.5:1 together.
+pub fn accent_fill(accent: Color32) -> (Color32, Color32) {
+    if contrast(Color32::WHITE, accent) >= TEXT_CONTRAST {
+        return (accent, Color32::WHITE);
+    }
+    // up to a quarter darker still reads as the same accent; past that the desktop chose a light colour, and black suits it
+    for step in 1..=25 {
+        let c = scale(accent, 1.0 - step as f32 / 100.0);
+        if contrast(Color32::WHITE, c) >= TEXT_CONTRAST {
+            return (c, Color32::WHITE);
+        }
+    }
+    (accent, Color32::BLACK)
+}
+
+/// The accent as text on the given surfaces: towards black (light surfaces) or white (dark ones), in small steps, until it
+/// reaches 4.5:1 on all of them.
+fn readable_on(accent: Color32, surfaces: &[Color32], dark: bool) -> Color32 {
+    let ok = |c: Color32| surfaces.iter().all(|s| contrast(c, *s) >= TEXT_CONTRAST);
+    let mut c = accent;
+    for i in 1..=100 {
+        if ok(c) {
+            return c;
+        }
+        let t = i as f32 / 100.0;
+        c = if dark {
+            lerp(accent, Color32::WHITE, t)
+        } else {
+            scale(accent, 1.0 - t)
+        };
+    }
+    c
+}
+
+/// Each channel multiplied by `f` (0 to 1): the same hue, darker.
+fn scale(c: Color32, f: f32) -> Color32 {
+    let m = |v: u8| (f32::from(v) * f).round().clamp(0.0, 255.0) as u8;
+    rgb(m(c.r()), m(c.g()), m(c.b()))
+}
+
+/// `t` of the way from `a` to `b`.
+fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
+    rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
 }
 
 /// Black or white, whichever has the higher contrast on `bg`: text on a colour that carries data (an operation's colour).
@@ -163,6 +226,7 @@ impl Tokens {
     /// The tokens for a mode. `desktop_accent` is used only with [`Colours::Desktop`].
     pub fn new(dark: bool, colours: Colours, desktop_accent: Color32) -> Self {
         let status = Status::for_mode(dark);
+        let (fill, fill_ink) = accent_fill(desktop_accent);
         match (colours, dark) {
             (Colours::Brand, false) => Tokens {
                 surface_window: palette::CANVAS,
@@ -177,11 +241,13 @@ impl Tokens {
                 line_subtle: rgb(0xd3, 0xdd, 0xd9),
                 line_strong: rgb(0x76, 0x89, 0x83),
                 accent: palette::PETROL,
+                accent_text: palette::PETROL,
                 selection_bg: palette::PETROL,
                 focus: palette::PETROL,
-                control_rest: rgb(0xe4, 0xeb, 0xe8),
+                // a visible step from rest to hover (Mist) to pressed: the rest fill before was 1.03:1 against Mist
+                control_rest: rgb(0xed, 0xf2, 0xf0),
                 control_hover: palette::MIST,
-                control_active: rgb(0xcd, 0xd8, 0xd4),
+                control_active: rgb(0xc9, 0xd6, 0xd1),
                 error: status.error,
                 warning: status.warning,
                 success: status.success,
@@ -203,12 +269,13 @@ impl Tokens {
                 line_subtle: rgb(0x2e, 0x3e, 0x3a),
                 line_strong: rgb(0x6b, 0x85, 0x7f),
                 accent: palette::JADE,
+                accent_text: palette::JADE,
                 selection_bg: palette::JADE,
                 focus: palette::JADE,
                 // a step lighter than the raised surface, so a slider's rail and a field's fill show on a dialog
                 control_rest: rgb(0x2e, 0x40, 0x3b),
-                control_hover: rgb(0x36, 0x4a, 0x45),
-                control_active: rgb(0x3f, 0x54, 0x4e),
+                control_hover: rgb(0x3a, 0x4f, 0x4a),
+                control_active: rgb(0x46, 0x5c, 0x56),
                 error: status.error,
                 warning: status.warning,
                 success: status.success,
@@ -227,11 +294,12 @@ impl Tokens {
                 scrim: Color32::from_black_alpha(110),
                 text_primary: rgb(0x2e, 0x2e, 0x32),
                 fade: rgb(0xfa, 0xfa, 0xfa),
-                text_on_accent: ink_on(desktop_accent),
+                text_on_accent: fill_ink,
                 line_subtle: rgb(0xd5, 0xd5, 0xd5),
                 line_strong: rgb(0xc4, 0xc4, 0xc4),
                 accent: desktop_accent,
-                selection_bg: desktop_accent,
+                accent_text: readable_on(desktop_accent, &DESKTOP_LIGHT_SURFACES, false),
+                selection_bg: fill,
                 focus: desktop_accent,
                 control_rest: rgb(0xe6, 0xe6, 0xe6),
                 control_hover: rgb(0xdc, 0xdc, 0xdc),
@@ -241,8 +309,8 @@ impl Tokens {
                 success: status.success,
                 info: status.info,
                 attention: status.attention,
-                brand_fill: desktop_accent,
-                text_on_brand: ink_on(desktop_accent),
+                brand_fill: fill,
+                text_on_brand: fill_ink,
             },
             (Colours::Desktop, true) => Tokens {
                 surface_window: rgb(0x24, 0x24, 0x24),
@@ -253,11 +321,12 @@ impl Tokens {
                 scrim: Color32::from_black_alpha(140),
                 text_primary: Color32::WHITE,
                 fade: rgb(0x24, 0x24, 0x24),
-                text_on_accent: ink_on(desktop_accent),
+                text_on_accent: fill_ink,
                 line_subtle: rgb(0x44, 0x44, 0x44),
                 line_strong: rgb(0x4e, 0x4e, 0x4e),
                 accent: desktop_accent,
-                selection_bg: desktop_accent,
+                accent_text: readable_on(desktop_accent, &DESKTOP_DARK_SURFACES, true),
+                selection_bg: fill,
                 focus: desktop_accent,
                 control_rest: rgb(0x3b, 0x3b, 0x3b),
                 control_hover: rgb(0x45, 0x45, 0x45),
@@ -267,8 +336,8 @@ impl Tokens {
                 success: status.success,
                 info: status.info,
                 attention: status.attention,
-                brand_fill: desktop_accent,
-                text_on_brand: ink_on(desktop_accent),
+                brand_fill: fill,
+                text_on_brand: fill_ink,
             },
         }
     }
@@ -364,8 +433,8 @@ mod tests {
                 need("success", t.success, s, 4.5);
                 need("info", t.info, s, 4.5);
             }
-            // a desktop accent is whatever the desktop chose: its text reaches 3:1 (see `ink_on`)
-            let floor = if colours == Colours::Brand { 4.5 } else { 3.0 };
+            // text on any accent fill is ordinary text: 4.5:1, on a desktop accent too (see `accent_fill`)
+            let floor = TEXT_CONTRAST;
             need(
                 "brand text",
                 t.text_on_brand,
@@ -381,6 +450,9 @@ mod tests {
             // the attention colour marks counts and notes as text, and fills small badges
             for s in &surfaces[..4] {
                 need("attention", t.attention, *s, 4.5);
+            }
+            for s in &surfaces[..3] {
+                need("link text", t.accent_text, *s, 4.5);
             }
             if colours == Colours::Brand {
                 for s in &surfaces[..4] {
@@ -416,10 +488,9 @@ mod tests {
         let green = Color32::from_rgb(0x3a, 0x94, 0x4a);
         let light = Tokens::new(false, Colours::Desktop, green);
         let dark = Tokens::new(true, Colours::Desktop, green);
-        assert_eq!(
-            (light.accent, light.selection_bg, light.focus),
-            (green, green, green)
-        );
+        assert_eq!((light.accent, light.focus), (green, green));
+        // the fill under selected text keeps the hue, darkened just enough for white text
+        assert_eq!(light.selection_bg, accent_fill(green).0);
         assert_eq!(light.surface_window, rgb(0xfa, 0xfa, 0xfa));
         assert_eq!(dark.surface_window, rgb(0x24, 0x24, 0x24));
         assert_eq!(dark.text_primary, Color32::WHITE);
@@ -434,16 +505,64 @@ mod tests {
         );
     }
 
-    /// Text on a desktop accent is white, as on the desktop, unless the accent is too light for it (yellow gets black).
+    /// Text on a desktop accent reaches 4.5:1 whatever the accent: a mid colour is darkened a little and keeps white text, as
+    /// on the desktop; a light one (yellow) keeps its colour and gets black text. Swept over a grid of colours and the accents of
+    /// GNOME and KDE; the link colour too.
     #[test]
     fn text_on_any_desktop_accent_is_readable() {
         let yellow = Color32::from_rgb(0xe5, 0xa5, 0x0a);
-        assert_eq!(ink_on(yellow), Color32::BLACK);
-        assert_eq!(ink_on(DESKTOP_BLUE), Color32::WHITE);
-        // text on a data colour takes whichever reads better, so the same blue gets black
+        assert_eq!(accent_fill(yellow), (yellow, Color32::BLACK));
+        let (blue, ink) = accent_fill(DESKTOP_BLUE);
+        assert_eq!(ink, Color32::WHITE);
+        assert!(
+            blue.b() > blue.r() && blue.b() > blue.g(),
+            "still blue: {blue:?}"
+        );
+        let purple = Color32::from_rgb(0x9a, 0x2d, 0xb0);
+        assert_eq!(accent_fill(purple), (purple, Color32::WHITE));
+        // text on a data colour takes whichever reads better
         assert_eq!(best_ink(DESKTOP_BLUE), Color32::BLACK);
         assert_eq!(best_ink(palette::PETROL), Color32::WHITE);
-        assert_eq!(ink_on(Color32::from_rgb(0x9a, 0x2d, 0xb0)), Color32::WHITE);
+        let mut accents = vec![
+            DESKTOP_BLUE,
+            yellow,
+            rgb(0x3d, 0xae, 0xe9), // KDE Breeze highlight
+            rgb(0x2e, 0xc2, 0x7e), // GNOME green
+            rgb(0xe6, 0x61, 0x00), // GNOME orange
+            rgb(0xd5, 0x61, 0x99), // GNOME pink
+            rgb(0x6f, 0x83, 0x96), // GNOME slate
+            Color32::WHITE,
+            Color32::BLACK,
+        ];
+        for r in (0..=255).step_by(51) {
+            for g in (0..=255).step_by(51) {
+                for b in (0..=255).step_by(51) {
+                    accents.push(rgb(r, g, b));
+                }
+            }
+        }
+        for a in accents {
+            let (fill, ink) = accent_fill(a);
+            assert!(
+                contrast(ink, fill) >= TEXT_CONTRAST,
+                "{a:?}: {fill:?} / {ink:?}"
+            );
+            assert!(contrast(ink_on(a), a) >= TEXT_CONTRAST, "ink_on {a:?}");
+            for dark in [false, true] {
+                let t = Tokens::new(dark, Colours::Desktop, a);
+                let surfaces = if dark {
+                    DESKTOP_DARK_SURFACES
+                } else {
+                    DESKTOP_LIGHT_SURFACES
+                };
+                for s in surfaces {
+                    assert!(
+                        contrast(t.accent_text, s) >= TEXT_CONTRAST,
+                        "link {a:?} dark={dark}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

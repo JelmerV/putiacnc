@@ -9,6 +9,7 @@
 //! freedesktop portal and fontconfig; everywhere else, or when a setting can't be read, sensible defaults are used.
 use eframe::egui::Color32;
 
+pub mod components;
 mod fonts;
 mod mark;
 mod style;
@@ -17,8 +18,12 @@ mod viewport;
 
 pub use fonts::apply_fonts;
 pub use mark::{mark, mark_ink, mark_width, paint_mark};
-pub use style::{apply_style, icon, radius, space, tokens};
+pub use style::{
+    apply_style, button, font, font_size, icon, radius, space, stroke, tokens, type_scale,
+};
 pub use tokens::{best_ink, ink_on, palette, status, Colours, Tokens};
+#[cfg(test)]
+pub use tokens::{contrast, TEXT_CONTRAST};
 pub use viewport::op_color;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -213,18 +218,25 @@ pub fn read_desktop() -> Desktop {
 
 /// Pure theme calculation for the Preferences choices (theme "light", "dark" or "system", and the colour choice) given the last
 /// read [`Desktop`] settings. Runs no subprocesses. `PATIOCNC_THEME=light|dark` overrides `mode`, `PATIOCNC_COLOURS=patiocnc|desktop`
-/// the colour choice (for screenshots).
+/// the colour choice and `PATIOCNC_FONT_SIZE=px` the desktop's font size (for screenshots).
 pub fn for_mode(mode: &str, colours: Colours, desktop: &Desktop) -> Theme {
     let colours = match std::env::var("PATIOCNC_COLOURS").ok().as_deref() {
         Some(c) => Colours::parse(Some(c)),
         None => colours,
     };
-    for_mode_with_override(
+    let mut t = for_mode_with_override(
         mode,
         colours,
         desktop,
         std::env::var("PATIOCNC_THEME").ok().as_deref(),
-    )
+    );
+    if let Some(px) = std::env::var("PATIOCNC_FONT_SIZE")
+        .ok()
+        .and_then(|v| v.parse::<f32>().ok())
+    {
+        t.size = px;
+    }
+    t
 }
 
 fn for_mode_with_override(

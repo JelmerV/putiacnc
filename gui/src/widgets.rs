@@ -575,7 +575,8 @@ pub fn num_with(
         );
         let vis = ui.style().interact(&a);
         if a.hovered() {
-            ui.painter().rect_filled(ar, 2.0, vis.bg_fill);
+            ui.painter()
+                .rect_filled(ar, crate::theme::radius::S, vis.bg_fill);
         }
         let c = ar.center();
         let dy = if up { -1.0 } else { 1.0 };
@@ -746,7 +747,7 @@ pub fn num_with(
         {
             ui.painter().rect_stroke(
                 text_rect,
-                3.0,
+                crate::theme::radius::S,
                 egui::Stroke::new(1.0_f32, ui.visuals().error_fg_color),
             );
             out.clone().on_hover_text(patiocnc_core::i18n::tr(
@@ -2200,8 +2201,11 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
                     let r = ui
                         .add_sized(
                             [26.0, 26.0],
-                            egui::Button::new(if i == *anchor { "●" } else { "·" })
-                                .selected(i == *anchor),
+                            crate::theme::components::toggle(
+                                ui,
+                                if i == *anchor { "●" } else { "·" },
+                                i == *anchor,
+                            ),
                         )
                         .on_hover_text(*label);
                     if r.clicked() {

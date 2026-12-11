@@ -38,14 +38,14 @@ pub fn dlg_button(
         }
         _ => (v.bg_fill, v.bg_stroke, v.fg_stroke.color),
     };
-    ui.painter().rect(rect, 7.0, bg, stroke);
+    ui.painter().rect(rect, crate::theme::radius::M, bg, stroke);
     let x0 = rect.center().x - (icon_w + gap + galley.size().x) / 2.0;
     paint_icon(
         ui.painter(),
         icon,
         egui::pos2(x0 + icon_w / 2.0, rect.center().y),
         col,
-        0.62,
+        crate::theme::icon::SMALL,
     );
     ui.painter().galley(
         egui::pos2(x0 + icon_w + gap, rect.center().y - galley.size().y / 2.0),
@@ -84,7 +84,7 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 6.0;
                     ui.set_width(crate::csd::dialog_w(340.0));
-                    ui.label(egui::RichText::new(tr("Save changes?")).size(18.0).strong());
+                    ui.label(egui::RichText::new(tr("Save changes?")).size(crate::theme::font_size(ui.ctx(), crate::theme::type_scale::TITLE)).strong());
                     ui.label(egui::RichText::new(tr_f("\"{name}\" has unsaved changes. If you don't save them, they will be lost.", &[("name", &name)])).color(ui.visuals().weak_text_color()));
                 });
             });

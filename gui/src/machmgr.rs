@@ -621,10 +621,14 @@ fn list(ui: &mut Ui, libs: &mut crate::app::Libraries, used: &str, h: f32) {
                 let sel = m.id == libs.mach_sel;
                 let vis = ui.visuals().clone();
                 if sel {
-                    ui.painter().rect_filled(rect, 6.0, vis.selection.bg_fill);
-                } else if resp.hovered() {
                     ui.painter()
-                        .rect_filled(rect, 6.0, vis.widgets.hovered.bg_fill);
+                        .rect_filled(rect, crate::theme::radius::M, vis.selection.bg_fill);
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(
+                        rect,
+                        crate::theme::radius::M,
+                        vis.widgets.hovered.bg_fill,
+                    );
                 }
                 let col = if sel {
                     vis.selection.stroke.color
