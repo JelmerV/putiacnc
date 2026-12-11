@@ -5,32 +5,37 @@
 
 # PatioCNC
 
-A fork of PutiaCNC by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)), with machine-bound post processors and
-tool changer support. GPL-3.0-or-later.
+**From design to machining.**
 
-A CNC toolpath studio written in Rust. Draw or import shapes, assign operations (profile, pocket, V-carve, drill, inlay, 3D relief),
-preview the result in 2D and in a simulated 3D view of the machined stock, and export G-code through the post processor of your
-machine. Projects are saved as JSON files (`"app": "patio-cnc"`). There is no project page yet: this repository is the place for
-downloads, problems and the source.
+PatioCNC is a modern, open-source design and CAM application for CNC routers. Create and import designs, generate toolpaths,
+simulate machining operations, and export machine-specific G-code — all within a unified desktop workspace.
 
-## What this fork adds
+Built with Rust, PatioCNC combines an approachable design experience with precise machining control, a flexible CAM engine and
+an extensible architecture.
 
-- **A post processor per machine.** Each machine picks the post that writes its G-code: one of the built-ins (GRBL, grblHAL, FluidNC,
-  Mach3 / LinuxCNC, Marlin) or a post package of its own (`post.toml`: capabilities, number formats, words and a template per event;
-  see [docs/posts/authoring.md](docs/posts/authoring.md)). A post's settings (line numbers, arcs, your start and end code, and any the
-  post declares) are set per machine, and **Test post** shows the program the post writes and what it found.
-- **A tool rack.** A machine with a tool changer has a rack: which tool sits in which slot (`T`) and its length offset register
-  (`H`). The program writes them, and the export checks them (a slot used twice, a tool not in the rack, a tool change without its
-  offset) before anything is saved.
-- **The TX-35 tool changer** as a ready machine folder (`examples/machines/tx35/`), compared line by line with the G-code its VCarve
-  post writes, with safe tool changes (`M5` before `M06`, the first move after a change across, then down).
-- **Machines as files.** A machine is a folder (`machine.json`, and `post.toml` for a post of its own); `.patiomachine` exports and
-  imports one, with a preview of what it holds before it is imported.
-- **Stronger export checks.** The G-code is read back independently of the generator and the post: the moves must be the program's
-  (the motion cross-check), and a tool changer's program must change tools safely.
-- **The command line.** `patio-gcode` writes a project with its machine's post, with `--machine <folder>` to use another machine and
-  `--check-post` to lint a post (see [Command line](#command-line)).
-- The G-code tab and the 3D preview point at the same step: click a line, the preview goes there.
+It runs on Linux, macOS and Windows, and is free software under the GPL-3.0-or-later ([origins and credits](#project-origins)).
+There is no project page yet: this repository is the place for downloads, problems and the source.
+
+## Overview
+
+- **Design.** Draw shapes, text and layers with snapping, typed values and node editing, or import SVG, DXF, bitmaps and STL / OBJ
+  models. Edit with booleans, offsets, fillets, trim and extend, arrays and nesting on the stock.
+- **Toolpaths.** Profile, pocket, V-carve, drill, inlay, 3D relief, pen drawing and photo V-carve, each with its own tool, depths
+  and passes; rest machining, finishing passes, adaptive and trochoidal clearing, ramps, helical entry, tabs and lead-ins.
+- **Simulation.** A 2D canvas and a simulated 3D view of the machined stock that replays the job, with background
+  checks for cuts too deep, into the table or the clamps, outside the machine area, and rapids through material.
+- **Manufacturing.** Machine profiles with their own post processor (GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC, Marlin or a post
+  package), tool libraries, tool racks for tool changers, and a printable setup sheet. Before the G-code is saved it is read back
+  independently of the generator and checked against the planned moves and the tool changes.
+- **Extensibility.** Post processors are packages (`post.toml`, with an optional `post.rhai` script for handlers that need
+  logic; see [docs/posts/authoring.md](docs/posts/authoring.md)); machines are folders you can share as `.patiomachine` files;
+  tool libraries and translations are plain files; `patio-gcode` writes G-code from the command line. The CAM core is a separate
+  crate with no GUI dependency.
+
+**Planned, not in the app yet:** an application theme in the PatioCNC palette with bundled Inter and IBM Plex Mono
+([rebrand phase 7](docs/devlog/rebrand-patiocnc/spec.md#phase-7-app-theme-and-fonts-new-in-phase-0-d6d7)), and registries that
+let new tools, importers, generators and checks plug in without wiring code by hand
+([extensible architecture](docs/devlog/extensible-architecture/README.md)).
 
 What changed in each version is in [CHANGELOG.md](CHANGELOG.md). Settings and machine lists of versions before 0.8.0 are not
 carried over; old projects open, and you choose their machine again.
@@ -57,7 +62,7 @@ The workspace has two crates:
 
 ### Features
 
-**Drawing**
+**Design**
 - Rectangles, ellipses, lines, polygons, stars, bolt circles, point grids, and text in any installed font or in a built-in single-line font for pen drawing (text stays editable, and can follow an arc, or the edge of a closed shape on the inside or round the outside).
 - Layers, each with a name, colour, eye and lock.
 - Import SVG, DXF, bitmaps (traced into outlines or centre lines), and STL / OBJ models for 3D relief.
@@ -65,7 +70,7 @@ The workspace has two crates:
 - Build a 3D relief from your own shapes (Generate → Relief from shapes): closed shapes get a height and a flat, rounded, dome or slope profile, and a shape inside another one is a hole in it. No model file needed.
 - Object snap, typed values while drawing, node editing, trim and extend, fillet and chamfer, offset, combine (union, subtract, intersect), mirror (left to right or top to bottom), align, array, nest on the stock, rotate, clean up broken outlines (join loose ends, remove duplicates, and simplify outlines with too many points, with a live preview).
 
-**Operations**
+**Toolpaths**
 - Profile (outside, inside, on the line), pocket, V-carve, drill, inlay, drawing with a pen, 3D relief and photo V-carve (a picture etched with a V-bit), each with its own tool, depth, pass depth, cut direction, ramp-in, holding tabs, lead-in / lead-out and air cut.
 - Rest machining: a smaller flat cutter clears only the corners and narrow parts the pocket's main cutter could not reach. A smaller ball nose does the same for the detail of a 3D relief.
 - Finishing pass: leave a little stock on the walls of a profile or pocket and cut them to size in a last pass. For a 3D relief the finishing lines can run along X, along Y or both.
@@ -74,11 +79,11 @@ The workspace has two crates:
 - Surface the stock or the spoilboard with a wide cutter (Generate → Surface the stock).
 - Flat, bull, ball, V-bit, engraving, tapered ball and arc profile bits, shown with their real shape in the 3D preview.
 
-**Preview and checks**
+**Simulation and checks**
 - A 2D canvas and a simulated 3D view of the machined stock, with a view cube and a play bar that replays the job.
 - Toolpath warnings run in the background: too deep for the cutter, cutting into the table, outside the machine area, rapids through material, shank rubbing, clamps (keep-out zones you can drag), and cuts that stray from your drawing. All warnings, including the generator's own notes on your settings, are in one list. The G-code is always written; the warnings only inform, but exporting with warnings you have not seen asks first.
 
-**Tools and machines**
+**Manufacturing: tools and machines**
 - Tool libraries with imperial and metric bits, a chip-load estimate, search, and ready-made libraries (CMT, Amana, Bosch, Freud, Whiteside, Diablo, generic, and pens and markers for plotting) in `libraries/`.
 - Machines (File → Machines): work area, acceleration and top speeds, units, safe Z, spindle and feed limits; the **Post** tab picks the machine's post processor and sets its settings (line numbers, G2/G3 arcs, your own start and end G-code, and the post's own), and the **Tool rack** tab says which tool is in which slot. Export and import a machine as a `.patiomachine` file, start from a catalogue entry for your machine, or paste the output of Grbl's `$$` command to fill in the travel, speeds and accelerations.
 
@@ -131,7 +136,7 @@ The program is called `patiocnc`. Your tool and machine libraries are stored per
 releases page: publishing creates the tag. A failed build leaves only a draft to delete.
 - **Flatpak:** the [Flatpak workflow](.github/workflows/flatpak.yml) builds and smoke-tests the bundle. For a local
   build and Flathub preparation, see [docs/flatpak.md](docs/flatpak.md).
-- The app icon is in `assets/` (`patiocnc.svg`, PNGs from 16 to 512 px, and `patiocnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform.
+- The app icon is in `assets/` (`patiocnc.svg`, PNGs from 16 to 512 px, and `patiocnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform. All of them, and the banners, favicons and social preview in `docs/site/`, are generated from [`assets/brand/`](assets/brand/README.md) by its two scripts; never edit them by hand.
 - `cargo run --release --example sign` builds a sample sign and times toolpath generation and the 3D replay.
 
 ## Languages
@@ -214,6 +219,31 @@ them; the names are used only to say which bits the ready-made library entries m
 taken from the makers' published catalogs, booklets and web pages. The feeds, speeds and notes are the author's own conservative
 starting values, not the makers' recommendations. If you are a rights holder and want a library or a bit removed or corrected,
 open an issue in [this repository](https://github.com/JelmerV/patiocnc/issues).
+
+## Project origins
+
+PatioCNC began as a fork of PutiaCNC by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)) and has
+since become a project of its own. Compared with upstream PutiaCNC it adds:
+
+- **A post processor per machine.** Each machine picks the post that writes its G-code: one of the built-ins (GRBL, grblHAL, FluidNC,
+  Mach3 / LinuxCNC, Marlin) or a post package of its own (`post.toml`: capabilities, number formats, words and a template per event;
+  see [docs/posts/authoring.md](docs/posts/authoring.md)). A post's settings (line numbers, arcs, your start and end code, and any the
+  post declares) are set per machine, and **Test post** shows the program the post writes and what it found.
+- **A tool rack.** A machine with a tool changer has a rack: which tool sits in which slot (`T`) and its length offset register
+  (`H`). The program writes them, and the export checks them (a slot used twice, a tool not in the rack, a tool change without its
+  offset) before anything is saved.
+- **The TX-35 tool changer** as a ready machine folder (`examples/machines/tx35/`), compared line by line with the G-code its VCarve
+  post writes, with safe tool changes (`M5` before `M06`, the first move after a change across, then down).
+- **Machines as files.** A machine is a folder (`machine.json`, and `post.toml` for a post of its own); `.patiomachine` exports and
+  imports one, with a preview of what it holds before it is imported.
+- **Stronger export checks.** The G-code is read back independently of the generator and the post: the moves must be the program's
+  (the motion cross-check), and a tool changer's program must change tools safely.
+- **The command line.** `patio-gcode` writes a project with its machine's post, with `--machine <folder>` to use another machine and
+  `--check-post` to lint a post (see [Command line](#command-line)).
+- The G-code tab and the 3D preview point at the same step: click a line, the preview goes there.
+
+PatioCNC opens PutiaCNC's projects and, on its first start, copies PutiaCNC's setup (see [Build from source](#build-from-source)).
+Matching upstream's behaviour or file formats is not a goal; the project's history is in [docs/devlog/](docs/devlog/README.md).
 
 ## License
 
