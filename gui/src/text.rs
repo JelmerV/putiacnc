@@ -610,7 +610,7 @@ pub fn place(app: &mut App) {
         .collect::<String>();
     let name = format!("Text: {first}");
     let edit_gid = app.tools.text.edit;
-    let layer = app.new_shape_layer();
+    let layer = app.new_shape_layer().map(patiocnc_core::ids::LayerId::get);
     let new_sel: std::collections::BTreeSet<u64> =
         app.edit(Some(patiocnc_core::i18n::tr("Place text")), |d| {
             if let Some(gid) = edit_gid {

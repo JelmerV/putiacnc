@@ -514,8 +514,7 @@ impl App {
                     .as_ref()
                     .map_or(5.0, |r| (r.zmax * r.scale).round().max(1.0));
                 p.pass_depth = Some(2.0);
-                d.oid += 1;
-                let id = d.oid;
+                let id = d.new_operation_id().get();
                 d.ops.push(patiocnc_core::model::Operation {
                     name: String::new(),
                     id,

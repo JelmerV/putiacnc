@@ -10,6 +10,78 @@ use std::collections::{BTreeSet, HashSet};
 
 use crate::model::ProjectData;
 
+/// An operation identifier, stored as a bare JSON integer.
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct OperationId(i64);
+
+impl OperationId {
+    /// Operation references use zero for an absent operation.
+    pub const fn from_wire(value: i64) -> Option<Self> {
+        if value == 0 {
+            None
+        } else {
+            Some(Self(value))
+        }
+    }
+
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for OperationId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl ProjectData {
+    /// Reserve an operation id above the saved counter and all existing operations.
+    pub fn new_operation_id(&mut self) -> OperationId {
+        let highest = self.ops.iter().map(|op| op.id).max().unwrap_or(0);
+        self.oid = self.oid.max(highest) + 1;
+        OperationId(self.oid)
+    }
+}
+
+/// A drawing layer identifier, stored as a bare JSON integer.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    PartialEq,
+    Ord,
+    PartialOrd,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(transparent)]
+pub struct LayerId(i64);
+
+impl LayerId {
+    pub const FIRST: Self = Self(0);
+
+    pub const fn from_wire(value: i64) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for LayerId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// The first id expansion reserves for the shapes it makes; every real shape's id is below it.
 pub const EXPANDED_ID: u64 = 1 << 63;
 
@@ -139,6 +211,37 @@ pub fn positions(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<usize> {
 mod tests {
     use super::*;
     use crate::model::LoopData;
+
+    #[test]
+    fn zero_means_an_absent_operation_and_a_real_first_layer() {
+        assert_eq!(OperationId::from_wire(0), None);
+        assert_eq!(LayerId::from_wire(0), LayerId::FIRST);
+        assert_eq!(serde_json::to_string(&LayerId::FIRST).unwrap(), "0");
+        for raw in [-3, 7] {
+            let op = OperationId::from_wire(raw).unwrap();
+            assert_eq!(op.get(), raw);
+            assert_eq!(serde_json::to_string(&op).unwrap(), raw.to_string());
+            assert_eq!(
+                serde_json::from_str::<OperationId>(&raw.to_string()).unwrap(),
+                op
+            );
+        }
+    }
+
+    #[test]
+    fn operation_allocation_respects_live_ids_and_reservations() {
+        let mut d = crate::load_project(include_str!(
+            "../tests/data/two_ops_toolchange.project.json"
+        ))
+        .unwrap()
+        .data;
+        d.oid = 0;
+        assert_eq!(d.new_operation_id().get(), 3);
+        assert_eq!(d.new_operation_id().get(), 4);
+        d.oid = 100;
+        assert_eq!(d.new_operation_id().get(), 101);
+        assert_eq!(d.oid, 101);
+    }
 
     fn loops(ids: &[u64]) -> ProjectData {
         let mut d = crate::shapes::blank_project().data;

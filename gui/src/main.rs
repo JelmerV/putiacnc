@@ -816,8 +816,7 @@ mod layout_tests {
             for k in KINDS {
                 let mut p = patiocnc_core::shapes::default_op_params(&tool);
                 p.kind = k;
-                d.oid += 1;
-                let id = d.oid;
+                let id = d.new_operation_id().get();
                 d.ops.push(Operation {
                     name: String::new(),
                     id,

@@ -17,6 +17,22 @@ fn fixture() -> ProjectFile {
 }
 
 #[test]
+fn drawn_and_placed_paths_round_half_grid_coordinates_away_from_zero() {
+    let origin = shapes::new_poly(&[[0.0, 0.0], [1.0, -1.0]], false, 0).unwrap();
+    let placed = parts::shape_world(
+        &PartInstance {
+            x: 0.0625,
+            y: -0.0625,
+            ..Default::default()
+        },
+        &origin,
+    );
+    let drawn = shapes::new_poly(&[[0.0625, -0.0625], [1.0625, -1.0625]], false, 0).unwrap();
+    assert_eq!(drawn.pts, [63, -63, 1063, -1063]);
+    assert_eq!(placed.pts, drawn.pts);
+}
+
+#[test]
 fn the_fixture_cuts_exactly_as_its_instances_broken_into_shapes() {
     let d = fixture().data;
     let out = generate(&d, Units::Metric).unwrap();
