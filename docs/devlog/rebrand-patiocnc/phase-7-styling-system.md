@@ -131,18 +131,27 @@ honest (a literal is seen, a computed colour and a test module are not), and it 
 
 ## Binary size
 
-`cargo build --release -p patiocnc-gui --locked`, Linux x86-64, stripped as the release profile does:
+`cargo build --release -p patiocnc-gui --locked`, Linux x86-64 (the release profile as configured):
 
 | Build | Size |
 |---|---:|
-| before (phase 5, `66e8e77`) | BEFORE_SIZE |
-| after (this phase) | AFTER_SIZE |
+| before (phase 5, `66e8e77`) | 28,817,096 bytes (27.48 MiB) |
+| after (`fd0f2a2`) | 30,289,688 bytes (28.89 MiB) |
 
-The difference is the four fonts (1.38 MB) and the two mark masks (8 kB).
+The difference, 1,472,592 bytes (+5.1 %), is mostly the four fonts (1.38 MB) and the two mark masks (8 kB); the rest is code.
 
 ## Gate: what was run
 
-GATE_RESULTS
+On `fd0f2a2` (the code commits plus the docs; the result for this log's commit differs only in Markdown):
+
+- `cargo nextest run --workspace --locked`: **1,629 passed, 18 skipped** (the 1,615 of phase 5 plus 14 new tests).
+- `cargo test --workspace --locked --no-fail-fast`: every binary passes (core 746, integration 465, GUI 415, i18n 3, doc tests).
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
+- `git diff --stat 66e8e77 -- src tests`: empty, so no golden file and no CAM code changed.
+- `patio-i18n check it`: 0 stale, 0 wrong placeholders, 0 wrong plurals (the new strings are translated; 128 older ones were
+  already untranslated).
+- An earlier run on `0687bdc` failed one test, `docs_links`: two links in the spec still pointed at `gui/src/theme.rs`. Fixed in
+  `fd0f2a2`.
 
 Screenshots (`scripts/shot.sh` and the same launch with `xdotool` for the pointer and clicks, under Xvfb), each opened and
 inspected, light and dark: Design, Operations, Export (3D at 60 %), an operation card with its Name field focused (focus ring
