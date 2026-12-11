@@ -19,7 +19,8 @@ There is no project page yet: this repository is the place for downloads, proble
 ## Overview
 
 - **Design.** Draw shapes, text and layers with snapping, typed values and node editing, or import SVG, DXF, bitmaps and STL / OBJ
-  models. Edit with booleans, offsets, fillets, trim and extend, arrays and nesting on the stock.
+  models. Edit with booleans, offsets, fillets, trim and extend, arrays and nesting on the stock. Text stays editable and can
+  follow an arc or the edge of a shape; a built-in single-line font draws with a pen or an engraving bit.
 - **Toolpaths.** Profile, pocket, V-carve, drill, inlay, 3D relief, pen drawing and photo V-carve, each with its own tool, depths
   and passes; rest machining, finishing passes, adaptive and trochoidal clearing, ramps, helical entry, tabs and lead-ins.
 - **Simulation.** A 2D canvas and a simulated 3D view of the machined stock that replays the job, with background
@@ -31,14 +32,14 @@ There is no project page yet: this repository is the place for downloads, proble
   logic; see [docs/posts/authoring.md](docs/posts/authoring.md)); machines are folders you can share as `.patiomachine` files;
   tool libraries and translations are plain files; `patio-gcode` writes G-code from the command line. The CAM core is a separate
   crate with no GUI dependency.
+- **The workspace.** Light and dark themes in the PatioCNC colours with Inter and IBM Plex Mono built in, or the desktop's accent
+  and fonts (Preferences → Appearance); millimetres or inches (decimals or fractions); English and Italian; a setup assistant, a
+  quick tour and five sample projects.
 
-**Planned, not in the app yet:** an application theme in the PatioCNC palette with bundled Inter and IBM Plex Mono
-([rebrand phase 7](docs/devlog/rebrand-patiocnc/spec.md#phase-7-app-theme-and-fonts-new-in-phase-0-d6d7)), and registries that
-let new tools, importers, generators and checks plug in without wiring code by hand
+Every option is described in [docs/features.md](docs/features.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+Settings and machine lists of versions before 0.8.0 are not carried over; old projects open, and you choose their machine again.
+Planned next: registries that let new tools, importers, generators and checks plug in without wiring code by hand
 ([extensible architecture](docs/devlog/extensible-architecture/README.md)).
-
-What changed in each version is in [CHANGELOG.md](CHANGELOG.md). Settings and machine lists of versions before 0.8.0 are not
-carried over; old projects open, and you choose their machine again.
 
 ![2D design: a rounded plate with a pocketed name and four drilled holes](docs/site/screenshot-2d.png)
 *2D design: draw or import shapes, assign them to profile, pocket, V-carve, drill or inlay operations, and set the tool, depth, passes and options such as tabs, ramping and lead-in.*
@@ -50,51 +51,11 @@ https://github.com/user-attachments/assets/125b44a8-97f7-4a43-9ab0-32ccd8410e06
 
 *The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes ([full-quality video](docs/site/demo.mp4)).*
 
-The workspace has two crates:
-
-- **`patiocnc-core`** (the repository root, `src/`): project model, geometry, SVG and DXF import, the material-removal
-  simulation and G-code generation. It has no GUI dependency and also builds a command-line tool.
-- **`patiocnc-gui`** (`gui/`): the desktop app, built with egui/eframe (OpenGL).
-
 ## The desktop app
 
 **Download:** this repository's [Releases page](https://github.com/JelmerV/patiocnc/releases) has an AppImage for Linux, a disk image for macOS and a portable zip for Windows. To build it yourself, see [Build from source](#build-from-source).
 
-### Features
-
-**Design**
-- Rectangles, ellipses, lines, polygons, stars, bolt circles, point grids, and text in any installed font or in a built-in single-line font for pen drawing (text stays editable, and can follow an arc, or the edge of a closed shape on the inside or round the outside).
-- Layers, each with a name, colour, eye and lock.
-- Import SVG, DXF, bitmaps (traced into outlines or centre lines), and STL / OBJ models for 3D relief.
-- Paste SVG drawings and images copied from other apps with Ctrl+V (Cmd+V on macOS). SVGs become editable shapes. For images, choose tracing, a backdrop, or photo V-carving.
-- Build a 3D relief from your own shapes (Generate → Relief from shapes): closed shapes get a height and a flat, rounded, dome or slope profile, and a shape inside another one is a hole in it. No model file needed.
-- Object snap, typed values while drawing, node editing, trim and extend, fillet and chamfer, offset, combine (union, subtract, intersect), mirror (left to right or top to bottom), align, array, nest on the stock, rotate, clean up broken outlines (join loose ends, remove duplicates, and simplify outlines with too many points, with a live preview).
-
-**Toolpaths**
-- Profile (outside, inside, on the line), pocket, V-carve, drill, inlay, drawing with a pen, 3D relief and photo V-carve (a picture etched with a V-bit), each with its own tool, depth, pass depth, cut direction, ramp-in, holding tabs, lead-in / lead-out and air cut.
-- Rest machining: a smaller flat cutter clears only the corners and narrow parts the pocket's main cutter could not reach. A smaller ball nose does the same for the detail of a 3D relief.
-- Finishing pass: leave a little stock on the walls of a profile or pocket and cut them to size in a last pass. For a 3D relief the finishing lines can run along X, along Y or both.
-- Helical entry for pockets and profiles. Pockets are cleared with rings, adaptive clearing (a light stepover and rounded inner rings) or trochoidal circles along the walls, and profiles and pockets can slow down in tight corners. Nest on the stock packs the selected parts by their outlines, turned as you allow, clear of the clamps. The time estimate can use the machine's acceleration. Tab and Shift+Tab stay inside the operation card you are in.
-- V-carve can leave a flat floor at a depth you choose and clear it with a flat end mill, each tool with its own feeds and speeds.
-- Surface the stock or the spoilboard with a wide cutter (Generate → Surface the stock).
-- Flat, bull, ball, V-bit, engraving, tapered ball and arc profile bits, shown with their real shape in the 3D preview.
-
-**Simulation and checks**
-- A 2D canvas and a simulated 3D view of the machined stock, with a view cube and a play bar that replays the job.
-- Toolpath warnings run in the background: too deep for the cutter, cutting into the table, outside the machine area, rapids through material, shank rubbing, clamps (keep-out zones you can drag), and cuts that stray from your drawing. All warnings, including the generator's own notes on your settings, are in one list. The G-code is always written; the warnings only inform, but exporting with warnings you have not seen asks first.
-
-**Manufacturing: tools and machines**
-- Tool libraries with imperial and metric bits, a chip-load estimate, search, and ready-made libraries (CMT, Amana, Bosch, Freud, Whiteside, Diablo, generic, and pens and markers for plotting) in `libraries/`.
-- Machines (File → Machines): work area, acceleration and top speeds, units, safe Z, spindle and feed limits; the **Post** tab picks the machine's post processor and sets its settings (line numbers, G2/G3 arcs, your own start and end G-code, and the post's own), and the **Tool rack** tab says which tool is in which slot. Export and import a machine as a `.patiomachine` file, start from a catalogue entry for your machine, or paste the output of Grbl's `$$` command to fill in the travel, speeds and accelerations.
-
-**Everything else**
-- A setup assistant on first run, a quick tour and five sample projects (Generate → Sample projects: name plate, finger-joint box, 3D relief, relief from shapes, oval sign); a printable setup sheet (File → Setup sheet) with the stock, tools in order, operations and a checklist.
-- Preferences (File → Preferences): theme (light, dark, or following the desktop), language, whether to show the navigation hints and the explanations in the cards, lengths in millimetres or inches (decimals or fractions, with the number of decimals and the smallest fraction as settings), speed units, and the folders for projects, imports and G-code.
-- G-code tab with a time estimate, optional inches and line numbers; project notes; keyboard shortcuts (F1); check for updates (this repository's releases, only when you ask); window and panel layout remembered between sessions.
-
 Help → About shows the version, licence, this repository and the upstream project, and buttons to open the config folder and copy version info for a bug report (version, system and kernel, desktop session, CPU and memory, window scale, graphics driver, config folder; no user or computer name).
-
-The full list, with every option, is in [docs/features.md](docs/features.md).
 
 ### Build from source
 
@@ -136,8 +97,11 @@ The program is called `patiocnc`. Your tool and machine libraries are stored per
 releases page: publishing creates the tag. A failed build leaves only a draft to delete.
 - **Flatpak:** the [Flatpak workflow](.github/workflows/flatpak.yml) builds and smoke-tests the bundle. For a local
   build and Flathub preparation, see [docs/flatpak.md](docs/flatpak.md).
-- The app icon is in `assets/` (`patiocnc.svg`, PNGs from 16 to 512 px, and `patiocnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform. All of them, and the banners, favicons and social preview in `docs/site/`, are generated from [`assets/brand/`](assets/brand/README.md) by its two scripts; never edit them by hand.
+- The app icon is in `assets/` (`patiocnc.svg`, PNGs from 16 to 512 px, and `patiocnc.ico`, which is embedded in the Windows exe). It is also set as the window icon on every platform. All of them, and the banners, favicons, social preview and web fonts in `docs/site/`, are generated from [`assets/brand/`](assets/brand/README.md) by its scripts; never edit them by hand.
 - `cargo run --release --example sign` builds a sample sign and times toolpath generation and the 3D replay.
+- The example projects are written by programs, so they can be made again: `cargo run --example demo_projects` sets the lettering
+  of the screenshot projects (`docs/screenshot-projects/`) in the bundled Inter SemiBold, and `examples/gallery.rs` writes the
+  gallery's projects (`docs/site/gallery/`; usage in its first lines).
 
 ## Languages
 
@@ -155,6 +119,10 @@ post's. `--check-post` lints a post and prints the test program it writes ([docs
 ---
 
 # patiocnc-core
+
+The workspace has two crates: **`patiocnc-core`** (the repository root, `src/`), the calculation core described below, which has
+no GUI dependency and also builds the command-line tool, and **`patiocnc-gui`** (`gui/`), the desktop app, built with egui/eframe
+(OpenGL).
 
 The calculation core of PatioCNC, in Rust: project model, geometry and G-code generation.
 It turns a project into a program of events (the IR) that the machine's post processor writes as G-code; its output is pinned by
