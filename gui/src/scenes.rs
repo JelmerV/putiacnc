@@ -1070,6 +1070,7 @@ mod tests {
         // Variables read directly by focused non-startup modules rather than `Scenes`.
         let non_startup: BTreeSet<String> = [
             "PATIOCNC_COLOURS",
+            "PATIOCNC_COMPONENT_GALLERY",
             "PATIOCNC_CONFIG_DIR",
             "PATIOCNC_DROPUP",
             "PATIOCNC_EDIT_SIZE",

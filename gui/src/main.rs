@@ -46,6 +46,7 @@ mod exportui;
 mod fingers;
 #[cfg(test)]
 mod fuzz;
+mod gallery;
 mod groupask;
 mod histui;
 mod hoverlink;
@@ -509,6 +510,7 @@ impl App {
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
+        gallery::window(ctx);
         checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);
         checkui::export_gate(ctx, self);
         timeui::window(
