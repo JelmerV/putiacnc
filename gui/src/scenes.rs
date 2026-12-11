@@ -55,7 +55,7 @@ pub struct Scenes {
     pub export_split: Option<String>,
     /// `PATIOCNC_MACH_TAB=machine|post|rack`: initial tab of the Machines window.
     pub mach_tab: Option<MachTab>,
-    /// `PATIOCNC_HIDE=left,right,machine,toolpaths`: hide side panels, machine area, or toolpaths.
+    /// `PATIOCNC_HIDE=left,right,machine,toolpaths,step`: hide side panels, machine area, toolpaths, or the 3D preview's step highlight.
     pub hide: Option<String>,
     /// `PATIOCNC_SHOW_CONFIRM`: mark project modified and open the unsaved-changes quit prompt.
     pub show_confirm: bool,
@@ -409,6 +409,7 @@ impl App {
             if h.contains("toolpaths") {
                 a.canvas.overlays.toolpath = false;
             }
+            a.ui.v3.hide_step = h.contains("step");
         }
         if s.show_confirm {
             a.doc.mark_dirty();

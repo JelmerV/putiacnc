@@ -60,13 +60,13 @@ call keeps every id and point; a missing group, or an arc text without its font,
 
 All taken with `scripts/shot.sh` on a debug build (`cargo build -p patiocnc-gui`) on display `:91`, opened and checked.
 
-- `docs/site/gallery/name-plate.png`, `oval-sign.png` (765 × 420): window 1920 × 1050, `PATIOCNC_STEP=export`,
-  `PATIOCNC_HIDE=left,right,machine,toolpaths`, light; the board found by its pixels and cropped with 10 % margins, then scaled
-  (a throwaway script, not committed: how the old thumbnails were cropped is not recorded). The finished view always marks the
-  current step: at `PATIOCNC_PLAY=1.0` the last move, the rapid to X0 Y0, is drawn in amber. On the oval sign it lies over plain
-  wood, so that picture is at the end; on the name plate it crossed the word, so that one is at the `M5` line
-  (`PATIOCNC_GCODE_LINE=1495`: the cut finished, the cutter lifted above the last letter). The other eight thumbnails show no
-  lettering of the old identity (the cutting board says "Buon appetito") and were left.
+- `docs/site/gallery/name-plate.png`, `oval-sign.png` (765 × 420): `scripts/gallery-thumb.py name-plate oval-sign`, which
+  runs `scripts/shot.sh` (window 1920 × 1050, `PATIOCNC_STEP=export`, `PATIOCNC_PLAY=1.0`,
+  `PATIOCNC_HIDE=left,right,machine,toolpaths,step`, light) and crops the board with a 10 % margin; a second run gives the same
+  pixels. The first captures of this workstream had the step highlight (the last rapid, in amber) on the board, because the
+  finished view always drew it; the GUI workstream added `PATIOCNC_HIDE=step` for screenshots, and both thumbnails were retaken
+  without it. The other eight thumbnails show no lettering of the old identity (the cutting board says "Buon appetito") and
+  were left.
 - `docs/site/screenshot-2d.png`, `screenshot-3d.png`, `docs/images/appstream-2d.png`: retaken because the sign's word changed
   weight, with the settings of `.github/ci/capture-sign.sh` and the phase 7 command (1876 × 1077 dark Operations; light Export,
   inches as fractions, at the end; 1600 × 900 dark Operations), update check off. Same framing as phase 7.
@@ -130,5 +130,3 @@ On `wsC-brand` (results for the code commit ``f1ecfcd``; this log's commit chang
   "toolpath studio": they feed the golden tests and wait for a separately approved golden change. `relay_group` and `demo_text`
   are the tools for it.
 - The demo video and its poster (`docs/site/demo.mp4`, `demo-poster.jpg`) are recorded by hand and were not redone.
-- The finished 3D view always highlights the current step (above), so a thumbnail cannot show the cut without a marker; an
-  option to hide it belongs to the GUI workstream.
