@@ -28,6 +28,7 @@ Commits on `ai/upbeat-mendel-ycfpkz` (PR #105):
 | `644fa63` | `PATIOCNC_HIDE=step` and `scripts/gallery-thumb.py`: gallery thumbnails without the step highlight |
 | `f1e0b85` | A new demo video and poster |
 | `ba9fb35` | Site and AppStream screenshots retaken on the final GUI |
+| `1fc9de5` | Two faults the sweep found: visible slider rails (`components::slider`, lint) and the split's orientation combo clear of the view toggles |
 
 ## A: contrast, focus, disabled states and font scaling
 
@@ -137,6 +138,7 @@ The new `gui/src/theme/components.rs` holds the variants that call sites used to
 | `toggle(ui, text, on)` | a selected button with the text-on-accent colour (egui keeps the body colour on a selected `Button`, unreadable on the accent) | array, history "● Now", the anchor grid |
 | `section_header(ui, title)` | heading type and a separator | `prefwin::section`, `setup::section` |
 | `badge(ui, text, Tone)` | small pill in a status tone (`Neutral`, `Info`, `Success`, `Warning`, `Error`, `Attention`) | — (new; shown in the gallery) |
+| `slider(ui, slider)` | rail in the outline colour (`line_strong`), the played part in the accent (`1fc9de5`) | `ui.add(egui::Slider…)` at all nine sliders; the style lint's `sliders_use_the_component` keeps it so |
 | `empty_state(ui, text)` | faint frame, weak wrapped text | the clamps placeholder, export "No operations yet" |
 
 Tests:
@@ -200,11 +202,54 @@ Looking at it in light and dark found three faults, fixed in `1f4a525`:
 
 ### Screenshot review
 
-VISUAL_REVIEW_PLACEHOLDER
+Every picture below was taken from the debug build, opened and looked at:
+- targeted captures with Xvfb and `scripts/shot.sh`-style settings (`PATIOCNC_THEME`, `PATIOCNC_WIN`, `WINIT_X11_SCALE_FACTOR`,
+  `PATIOCNC_FONT_SIZE`, `PATIOCNC_LANG`);
+- `scripts/shot-sweep.py --full` on `ba9fb35`: 37 states × 3 window sizes (1354 × 640, 1500 × 900, 1920 × 985) × light and
+  dark, 222 pictures. The sweep reported "no problems found in the pictures themselves", and its pictures were reviewed on
+  contact sheets as well.
+
+| What | Sizes and modes | Seen | Action |
+|---|---|---|---|
+| Design, Operations, Export | 1354 × 640, 1500 × 900, 1920; light, dark | consistent surfaces, accent and control fills; focus ring on the edited field | — |
+| Preferences, Setup assistant, About | light, dark | section headers, primary buttons and tiles consistent; Setup *Next* is a `primary` | — |
+| Machines (machine, post, tool rack), tool library and slots, machine import, test post | light, dark, 3 sizes | forms aligned; segmented choices readable; empty states consistent | — |
+| Export dialog (TX-35), checks, estimated time, array, fillet/chamfer, offset, combine, clean, shortcuts | light, dark | warnings in the darkened amber read at 4.5:1; primary *Export…* | — |
+| Error and warning banners | light, dark | readable status text on both | — |
+| 3D preview, paused at a tool change, holder hit, V-bit, G-code line | light, dark | **the replay slider had no rail in light** (its rail was the control fill, the colour of the panel behind it) | fixed (`1fc9de5`): `components::slider`, all nine sliders, lint |
+| Operations 2D + 3D | 1354 × 640 | **"Side by side" ran into "Toolpaths"** on the two-row bar | fixed (`1fc9de5`): the combo moves to the playback row on two rows; `bar_tests` now measures with Inter and sees the row |
+| *Colours: Desktop* (green accent) | light, dark | selection and tabs filled with the darkened accent, white text | — |
+| Italian | light | every label fits | — |
+| Pseudo-locale (+40 %) | dark | all wraps except the pass count at the end of the card's Depth row | layout, see the follow-up (U3) |
+| Small window | 1354 × 640 | both panels shown; the selection overlay covers much of the drawing | layout, follow-up (U2) |
+| Display scale 1.5 | 2031 × 1200 (1354 × 800 points) | crisp, nothing clipped | — |
+| UI font 18 px | 1500 and 1920 wide | before `8c46106`: header clipped, number fields tiny, right panel overflowing; after: everything fits at 1920, and at 1500 the right panel hides (by `fit_panels`) | fixed (`8c46106`) |
+| UI font 22 px | 1920 | fits; dense, as expected at the upper end of the 1.5 clamp | — |
+| Component gallery | light, dark | three faults: selected-button text, invisible disabled icon, subtle hover | fixed (`1f4a525`) |
+| Site 2D/3D, AppStream, gallery thumbnails, demo video | as published | PatioCNC sign, current controls, no step highlight | retaken (`644fa63`, `f1e0b85`, `ba9fb35`) |
+
+Remaining observations that are layout rather than styling are not changed here (see the scope above):
+- the card's Depth/Pass number boxes get 40 px at the default font, 16 of them for the step arrows;
+- the Operations panel disappears in narrow windows instead of narrowing;
+- the selection overlay is large in small windows;
+- hover help comes in paragraphs.
+
+They are the background of the [Workspace & Interaction Design](../workspace-interaction-design/spec.md) proposal.
 
 ### Pictures kept
 
-`phase-8-screenshots/` holds the pictures of this review, cut down to keep the repository small.
+`phase-8-screenshots/` keeps 26 of the review's pictures as JPEG (1280 px wide, 3.3 MB in all). The sweep's 222 PNGs stay
+out of the repository (`shot-sweep/` is ignored; rerun the sweep to get them).
+
+| Group | Pictures |
+|---|---|
+| Gallery | `gallery-light`, `gallery-dark` |
+| Workspaces | `operations-light`, `operations-dark` |
+| Windows | `preferences-*`, `setup-*`, `machines-light`, `tool-library-dark`, `export-dialog-light`, `checks-light`, `about-dark`, `banner-warning-dark`, `preview-3d-paused-dark` |
+| Colours and languages | `desktop-colours-*`, `italian-light`, `pseudo-locale-dark` |
+| Sizes | `window-1354x640-*`, `split-1354x640-*` (after the fix), `display-scale-1.5-dark`, `font-18px-*` (after `8c46106`) |
+
+Pictures taken before `1fc9de5` show the old slider rail in light: Preferences, and the 3D preview.
 
 ## Gate
 
