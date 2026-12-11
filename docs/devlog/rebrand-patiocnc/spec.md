@@ -795,7 +795,7 @@ inspected and attached to the log; no golden change. Then do the deferred phase 
 | 4 | Rename `packaging/` files; update CI/release workflows, `about.hbs`, docs & site HTML | `desktop-file-validate`, `appstreamcli`, `docs_links`, install/uninstall clean | open | |
 | 5 | Replace/rename icons, banners, favicons, social preview; revised palette (D4); product language; phase 7 extended; screenshot refresh deferred to after 7 | builds cleanly; About & window screenshots verified; `docs_links` green; deterministic regeneration | done (11 Dec 2026) | |
 | 6 | Rename GitHub repo `JelmerV/patiocnc`; leftover audit; dry-run release build | leftover audit clean; all-platform release workflow green | open | |
-| 7 | Application styling system: tokens, neutral surfaces, type, spacing, states; brand palette and bundled Inter / IBM Plex Mono, with desktop opt-outs (D6, D7); then the deferred phase 5 screenshots | light/dark and 1.0/1.5/2.0 screenshots inspected; contrast test; colour lint; i18n green | open | |
+| 7 | Application styling system: tokens, neutral surfaces, type, spacing, states; brand palette and bundled Inter / IBM Plex Mono, with desktop opt-outs (D6, D7); then the deferred phase 5 screenshots | light/dark and 1.0/1.5/2.0 screenshots inspected; contrast test; colour lint; i18n green | done (11 Dec 2026); screenshot refresh blocked on the sign's font | |
 
 ## Risks and decisions
 
@@ -831,6 +831,8 @@ inspected and attached to the log; no golden change. Then do the deferred phase 
 | 11 Dec 2026 | Brand direction and product language? | Modern, professional, approachable design and CAM software; tagline *From design to machining*; README and site lead with the product, origins in their own section | Phase 5 |
 | 11 Dec 2026 | Phase 7 scope? | A styling system on the existing egui theme (tokens, surfaces, type, spacing, states, viewport colours apart), not only colours and fonts; land before phase 6 | Phase 7 |
 | 11 Dec 2026 | Screenshots and the engraved sample text? | Recapture after phase 7; the built-in samples' text waits for a separately approved golden change | Phase 5 deferred list |
+| 11 Dec 2026 | Phase 7 deviations | *Colours: Desktop* is the look before the rebrand; status hues are functional and darkened for 4.5:1; headings Inter Semibold; number fields stay proportional; viewport literals allowlisted, not moved; icon sizes left for later | [Phase 7 log](phase-7-styling-system.md) |
+| 11 Dec 2026 | Deferred screenshots after phase 7? | Blocked: the sign projects' engraved text is set in E-SQUARE, not available here to re-lay "PatioCNC" | Phase 7 log |
 
 ## Sources
 

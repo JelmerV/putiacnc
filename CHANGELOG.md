@@ -27,7 +27,12 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   `.putiacnc` files too.
 - **A new icon and look of its own**: a geometric P with a jade accent on a petrol tile, in every size from 16 px (hand-hinted
   for the smallest sizes) to 512 px, on the window, in About, the installers, the menu entry and the website, which also gets
-  the PatioCNC colours. The app's own colours and fonts follow in a later version.
+  the PatioCNC colours.
+- **The app wears it too.** Calm neutral surfaces with petrol (light) or jade (dark) for the selection, the focus ring and the
+  main button; Inter for the interface and IBM Plex Mono for G-code, both built in; the mark in the header bar, About and the
+  Setup welcome. Text and outlines meet the WCAG contrast levels in both themes (warning and secondary text are darker than
+  before). *Preferences → Appearance* has *Colours: PatioCNC / Desktop* (the desktop's accent on grey, the look before) and
+  *Use desktop fonts*.
 
 ### Designing and editing
 
