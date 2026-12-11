@@ -6,7 +6,7 @@ use patiocnc_core::i18n::{tr, tr_f};
 const REPO_URL: &str = "https://github.com/JelmerV/patiocnc";
 /// The upstream project this is a fork of, credited in the window.
 const UPSTREAM_URL: &str = "https://github.com/tonyrh/putiacnc";
-const ICON_PNG: &[u8] = include_bytes!("../../assets/icons/putiacnc-256.png");
+const ICON_PNG: &[u8] = include_bytes!("../../assets/icons/patiocnc-256.png");
 
 /// What this build is: a fork, with the upstream's credit and the licence. Not translated: it names the project and the licence as the
 /// README and the metainfo do.

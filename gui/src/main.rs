@@ -105,7 +105,7 @@ use eframe::egui;
 
 /// Window icon (taskbar and window switcher), decoded from the bundled PNG.
 fn window_icon() -> Option<egui::IconData> {
-    let mut reader = png::Decoder::new(&include_bytes!("../../assets/icons/putiacnc-256.png")[..])
+    let mut reader = png::Decoder::new(&include_bytes!("../../assets/icons/patiocnc-256.png")[..])
         .read_info()
         .ok()?;
     let mut buf = vec![0; reader.output_buffer_size()];
