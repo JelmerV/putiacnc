@@ -4,7 +4,7 @@ Things we agreed to do, or decided to wait on. Newest thinking first; cross item
 
 ## Out of scope
 
-PutiaCNC creates G-code; it does not run the machine. Everything that talks to the machine is left to the sender the user already likes (UGS, gSender, CNCjs, bCNC, the controller's own screen), so these are decided against, not postponed:
+PatioCNC creates G-code; it does not run the machine. Everything that talks to the machine is left to the sender the user already likes (UGS, gSender, CNCjs, bCNC, the controller's own screen), so these are decided against, not postponed:
 - A G-code sender (streaming over serial, jogging, pause and stop, position display).
 - Probing and homing routines. The machine profile's own start and end G-code boxes let a user paste their own.
 
@@ -64,7 +64,7 @@ The sprint is done and shipped in v0.8.0 (`docs/devlog/post-processors-and-machi
 - [x] Text round the outside of a closed shape (Side: Inside / Outside in the text window).
 - [ ] Text along an open path.
 - [x] Rest machining for pockets: a smaller flat end mill (the Corners row of a Pocket operation) clears only what the main cutter could not reach (corners and parts narrower than it).
-- [ ] Bezier and arc node editing: on hold. Judged messy for the users PutiaCNC is for; Smooth and Simplify cover the common cases.
+- [ ] Bezier and arc node editing: on hold. Judged messy for the users PatioCNC is for; Smooth and Simplify cover the common cases.
 - [x] Marlin output: done (motion only, for boards that do not run the spindle: `;` comments, no M3 / M5 / G54, a stop with a message for tool changes). Not checked against Marlin itself yet.
 - [ ] More G-code styles, in this order: Smoothieware and Duet / RepRapFirmware, then a generic Fanuc-style output (`G54`-`G59`, `G43`, `M6` with `T`, `%` markers; the Haas manuals are free). GRBL-compatible controllers (grblHAL, FluidNC, Carbide Motion, OpenBuilds Blackbox) probably already work: only machine presets. Every new style is marked "untested on a machine" until someone has tried it.
 <<<<<<< HEAD
@@ -112,7 +112,7 @@ Done: "…" and "×" everywhere in the app's texts, sentence case in the menus. 
   membership and a Developer ID Application certificate, and the release workflow is not changed yet (it belongs to the CI sprint;
   coordinate before adding the signing and notarization steps to the `macos-dmg` job).
 - [ ] Arrow-key navigation in the tool picker.
-- [ ] Haiku port (idea, low priority): Rust has a Tier 3 `x86_64-unknown-haiku` target, but eframe/winit has no Haiku backend as far as I know, so the GUI would need an SDL-style windowing layer, and file dialogs and clipboard would need Haiku replacements. The core crate and `putia-gcode` might build as they are; untested.
+- [ ] Haiku port (idea, low priority): Rust has a Tier 3 `x86_64-unknown-haiku` target, but eframe/winit has no Haiku backend as far as I know, so the GUI would need an SDL-style windowing layer, and file dialogs and clipboard would need Haiku replacements. The core crate and `patio-gcode` might build as they are; untested.
 - [ ] Raspberry Pi / ARM64 Linux (Pi 4 and 5, 64-bit OS). The [ARM64 feasibility report](docs/arm64.md#what-was-tried) records a successful core type-check for `aarch64-unknown-linux-gnu`. The GUI check needs target OpenSSL headers, and linking needs a cross toolchain and sysroot. A native build and GUI smoke test on a Pi are still open.
 
 ## Long term ideas

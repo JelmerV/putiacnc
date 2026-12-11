@@ -1,17 +1,17 @@
 [package]
-name = "putiacnc-gui"
+name = "patiocnc-gui"
 version = "0.8.0"
 edition = "2021"
 rust-version = "1.89"
 license = "GPL-3.0-or-later"
-description = "PutiaCNC desktop app (egui)"
+description = "PatioCNC desktop app (egui)"
 
 [[bin]]
-name = "putiacnc"
+name = "patiocnc"
 path = "src/main.rs"
 
 [dependencies]
-putiacnc-core = { path = ".." }
+patiocnc-core = { path = ".." }
 rfd = "0.15"
 eframe = { version = "0.27", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 ureq = { version = "2", default-features = false, features = ["native-tls"] }

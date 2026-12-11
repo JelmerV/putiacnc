@@ -4,8 +4,8 @@ fn main() {
     {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("../assets/putiacnc.ico");
-        res.set("ProductName", "PutiaCNC");
-        res.set("FileDescription", "PutiaCNC");
+        res.set("ProductName", "PatioCNC");
+        res.set("FileDescription", "PatioCNC");
         if let Err(e) = res.compile() {
             println!("cargo:warning=could not embed the icon: {e}");
         }

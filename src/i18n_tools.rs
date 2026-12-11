@@ -1,5 +1,5 @@
 //! Finding the texts that go through `tr`, writing the template for translators and checking a translation against the code.
-//! Used by `putia-i18n` and by the tests.
+//! Used by `patio-i18n` and by the tests.
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 

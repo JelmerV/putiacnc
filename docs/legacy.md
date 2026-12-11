@@ -1,0 +1,24 @@
+# Legacy formats
+
+What PatioCNC still reads that it no longer writes, and why. Each rule is tagged in the code with `compat(<id>)`; a rule that is
+not in this table does not belong in the code (see "No legacy readers" in [`AGENTS.md`](../AGENTS.md)). The R2.4 persistence work
+(`docs/devlog/rust-domain-model/persistence-inventory.md`, "proposed rows") adds its rows (L-01 …) here when it lands.
+
+## PutiaCNC names (rebrand decision D2 and D5)
+
+The fork was called PutiaCNC until the [PatioCNC rebrand](devlog/rebrand-patiocnc/README.md). Everything PutiaCNC wrote opens in
+PatioCNC: the table in [`src/legacy.rs`](../src/legacy.rs) translates the old name to the current one in one step, when the
+file is read, and the current loader (with its own refusals of shapes older than 0.8.0) does the rest. Nothing writes an old name.
+
+| id | Family | Old name | Read as | Where | Test |
+|---|---|---|---|---|---|
+| L-PUTIA-01 | Project | `"app": "putia-cnc"`; `.putia`, `.putiacnc` | `"patio-cnc"`; Save asks for a new `.patio` name and never overwrites the old file | `src/lib.rs` `load_project`; `gui/src/app/files.rs` | `tests/legacy_names.rs`; `files::saved_project_tests::a_putiacnc_project_opens_and_save_does_not_overwrite_it` |
+| L-PUTIA-02 | Recovery snapshot | `"putia-recovery-v1"`, `*.putia-recovery` | `"patio-recovery-v1"` | `gui/src/recovery.rs` | `recovery::tests::a_putiacnc_recovery_snapshot_is_offered` |
+| L-PUTIA-03 | Tool library export | `"putia-cnc-tools"` | `"patio-cnc-tools"` | `src/toollib.rs` `ToolLibs::import` | `tests/legacy_names.rs` |
+| L-PUTIA-04 | Tool library store | `"putia-cnc-toollibs"` | `"patio-cnc-toollibs"` (written back new) | `src/toollib.rs` `ToolLibs::parse_json` | `tests/legacy_names.rs` |
+| L-PUTIA-05 | Machine file | `*.putiamachine` | the same zip as a `.patiomachine` (offered by Import machine) | `gui/src/machmgr.rs` | the zip reader is extension-blind (`machines::store` tests) |
+| L-PUTIA-06 | Setup backup | `"app": "putiacnc-setup"`, `*.putiabackup` | `"patiocnc-setup"` | `src/backup.rs` `Manifest::parse`; `gui/src/backup.rs` | `tests/legacy_names.rs` |
+| L-PUTIA-07 | Config folder | `~/.config/putiacnc`, `%APPDATA%\PutiaCNC`, `~/Library/Application Support/PutiaCNC` | imported once, on the first start, into PatioCNC's folder; the old folder is never changed | `src/legacy.rs` `import_config_on_first_start`; `gui/src/main.rs` | `legacy::tests::a_putiacnc_config_folder_is_imported_and_left_untouched` |
+
+Not translated: the old binaries (`putiacnc`, `putia-gcode`, `putia-i18n`), the `PUTIACNC_*` and `PUTIA_*` environment
+variables, the old desktop id and the old MIME type (PatioCNC lists it in its `.desktop` file without defining it).

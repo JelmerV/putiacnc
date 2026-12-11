@@ -1,9 +1,9 @@
-//! Every file the app and `putia-gcode` write goes through `putiacnc_core::persist` (atomic temp-file + sync + rename).
+//! Every file the app and `patio-gcode` write goes through `patiocnc_core::persist` (atomic temp-file + sync + rename).
 //! This test scans `src/` and `gui/src/` outside tests for direct `fs::write`, `File::create`, and writing `OpenOptions`.
 //!
 //! Allowlist:
 //! - `src/persist.rs`: the atomic writer itself.
-//! - `src/bin/putia-i18n.rs`: maintainer-only locale extraction tool.
+//! - `src/bin/patio-i18n.rs`: maintainer-only locale extraction tool.
 //! - `gui/src/recovery.rs` lock file (`lock_path`): OS advisory lock, never holds user data.
 
 use std::path::{Path, PathBuf};
@@ -243,7 +243,7 @@ fn all_direct_writes() -> Vec<String> {
             .to_string_lossy()
             .replace('\\', "/");
         if rel == "src/persist.rs"
-            || rel == "src/bin/putia-i18n.rs"
+            || rel == "src/bin/patio-i18n.rs"
             || GUI_TEST_ONLY.contains(&rel.as_str())
         {
             continue;
@@ -261,7 +261,7 @@ fn every_file_write_goes_through_persist() {
     let found = all_direct_writes();
     assert!(
         found.is_empty(),
-        "{} direct file write(s) bypass putiacnc_core::persist:\n{}",
+        "{} direct file write(s) bypass patiocnc_core::persist:\n{}",
         found.len(),
         found.join("\n")
     );

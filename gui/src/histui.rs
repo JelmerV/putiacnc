@@ -4,8 +4,8 @@
 //! forward) to it, one undo step at a time, like pressing Ctrl+Z that many times.
 use crate::app::{App, Scope};
 use eframe::egui;
-use putiacnc_core::changes;
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::changes;
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
 
 /// What the window asked for this frame.
 enum Go {
@@ -20,7 +20,7 @@ pub fn preview(
 ) -> (
     Vec<changes::Change>,
     Vec<usize>,
-    Vec<putiacnc_core::model::LoopData>,
+    Vec<patiocnc_core::model::LoopData>,
 ) {
     let Some(e) = app.doc.history().undo.get(i) else {
         return (vec![], vec![], vec![]);
@@ -29,7 +29,7 @@ pub fn preview(
     // going back from now to just before step i
     let ch = changes::diff(cur, &e.snap);
     let (now, back) = changes::affected(&e.snap, cur);
-    let now = putiacnc_core::ids::positions(cur, &now.into_iter().collect());
+    let now = patiocnc_core::ids::positions(cur, &now.into_iter().collect());
     (
         ch,
         now,
@@ -49,7 +49,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         String,
         Vec<changes::Change>,
         Vec<usize>,
-        Vec<putiacnc_core::model::LoopData>,
+        Vec<patiocnc_core::model::LoopData>,
     );
     let mut hover: Option<HistoryHover> = None;
     let n_undo = app.doc.history().undo.len();
@@ -131,9 +131,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                             }
                         });
                     });
-                // PUTIACNC_HISTORY_HOVER=n: the preview of the n-th step from the top, as if the pointer were on it (for screenshots)
+                // PATIOCNC_HISTORY_HOVER=n: the preview of the n-th step from the top, as if the pointer were on it (for screenshots)
                 if hover.is_none() {
-                    if let Some(k) = std::env::var("PUTIACNC_HISTORY_HOVER")
+                    if let Some(k) = std::env::var("PATIOCNC_HISTORY_HOVER")
                         .ok()
                         .and_then(|v| v.parse::<usize>().ok())
                         .filter(|k| (1..=n_undo).contains(k))
@@ -213,7 +213,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
 
     #[test]
     fn the_preview_of_a_step_lists_its_changes_and_the_shapes_it_touches() {
@@ -251,7 +251,7 @@ mod tests {
         assert!(!touched.contains(&rect), "the rectangle did not change");
         assert_eq!(
             now,
-            putiacnc_core::ids::positions(a.doc.data(), &[circle, point].into_iter().collect())
+            patiocnc_core::ids::positions(a.doc.data(), &[circle, point].into_iter().collect())
         );
         assert_eq!(back.len(), 1);
         assert_eq!(

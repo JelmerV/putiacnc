@@ -1,4 +1,4 @@
-(Summary, written by PutiaCNC)
+(Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X3.5613)
 (                        Y3.0649.)
@@ -7,7 +7,7 @@
 (End:                    Lifts to Z 0.1969 in, stops the spindle, goes to X0 Y0.)
 (File 2 of 2: 30 engraving bit 1/8in operation 3)
 (Before you start: change to 30 engraving bit 1/8in and touch off Z0 again.)
-(PutiaCNC - GRBL)
+(PatioCNC - GRBL)
 (Stock 7.75 x 5.75 x 0.5 in; XY0 = lower-left corner of stock, Z0 = top surface)
 G20 G90 G17 G94 G54
 G0 Z0.1969

@@ -3,17 +3,17 @@
 use super::{Document, ExportDone, ExportSnapshot, PiecePart};
 use crate::jobs::Job;
 use crate::memo::Memo;
-use putiacnc_core::model::ProjectData;
-use putiacnc_core::toolpath::{OpTime, Output, Timing};
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::toolpath::{OpTime, Output, Timing};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
 pub type GenResult = (
-    Result<Vec<putiacnc_core::pieces::PartOutput>, putiacnc_core::toolpath::GenError>,
+    Result<Vec<patiocnc_core::pieces::PartOutput>, patiocnc_core::toolpath::GenError>,
     f64,
 );
-pub type ChecksResult = (u64, Vec<(usize, putiacnc_core::checks::Finding)>);
+pub type ChecksResult = (u64, Vec<(usize, patiocnc_core::checks::Finding)>);
 pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 
 /// The warnings about the toolpath, each with the piece it belongs to (0 the main stock, 1.. a plug piece).
@@ -25,7 +25,7 @@ pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
 /// pairing unrepresentable, so the invariant needs no comment to maintain.
 #[derive(Debug, Default, Clone)]
 pub struct Findings {
-    rows: Vec<(usize, putiacnc_core::checks::Finding)>,
+    rows: Vec<(usize, patiocnc_core::checks::Finding)>,
 }
 
 impl Findings {
@@ -42,12 +42,12 @@ impl Findings {
     }
 
     /// The warnings with the piece each belongs to.
-    pub fn rows(&self) -> impl Iterator<Item = (usize, &putiacnc_core::checks::Finding)> {
+    pub fn rows(&self) -> impl Iterator<Item = (usize, &patiocnc_core::checks::Finding)> {
         self.rows.iter().map(|(p, f)| (*p, f))
     }
 
     /// Just the warnings, in order.
-    pub fn findings(&self) -> impl Iterator<Item = &putiacnc_core::checks::Finding> {
+    pub fn findings(&self) -> impl Iterator<Item = &patiocnc_core::checks::Finding> {
         self.rows.iter().map(|(_, f)| f)
     }
 
@@ -57,16 +57,16 @@ impl Findings {
     }
 
     /// The warning at `i`.
-    pub fn get(&self, i: usize) -> Option<&putiacnc_core::checks::Finding> {
+    pub fn get(&self, i: usize) -> Option<&patiocnc_core::checks::Finding> {
         self.rows.get(i).map(|(_, f)| f)
     }
 
-    pub fn push(&mut self, part: usize, finding: putiacnc_core::checks::Finding) {
+    pub fn push(&mut self, part: usize, finding: patiocnc_core::checks::Finding) {
         self.rows.push((part, finding));
     }
 
     /// Replaces every warning at once, from the list the check job produced.
-    pub fn set(&mut self, rows: Vec<(usize, putiacnc_core::checks::Finding)>) {
+    pub fn set(&mut self, rows: Vec<(usize, patiocnc_core::checks::Finding)>) {
         self.rows = rows;
     }
 }
@@ -79,18 +79,18 @@ pub struct ToolpathState {
     pub pieces: Vec<PiecePart>,
     pub out_ver: u64,
     /// The "What this will do" lines of the G-code tab, with the output version and piece they were made for.
-    pub summary: Option<((u64, usize), Vec<putiacnc_core::summary::Row>)>,
+    pub summary: Option<((u64, usize), Vec<patiocnc_core::summary::Row>)>,
     /// The G-code line last scrolled to, so the list scrolls only when the preview moves to another line.
     pub gcode_seen: Option<usize>,
     /// Which G-code the G-code tab shows: 0 the main piece, 1.. the plug pieces.
     pub gcode_part: usize,
     pub gen_pending: bool,
     /// Per-operation toolpath cache shared across worker runs.
-    pub gen_cache: putiacnc_core::toolpath::Cache,
+    pub gen_cache: patiocnc_core::toolpath::Cache,
     pub gen_error: Option<String>,
     pub gen_ms: f64,
     /// The project the toolpath being worked out was started from, and the one `output` was made from: what changed since tells which
-    /// operations of the toolpath on screen are out of date (`putiacnc_core::stale`).
+    /// operations of the toolpath on screen are out of date (`patiocnc_core::stale`).
     pub gen_from: Option<Arc<ProjectData>>,
     pub out_from: Option<Arc<ProjectData>>,
     /// Warnings about the toolpath (collisions, gouges), computed on a background thread for `checks_ver`.
@@ -105,7 +105,7 @@ impl ToolpathState {
     pub fn new() -> Self {
         Self {
             gen_pending: true,
-            gen_cache: putiacnc_core::toolpath::Cache::new(),
+            gen_cache: patiocnc_core::toolpath::Cache::new(),
             ..Self::default()
         }
     }
@@ -117,7 +117,7 @@ pub struct ToolpathJobs {
     /// The edit version and time from which the Design tab has been idle.
     pub design_idle: Option<(u64, f64)>,
     /// Cancellation flag for the currently running generation worker, if any.
-    pub gen_cancel: Option<putiacnc_core::toolpath::Cancel>,
+    pub gen_cancel: Option<patiocnc_core::toolpath::Cancel>,
     /// The toolpath being worked out on a worker thread (a newer edit cancels the old worker and starts at once), with when it started.
     pub gen_job: Option<Job<GenResult>>,
     pub gen_started: Option<Instant>,
@@ -173,7 +173,7 @@ impl Toolpaths {
         self.stale_memo
             .get((self.state.out_ver, doc.edit_ver()), || {
                 let from = self.state.out_from.as_ref()?;
-                Some(putiacnc_core::stale::stale_ops(from, doc.data()))
+                Some(patiocnc_core::stale::stale_ops(from, doc.data()))
             })
             .clone()
     }
@@ -208,7 +208,7 @@ impl Toolpaths {
         let Some(out) = &self.state.output else {
             return;
         };
-        use putiacnc_core::toolpath::{NoteCode, NoteLevel};
+        use patiocnc_core::toolpath::{NoteCode, NoteLevel};
         let notes: Vec<(Option<usize>, NoteCode, String)> = out
             .notes
             .iter()
@@ -222,8 +222,8 @@ impl Toolpaths {
                     p == 0
                         && matches!(
                             f.kind,
-                            putiacnc_core::checks::Kind::Spoilboard
-                                | putiacnc_core::checks::Kind::TooDeep
+                            patiocnc_core::checks::Kind::Spoilboard
+                                | patiocnc_core::checks::Kind::TooDeep
                         )
                         && f.op == op
                 });
@@ -231,7 +231,7 @@ impl Toolpaths {
                 continue;
             }
             let msg = match op {
-                Some(k) => putiacnc_core::i18n::tr_f(
+                Some(k) => patiocnc_core::i18n::tr_f(
                     "Operation {n}: {rest}",
                     &[("n", &(k + 1)), ("rest", &text)],
                 ),
@@ -239,8 +239,8 @@ impl Toolpaths {
             };
             self.state.checks.push(
                 0,
-                putiacnc_core::checks::Finding {
-                    kind: putiacnc_core::checks::Kind::Setting,
+                patiocnc_core::checks::Finding {
+                    kind: patiocnc_core::checks::Kind::Setting,
                     op,
                     mv: None,
                     at: [0.0; 3],
@@ -363,8 +363,8 @@ mod memo_key_tests {
         for (i, part) in [0usize, 2, 0, 1].into_iter().enumerate() {
             f.push(
                 part,
-                putiacnc_core::checks::Finding {
-                    kind: putiacnc_core::checks::Kind::Spoilboard,
+                patiocnc_core::checks::Finding {
+                    kind: patiocnc_core::checks::Kind::Spoilboard,
                     op: Some(i),
                     mv: None,
                     at: [0.0; 3],
@@ -408,8 +408,8 @@ mod memo_key_tests {
         // `set` replaces the whole list, so the old pairing cannot survive it
         f.set(vec![(
             1,
-            putiacnc_core::checks::Finding {
-                kind: putiacnc_core::checks::Kind::Spoilboard,
+            patiocnc_core::checks::Finding {
+                kind: patiocnc_core::checks::Kind::Spoilboard,
                 op: None,
                 mv: None,
                 at: [0.0; 3],
@@ -431,7 +431,7 @@ mod setting_warning_tests {
     /// The child process of `the_generators_warnings_join_the_list_in_any_language`.
     #[test]
     fn setting_warnings_in_one_language() {
-        let Ok(code) = std::env::var("PUTIACNC_NOTES_LANG") else {
+        let Ok(code) = std::env::var("PATIOCNC_NOTES_LANG") else {
             return;
         };
         let mut a = App::new(None);
@@ -440,7 +440,7 @@ mod setting_warning_tests {
             env!("CARGO_MANIFEST_DIR")
         ));
         // after the app's start, which sets the language of the preferences
-        putiacnc_core::i18n::set_language(&code);
+        patiocnc_core::i18n::set_language(&code);
         let t = a.doc.data().stock.t;
         a.edit(None, |d| d.ops[1].p.depth = t + 2.0);
         a.regenerate();
@@ -456,7 +456,7 @@ mod setting_warning_tests {
             .iter()
             .find(|r| r.1 == Some(1))
             .unwrap_or_else(|| panic!("no warning for operation 2: {rows:?}"));
-        assert_eq!(deep.0, putiacnc_core::checks::Kind::Setting);
+        assert_eq!(deep.0, patiocnc_core::checks::Kind::Setting);
         let want = if code == "it" {
             "Lavorazione 2: la profondità supera lo spessore del materiale."
         } else {
@@ -478,10 +478,10 @@ mod setting_warning_tests {
                     "app::toolpaths::setting_warning_tests::setting_warnings_in_one_language",
                     "--nocapture",
                 ])
-                .env("PUTIACNC_NOTES_LANG", code)
+                .env("PATIOCNC_NOTES_LANG", code)
                 .env(
-                    "PUTIACNC_CONFIG_DIR",
-                    std::env::temp_dir().join(format!("putiacnc-notes-{code}")),
+                    "PATIOCNC_CONFIG_DIR",
+                    std::env::temp_dir().join(format!("patiocnc-notes-{code}")),
                 )
                 .output()
                 .unwrap();

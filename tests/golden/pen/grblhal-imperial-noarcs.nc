@@ -1,4 +1,4 @@
-(Summary, written by PutiaCNC)
+(Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Spindle:                Stays off: the pen draws. Put the paper under it, set Z0 on the)
 (                        paper's surface, and make sure the pen is held so that it can lift and)
@@ -9,7 +9,7 @@
 (Drawing:                Pen down at Z 0 in. 19.2 in of drawing, about 33 s in all.)
 (End:                    Lifts to Z 0.1969 in, goes to X0 Y0.)
 (Air cut (!):            Operation 1 runs 10 mm above the stock: nothing is cut.)
-(PutiaCNC - grblHAL)
+(PatioCNC - grblHAL)
 (Stock 3.937 x 3.1496 x 0.0394 in; XY0 = lower-left corner of stock, Z0 = top surface)
 G20 G90 G17 G94 G54
 G0 Z0.1969

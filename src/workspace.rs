@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn a_workspace_comes_back_for_its_project_after_saving_and_loading() {
-        let dir = std::env::temp_dir().join(format!("putiacnc-ws-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patiocnc-ws-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(Store::load(&dir).is_empty(), "no file: nothing remembered");
         let mut s = Store::default();

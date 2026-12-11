@@ -1,11 +1,11 @@
-(Summary, written by PutiaCNC)
+(Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of the piece, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X31.55)
 (                        Y41.55.)
 (Tools:                  1 tool change -M6-.)
 (Cutting:                Down to Z -8 mm. 829 mm of cutting, about 43 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
-(PutiaCNC - Mach3 / LinuxCNC)
+(PatioCNC - Mach3 / LinuxCNC)
 (Plug piece 200 x 150 x 8 mm; XY0 = lower-left corner of the piece, Z0 = top surface)
 G21 G90 G17 G94
 G40 G49 G80

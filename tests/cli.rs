@@ -1,8 +1,8 @@
-//! `putia-gcode` as a person runs it: `--machine <folder>`, `-o` with and without an extension, the post's line ending,
+//! `patio-gcode` as a person runs it: `--machine <folder>`, `-o` with and without an extension, the post's line ending,
 //! `--check-post`, and the errors: on stderr, exit code 1, and no file written.
-use putiacnc_core::machines::{machine_json, MACHINE_JSON};
-use putiacnc_core::model::Machine;
-use putiacnc_core::post::{Dialect, Post};
+use patiocnc_core::machines::{machine_json, MACHINE_JSON};
+use patiocnc_core::model::Machine;
+use patiocnc_core::post::{Dialect, Post};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -20,7 +20,7 @@ fn project(name: &str) -> String {
 
 /// A fresh, empty folder of its own for one test.
 fn temp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("putia-cli-{}-{name}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("patio-cli-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     d
@@ -28,9 +28,9 @@ fn temp(name: &str) -> PathBuf {
 
 /// Runs the CLI with an empty config dir of its own (nothing from the machine running the tests).
 fn run(args: &[&str], cfg: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_putia-gcode"))
+    Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
         .args(args)
-        .env("PUTIACNC_CONFIG_DIR", cfg)
+        .env("PATIOCNC_CONFIG_DIR", cfg)
         .output()
         .unwrap()
 }
@@ -50,7 +50,7 @@ fn files_in(d: &Path) -> Vec<String> {
 /// A machine folder: the project's own machine with this post, and these post files.
 fn machine_folder(dir: &Path, project_file: &str, post: &str, files: &[(&str, &str)]) {
     fs::create_dir_all(dir).unwrap();
-    let d = putiacnc_core::load_project(&fs::read_to_string(project_file).unwrap())
+    let d = patiocnc_core::load_project(&fs::read_to_string(project_file).unwrap())
         .unwrap()
         .data;
     let m = Machine {
@@ -149,7 +149,7 @@ fn exported_summary_obeys_the_posts_comment_style_and_line_ending() {
         );
         assert!(text.ends_with("\r\n") && !text.replace("\r\n", "").contains(['\r', '\n']));
         assert_eq!(
-            text.starts_with("; Summary, written by PutiaCNC\r\n"),
+            text.starts_with("; Summary, written by PatioCNC\r\n"),
             style == "semicolon"
         );
         if style == "none" {
@@ -176,14 +176,14 @@ fn a_copy_of_a_built_in_as_the_machines_own_post_writes_the_same_bytes() {
         );
         assert!(builtin.status.success(), "{}", stderr(&builtin));
         // the project's machine with its own post: a copy of the built-in it uses
-        let d = putiacnc_core::load_project(&fs::read_to_string(&p).unwrap())
+        let d = patiocnc_core::load_project(&fs::read_to_string(&p).unwrap())
             .unwrap()
             .data;
-        let key = putiacnc_core::post::machine::choice(
+        let key = patiocnc_core::post::machine::choice(
             d.machine.as_ref().and_then(|m| m.post.as_deref()),
         );
         let src = match key {
-            putiacnc_core::post::machine::PostChoice::Builtin(d) => d.source(),
+            patiocnc_core::post::machine::PostChoice::Builtin(d) => d.source(),
             _ => unreachable!(),
         };
         let folder = t.join(format!("{name}-machine"));
@@ -337,7 +337,7 @@ fn the_file_gets_the_posts_extension_and_line_ending() {
     assert!(
         !lf.contains('\r')
             && !lf.ends_with('\n')
-            && lf.starts_with("(Summary, written by PutiaCNC)")
+            && lf.starts_with("(Summary, written by PatioCNC)")
     );
     // stdout: the same text with a newline for the terminal
     let o = run(&[&project("two_ops_toolchange")], &t);
@@ -401,7 +401,7 @@ fn check_post_prints_the_test_program_or_where_the_post_is_wrong() {
     for d in Dialect::ALL {
         let o = run(&["--check-post", &d.post_ref()], &t);
         assert!(o.status.success(), "{}", stderr(&o));
-        let r = putiacnc_core::post::check::check_post(&d.post_ref(), putiacnc_core::Units::Metric)
+        let r = patiocnc_core::post::check::check_post(&d.post_ref(), patiocnc_core::Units::Metric)
             .unwrap();
         assert_eq!(
             String::from_utf8_lossy(&o.stdout).into_owned(),
@@ -409,7 +409,7 @@ fn check_post_prints_the_test_program_or_where_the_post_is_wrong() {
             "{d:?}"
         );
         assert!(
-            stderr(&o).starts_with(putiacnc_core::post::builtin(d).name()),
+            stderr(&o).starts_with(patiocnc_core::post::builtin(d).name()),
             "{}",
             stderr(&o)
         );
@@ -453,7 +453,7 @@ fn check_post_prints_the_test_program_or_where_the_post_is_wrong() {
     };
     m.post_props.insert(
         "line_numbers".into(),
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(MACHINE_JSON), machine_json(&m)).unwrap();
@@ -462,7 +462,7 @@ fn check_post_prints_the_test_program_or_where_the_post_is_wrong() {
     assert!(o.status.success(), "{}", stderr(&o));
     assert!(String::from_utf8_lossy(&o.stdout)
         .into_owned()
-        .starts_with("N10 (PutiaCNC - test program)"));
+        .starts_with("N10 (PatioCNC - test program)"));
     assert!(
         stderr(&o).contains("property line_numbers = false, the machine's: true"),
         "{}",
@@ -470,7 +470,7 @@ fn check_post_prints_the_test_program_or_where_the_post_is_wrong() {
     );
     m.post_props.insert(
         "line_numbres".into(),
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     fs::write(folder.join(MACHINE_JSON), machine_json(&m)).unwrap();
     let o = run(&["--check-post", folder.to_str().unwrap()], &t);
@@ -523,16 +523,16 @@ fn a_projects_copy_that_differs_from_the_installed_post_is_noted() {
     fs::write(dir.join("post.toml"), src("Shop A")).unwrap();
     // the project carries another version ("Shop B")
     let mut d =
-        putiacnc_core::load_project(&fs::read_to_string(project("two_ops_toolchange")).unwrap())
+        patiocnc_core::load_project(&fs::read_to_string(project("two_ops_toolchange")).unwrap())
             .unwrap();
     let mut copy = m.clone();
-    copy.post_package = Some(putiacnc_core::model::PostPackage::new(
+    copy.post_package = Some(patiocnc_core::model::PostPackage::new(
         "machines/shop",
         [("post.toml".to_string(), src("Shop B"))].into(),
     ));
-    putiacnc_core::machines::apply_to_project(&mut d.data, &copy);
+    patiocnc_core::machines::apply_to_project(&mut d.data, &copy);
     let pf = t.join("p.project.json");
-    fs::write(&pf, putiacnc_core::save_project(&d).unwrap()).unwrap();
+    fs::write(&pf, patiocnc_core::save_project(&d).unwrap()).unwrap();
     let o = run(
         &[
             pf.to_str().unwrap(),
@@ -551,7 +551,7 @@ fn a_projects_copy_that_differs_from_the_installed_post_is_noted() {
     assert!(
         fs::read_to_string(t.join("job.nc"))
             .unwrap()
-            .contains("(PutiaCNC - Shop B)"),
+            .contains("(PatioCNC - Shop B)"),
         "the project's copy is used"
     );
     // An installed built-in can retain exactly the files in the project's local copy: that is still a different selected post.
@@ -577,7 +577,7 @@ fn a_projects_copy_that_differs_from_the_installed_post_is_noted() {
         "the project's local post is still used"
     );
     let _ = fs::remove_dir_all(&t);
-    let _ = putiacnc_core::post::builtin(Dialect::Grbl).name();
+    let _ = patiocnc_core::post::builtin(Dialect::Grbl).name();
 }
 
 #[test]
@@ -593,7 +593,7 @@ fn an_old_project_says_so_and_writes_nothing_until_a_machine_is_given() {
     assert_eq!(o.status.code(), Some(1), "{e}");
     assert!(e.contains("note: This project was made with an older version of PutiaCNC: choose its machine again"), "{e}");
     assert!(
-        e.contains("error: ") && e.contains("its post \"mach\" is not a post of this PutiaCNC"),
+        e.contains("error: ") && e.contains("its post \"mach\" is not a post of this PatioCNC"),
         "{e}"
     );
     assert!(!out.exists(), "nothing written");
@@ -647,7 +647,7 @@ fn an_old_project_says_so_and_writes_nothing_until_a_machine_is_given() {
 
 #[test]
 fn scripted_post_travels_with_the_machine_archive_and_project() {
-    use putiacnc_core::{load_project, machines, post::check::check_machine, save_project, Units};
+    use patiocnc_core::{load_project, machines, post::check::check_machine, save_project, Units};
 
     let t = temp("rhai-snapshot");
     let folder = t.join("machine");

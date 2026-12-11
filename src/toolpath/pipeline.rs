@@ -195,7 +195,7 @@ pub(super) fn start_program(job: &Job, to: Target, job_notes: Vec<Note>) -> Star
             .code(NoteCode::StockExceedsMachine),
         );
     }
-    e.comment(CommentKind::Info, format!("PutiaCNC - {}", post.name()));
+    e.comment(CommentKind::Info, format!("PatioCNC - {}", post.name()));
     e.comment(
         CommentKind::Info,
         format!(

@@ -4,7 +4,7 @@
 use crate::app::App;
 use crate::app::Chrome;
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
-use putiacnc_core::i18n::{n_, tr, tr_f};
+use patiocnc_core::i18n::{n_, tr, tr_f};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -27,7 +27,7 @@ struct Step {
 }
 
 const STEPS: [Step; 9] = [
-    Step { target: None, title: n_("Welcome to PutiaCNC"), body: n_("A two-minute look at where things are. Use Next, or press Esc to leave at any time. Help \u{2192} Quick tour shows it again.") },
+    Step { target: None, title: n_("Welcome to PatioCNC"), body: n_("A two-minute look at where things are. Use Next, or press Esc to leave at any time. Help \u{2192} Quick tour shows it again.") },
     Step { target: Some("tools"), title: n_("Draw or import"), body: n_("Draw lines, rectangles, circles, polygons and text here, or bring in an SVG, DXF, bitmap or 3D model from the File menu. Select shapes to move, resize or edit their points, and right-click a selection for Mirror, Move to layer, Fillet and more. The Draw, Modify and Generate menus hold the rest (arrays, offsets, boxes, finger joints).") },
     Step { target: Some("left"), title: n_("Your material"), body: n_("Set the size and thickness of the stock, where zero is, and add clamps for the places the tool must keep out of. Layers (hide, lock, colour) and the imported drawings and text are listed below.") },
     Step { target: Some("right"), title: n_("Make operations"), body: n_("Select shapes in the drawing, then add an operation: Profile cuts along or round them, Pocket clears the inside, V-carve engraves, Drill makes holes, and 3D relief carves a model or shapes you raised to a height. Each operation has its own tool, depth and options.") },

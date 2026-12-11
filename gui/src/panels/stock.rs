@@ -1,8 +1,8 @@
 //! The Stock and Clamps cards of the project panel.
 use super::*;
 use crate::widgets::Tip;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::model::ProjectData;
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::model::ProjectData;
 
 /// The Stock card. Returns the width it was laid out in and the width of its frame, which the Clamps card matches.
 pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -> (f32, f32) {
@@ -100,12 +100,12 @@ pub(super) fn stock_card(ui: &mut Ui, d: &mut ProjectData, changed: &mut bool) -
             ui.horizontal(|ui| {
                 rlabel(ui, l1, tr("Material"));
                 let mut opts: Vec<(&str, &str)> = vec![("", tr("Not set"))];
-                opts.extend(putiacnc_core::feeds::MATERIALS.iter().map(|m| (m.id, m.label)));
+                opts.extend(patiocnc_core::feeds::MATERIALS.iter().map(|m| (m.id, m.label)));
                 if !opts.iter().any(|(k, _)| *k == d.stock.cut) { d.stock.cut.clear(); }
                 let w = (crate::widgets::combo_fit(ui, &opts.iter().map(|(_, l)| *l).collect::<Vec<_>>()) + 10.0).min(ui.available_width() - 4.0);
                 let (c, _) = combo_w2(ui, w, "stock_cut", &mut d.stock.cut, &opts, "", tr("What you are cutting. An operation's Suggest button uses it to fill in spindle speed, feeds, stepover and depth per pass. The stock's look changes to match; change Appearance afterwards if you like"));
                 // choosing a material gives the stock the matching look
-                if c { if let Some(m) = putiacnc_core::feeds::material(&d.stock.cut) { d.stock.mat = m.look.into(); } }
+                if c { if let Some(m) = patiocnc_core::feeds::material(&d.stock.cut) { d.stock.mat = m.look.into(); } }
                 *changed |= c;
             });
         });
@@ -192,7 +192,7 @@ pub(super) fn clamps_card(
             if let Some(i) = del { d.clamps.remove(i); *changed = true; }
             ui.horizontal(|ui| {
                 if icon_text_button(ui, Icon::Add, tr("Add clamp"), tr("A clamp on the left edge, 20 mm tall; edit X, Y, width (X size), length (Y size) and rise (how far it stands above the stock top), in the shown unit"), None).clicked() {
-                    d.clamps.push(putiacnc_core::model::Clamp { x: -30.0, y: d.stock.h / 2.0 - 15.0, w: 30.0, h: 30.0, height: 20.0 });
+                    d.clamps.push(patiocnc_core::model::Clamp { x: -30.0, y: d.stock.h / 2.0 - 15.0, w: 30.0, h: 30.0, height: 20.0 });
                     *changed = true;
                 }
             });
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn every_material_has_a_look_in_the_appearance_list_and_the_list_has_no_repeats() {
-        for m in putiacnc_core::feeds::MATERIALS.iter() {
+        for m in patiocnc_core::feeds::MATERIALS.iter() {
             assert!(
                 MATERIALS.iter().any(|(k, _)| *k == m.look),
                 "{} has look {:?}",

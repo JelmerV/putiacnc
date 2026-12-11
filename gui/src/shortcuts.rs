@@ -1,7 +1,7 @@
 //! Keyboard shortcuts and mouse actions, as a reference window (Help menu or F1).
 use crate::csd::ShowFollowing;
 use eframe::egui::{self, Ui};
-use putiacnc_core::i18n::{n_, tr};
+use patiocnc_core::i18n::{n_, tr};
 
 use crate::app::actions::{Group, ACTIONS};
 
@@ -86,7 +86,7 @@ fn section(title: &'static str, groups: &[Group], extra: HandRows) -> Section {
         .collect();
     rows.extend(extra.iter().map(|(k, d)| {
         (
-            putiacnc_core::i18n::tr_dyn(k).to_string(),
+            patiocnc_core::i18n::tr_dyn(k).to_string(),
             tr(d).to_string(),
         )
     }));

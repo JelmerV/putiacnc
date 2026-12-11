@@ -1,5 +1,5 @@
 //! A bounded floor planner must refuse an incomplete cut instead of exporting it.
-use putiacnc_core::{generate, model::Operation, replay::replay, shapes, sim::Sim, Units};
+use patiocnc_core::{generate, model::Operation, replay::replay, shapes, sim::Sim, Units};
 
 #[test]
 fn a_broad_floor_that_exhausts_the_ring_budget_requires_a_clearing_tool() {
@@ -12,7 +12,7 @@ fn a_broad_floor_that_exhausts_the_ring_budget_requires_a_clearing_tool() {
     v.dia = 12.0;
     v.pd = 2.0;
     let mut p = shapes::default_op_params(&v.id);
-    p.kind = putiacnc_core::opkind::OpKind::VCarve;
+    p.kind = patiocnc_core::opkind::OpKind::VCarve;
     p.depth = 2.0;
     p.flat = Some(2.0);
     d.ops.push(Operation {

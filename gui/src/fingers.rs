@@ -2,9 +2,9 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::i18n::{n_, tr, tr_f, tr_n};
-use putiacnc_core::joints::{self, Edge};
-use putiacnc_core::shapes;
+use patiocnc_core::i18n::{n_, tr, tr_f, tr_n};
+use patiocnc_core::joints::{self, Edge};
+use patiocnc_core::shapes;
 
 pub struct FingerTool {
     pub open: bool,
@@ -68,7 +68,7 @@ impl App {
         undercut: f64,
     ) -> Option<String> {
         let depth = self.doc.data().stock.t;
-        let idx: Vec<usize> = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection())
+        let idx: Vec<usize> = patiocnc_core::ids::positions(self.doc.data(), self.doc.selection())
             .into_iter()
             .filter(|&i| {
                 let l = &self.doc.data().loops[i];
@@ -89,13 +89,13 @@ impl App {
             .filter_map(|l| l.fj.as_ref().map(|s| s.id))
             .max()
             .unwrap_or(0);
-        let mut made: Vec<(usize, Vec<putiacnc_core::model::LoopData>)> = Vec::new();
+        let mut made: Vec<(usize, Vec<patiocnc_core::model::LoopData>)> = Vec::new();
         let mut dogs = 0;
         for &i in &idx {
             let l = &self.doc.data().loops[i];
             let Some(bx) = shapes::bbox(l) else { continue };
             next_id += 1;
-            let spec = putiacnc_core::model::FingerSpec {
+            let spec = patiocnc_core::model::FingerSpec {
                 id: next_id,
                 edges: edges.map(Edge::code),
                 width,
@@ -116,7 +116,7 @@ impl App {
         if made.is_empty() {
             return None;
         }
-        let new_sel = self.edit(Some(putiacnc_core::i18n::tr("Finger joints")), |d| {
+        let new_sel = self.edit(Some(patiocnc_core::i18n::tr("Finger joints")), |d| {
             let removed: Vec<usize> = made.iter().map(|(i, _)| *i).collect();
             let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
             let gone: Vec<u64> = removed
@@ -129,7 +129,7 @@ impl App {
             shapes::tabs_drop(&mut d.ops, &gone);
             let start = d.loops.len();
             d.loops.extend(new);
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
             d.loops[start..].iter().map(|l| l.id).collect()
         });
         self.doc.set_selection(new_sel);
@@ -167,19 +167,19 @@ impl App {
         }
         // an automatic follow-up of a thickness change: it joins the step of that change when it is still open (typing the
         // thickness), otherwise it is a step of its own
-        let refit = |d: &mut putiacnc_core::model::ProjectData| {
+        let refit = |d: &mut patiocnc_core::model::ProjectData| {
             let mut msg = None;
             for id in ids {
                 let idx: Vec<usize> = (0..d.loops.len())
                     .filter(|&i| d.loops[i].fj.as_ref().is_some_and(|s| s.id == id))
                     .collect();
-                let group: Vec<&putiacnc_core::model::LoopData> =
+                let group: Vec<&patiocnc_core::model::LoopData> =
                     idx.iter().map(|&i| &d.loops[i]).collect();
                 match joints::refit(&group, t) {
                     joints::Refit::Done(ls) if ls.len() == idx.len() => {
                         for (&i, l) in idx.iter().zip(ls) {
                             let (sid, ops) = (d.loops[i].id, d.loops[i].ops.clone());
-                            d.loops[i] = putiacnc_core::model::LoopData { id: sid, ops, ..l };
+                            d.loops[i] = patiocnc_core::model::LoopData { id: sid, ops, ..l };
                         }
                     }
                     joints::Refit::Done(_) | joints::Refit::Stale => {
@@ -331,7 +331,7 @@ mod tests {
         a.set_up(|d| {
             d.stock.t = 3.0;
             d.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 40.0], 0.0, 1)];
-            d.ops = vec![putiacnc_core::model::Operation {
+            d.ops = vec![patiocnc_core::model::Operation {
                 name: String::new(),
                 id: 1,
                 p: shapes::default_op_params(""),
@@ -382,7 +382,7 @@ mod tests {
             ];
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let (r_id, c_id) = (a.doc.data().loops[0].id, a.doc.data().loops[1].id);
         a.doc.set_selection([c_id].into_iter().collect());
@@ -423,7 +423,7 @@ mod tests {
             d.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.doc
             .set_selection([a.doc.data().loops[0].id].into_iter().collect());
@@ -450,7 +450,7 @@ mod tests {
             d.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
         });
         b.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         b.doc
             .set_selection([b.doc.data().loops[0].id].into_iter().collect());

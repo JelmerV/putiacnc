@@ -6,11 +6,11 @@ use crate::icons::{icon_text_button, paint_icon, small_icon_button, small_toggle
 use crate::panels::{clean, operation_name, tw};
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Ui};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::model::{Operation, PlugPiece, ProjectData};
-use putiacnc_core::op_presets::Preset;
-use putiacnc_core::opkind::{self, OpKind, Setting};
-use putiacnc_core::shapes;
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::model::{Operation, PlugPiece, ProjectData};
+use patiocnc_core::op_presets::Preset;
+use patiocnc_core::opkind::{self, OpKind, Setting};
+use patiocnc_core::shapes;
 
 use super::cards::{show_card_body, CardCtx};
 
@@ -59,7 +59,7 @@ pub(super) fn add_op_buttons(
                 _ => tr_f("Add a {label} operation for the selected shapes", &[("label", &labels[i])]),
             };
         // greyed out with the reason: nothing selected, no model or picture, or no cutter that can do it
-        let why = putiacnc_core::why::add_operation(d, sel, kind).map(tr);
+        let why = patiocnc_core::why::add_operation(d, sel, kind).map(tr);
         let r = crate::widgets::why_ui(
             ui.add_enabled_ui(why.is_none(), |ui| {
                 icon_text_button(ui, icon, labels[i], &tip, None)
@@ -291,7 +291,7 @@ pub(super) fn operations_section(
             Some((v, c)) if v == edit_ver && c.len() == d.ops.len() => c,
             _ => {
                 // the shapes as they are cut: live-array copies and every placement of a Part count
-                let cut = putiacnc_core::expand::cutting(d);
+                let cut = patiocnc_core::expand::cutting(d);
                 let counts: Vec<(usize, usize)> = d
                     .ops
                     .iter()
@@ -356,7 +356,7 @@ pub(super) fn operations_section(
             .tools
             .iter()
             .find(|t| t.id == o.p.tool)
-            .map(|t| format!("Ø{}", putiacnc_core::toollib::fmt_dia(t.dia, &t.sys, true)))
+            .map(|t| format!("Ø{}", patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true)))
             .unwrap_or_else(|| tr("no tool").into());
         let sub = format!(
             "{diameter} · {} · {timing}",
@@ -565,8 +565,8 @@ pub(super) fn operations_section(
                         let tip = if off { tr("Hidden in the 3D preview. Click to show it (Alt-click: show only this one)") } else { tr("Shown in the 3D preview. Click to hide it (Alt-click: show only this one)") };
                         if small_icon_button(ui, if off { Icon::EyeOff } else { Icon::Eye }, true, tip).clicked() { act_eye = Some((id, ui.input(|x| x.modifiers.alt))); }
                         }
-                        if crate::icons::small_icon_button_why(ui, Icon::Up, putiacnc_core::why::move_op(i, n_ops, true).map(tr), tr("Move up (runs earlier)")).clicked() { act_move = Some((i, -1)); }
-                        if crate::icons::small_icon_button_why(ui, Icon::Down, putiacnc_core::why::move_op(i, n_ops, false).map(tr), tr("Move down (runs later)")).clicked() { act_move = Some((i, 1)); }
+                        if crate::icons::small_icon_button_why(ui, Icon::Up, patiocnc_core::why::move_op(i, n_ops, true).map(tr), tr("Move up (runs earlier)")).clicked() { act_move = Some((i, -1)); }
+                        if crate::icons::small_icon_button_why(ui, Icon::Down, patiocnc_core::why::move_op(i, n_ops, false).map(tr), tr("Move down (runs later)")).clicked() { act_move = Some((i, 1)); }
                         if small_icon_button(ui, Icon::Trash, true, tr("Delete operation")).clicked() { act_remove = Some(i); }
                     });
                 });
@@ -579,13 +579,13 @@ pub(super) fn operations_section(
         if !collapsed.contains(&id) {
             let loops = &d.loops;
             // the shapes of Parts: features that operations attach to like shapes
-            let features: Vec<&putiacnc_core::model::LoopData> =
+            let features: Vec<&patiocnc_core::model::LoopData> =
                 d.parts.iter().flat_map(|p| p.loops.iter()).collect();
-            let held_tabs = putiacnc_core::parts::part_tab_count(d, id);
+            let held_tabs = patiocnc_core::parts::part_tab_count(d, id);
             let stock_t = d.stock.t;
             // a relief follows the model's height until a depth is typed in
             if opkind::depth_follows_model(&d.ops[i].p) {
-                let eff = putiacnc_core::toolpath::relief_depth(d, &d.ops[i].p);
+                let eff = patiocnc_core::toolpath::relief_depth(d, &d.ops[i].p);
                 if (d.ops[i].p.depth - eff).abs() > 1e-9 {
                     d.ops[i].p.depth = eff;
                     changed = true;
@@ -594,9 +594,9 @@ pub(super) fn operations_section(
             let model_h = d.relief.as_ref().map(|r| r.zmax * r.scale);
             let prev_id = i.checked_sub(1).map(|j| d.ops[j].id).unwrap_or(0);
             let main_stock = d.stock.clone();
-            let pstatus = putiacnc_core::op_presets::status(&d.ops[i], presets, d);
+            let pstatus = patiocnc_core::op_presets::status(&d.ops[i], presets, d);
             // the length a flute's previews show: its longest path
-            let flute_len = putiacnc_core::flute::longest_path(d, id);
+            let flute_len = patiocnc_core::flute::longest_path(d, id);
             // the layers, for cutting a whole layer (phase 11): id and name
             let layer_names: Vec<(i64, String)> =
                 d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
@@ -735,9 +735,9 @@ pub(super) fn operations_section(
         changed |= shapes::edit_operation_shapes(d, sel, id, action);
     }
     if let Some((id, seed)) = part_tabs_act {
-        changed |= putiacnc_core::parts::clear_part_tabs(d, id);
+        changed |= patiocnc_core::parts::clear_part_tabs(d, id);
         if let Some(n) = seed {
-            changed |= putiacnc_core::parts::seed_part_tabs(d, id, n);
+            changed |= patiocnc_core::parts::seed_part_tabs(d, id, n);
         }
     }
     if let Some((id, a)) = preset_act {

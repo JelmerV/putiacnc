@@ -1,5 +1,5 @@
 //! One stored outline can drive several operations, including independent tabs and split exports.
-use putiacnc_core::{
+use patiocnc_core::{
     generate, load_project,
     model::{ProjectFile, TabPt},
     save_project,
@@ -8,14 +8,14 @@ use putiacnc_core::{
     Units,
 };
 use std::collections::BTreeSet;
-fn selection(d: &putiacnc_core::model::ProjectData, idx: &[usize]) -> BTreeSet<u64> {
+fn selection(d: &patiocnc_core::model::ProjectData, idx: &[usize]) -> BTreeSet<u64> {
     idx.iter().map(|&i| d.loops[i].id).collect()
 }
 fn project() -> ProjectFile {
     let mut p = load_project(include_str!("data/two_ops_toolchange.project.json")).unwrap();
     p.data.loops.truncate(1);
     p.data.loops[0].add_operation(p.data.ops[1].id);
-    putiacnc_core::ids::normalize(&mut p.data);
+    patiocnc_core::ids::normalize(&mut p.data);
     p.data.ops[0].p.depth = 1.0;
     p.data.ops[1].p.depth = 3.0;
     p
@@ -34,7 +34,7 @@ fn independent_geometry(p: &ProjectFile) -> ProjectFile {
         }
     }
     let old_loops = std::mem::replace(&mut p.data.loops, loops);
-    putiacnc_core::ids::normalize(&mut p.data);
+    patiocnc_core::ids::normalize(&mut p.data);
     for op in &mut p.data.ops {
         if let Some(tabs) = &mut op.p.tab_pts {
             for t in tabs {
@@ -166,7 +166,7 @@ fn tabs_stay_independent_when_the_underlying_outline_is_shared() {
     let mut p = project();
     let sid = p.data.loops[0].id;
     for (i, o) in p.data.ops.iter_mut().enumerate() {
-        o.p.kind = putiacnc_core::opkind::OpKind::Outside;
+        o.p.kind = patiocnc_core::opkind::OpKind::Outside;
         o.p.tabs = true;
         o.p.tab_h = Some(0.3);
         o.p.tab_pts = Some(vec![TabPt {
@@ -258,13 +258,13 @@ fn geometry_tools_keep_every_reference_and_repair_drops_only_missing_ids() {
 #[test]
 fn separate_stock_and_plug_regeneration_preserve_main_operation_references() {
     let mut p = project();
-    p.data.ops[1].p.kind = putiacnc_core::opkind::OpKind::Plug;
-    p.data.ops[1].p.piece = Some(putiacnc_core::model::PlugPiece {
+    p.data.ops[1].p.kind = patiocnc_core::opkind::OpKind::Plug;
+    p.data.ops[1].p.piece = Some(patiocnc_core::model::PlugPiece {
         x: 0.0,
         y: 0.0,
-        ..putiacnc_core::pieces::default_piece(&p.data.stock)
+        ..patiocnc_core::pieces::default_piece(&p.data.stock)
     });
-    let (main, pieces) = putiacnc_core::pieces::split(&p.data);
+    let (main, pieces) = patiocnc_core::pieces::split(&p.data);
     assert_eq!(main.loops.len(), 1);
     assert_eq!(main.loops[0].ops, vec![1]);
     assert_eq!(pieces.len(), 1);
@@ -282,10 +282,10 @@ fn cleanup_does_not_erase_another_operations_geometry() {
     a.set_operation(1);
     let mut b = a.clone();
     b.set_operation(2);
-    let (cleaned, _, _) = putiacnc_core::cleanup::clean(
+    let (cleaned, _, _) = patiocnc_core::cleanup::clean(
         &[a, b],
         None,
-        putiacnc_core::cleanup::Options {
+        patiocnc_core::cleanup::Options {
             duplicates: true,
             join: false,
             tiny: false,

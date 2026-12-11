@@ -1,9 +1,9 @@
 //! Tool libraries and machine definitions, their on-disk stores, and manager UI state.
 
 use crate::machmgr::MachTab;
-use putiacnc_core::machines::{Machines, Store};
-use putiacnc_core::model::Machine;
-use putiacnc_core::toollib::ToolLibs;
+use patiocnc_core::machines::{Machines, Store};
+use patiocnc_core::model::Machine;
+use patiocnc_core::toollib::ToolLibs;
 
 /// Tool libraries and machine catalogue owned by [`crate::app::App`].
 pub struct Libraries {

@@ -11,7 +11,7 @@
 //! Nothing here changes the snap settings: a held key only changes the current gesture.
 use super::*;
 use crate::osnap::Hit;
-use putiacnc_core::alignment::{self, DragAxis};
+use patiocnc_core::alignment::{self, DragAxis};
 
 /// The modifier keys that change a gesture. `ctrl` is the physical Control key or egui's `command` (Cmd on a Mac).
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]

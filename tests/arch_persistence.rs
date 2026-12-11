@@ -4,9 +4,9 @@
 //!
 //! These tests assert what the code does now; a test that pins a surprising behaviour says so in a
 //! `// characterization: current behaviour, see ...` comment.
-use putiacnc_core::ids::EXPANDED_ID;
-use putiacnc_core::model::{Operation, ProjectFile, TabPt};
-use putiacnc_core::{expand, load_project, sample, save_project, shapes};
+use patiocnc_core::ids::EXPANDED_ID;
+use patiocnc_core::model::{Operation, ProjectFile, TabPt};
+use patiocnc_core::{expand, legacy, load_project, sample, save_project, shapes};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -14,22 +14,28 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// Every project file checked into the repository: `tests/data/*.json` that are PutiaCNC projects (the snapshots and the card
-/// table are not), the pre-0.8.0 fixtures in `tests/fixtures/old-project/` and `examples/projects/*.project.json`.
+/// Every project file checked into the repository: `tests/data/*.json` that are PatioCNC projects (the snapshots and the card
+/// table are not), the pre-0.8.0 fixtures in `tests/fixtures/old-project/`, the PutiaCNC-format files in
+/// `tests/fixtures/putiacnc/` (their old tag is read through `legacy::current_tag`) and `examples/projects/*.project.json`.
 fn project_files() -> Vec<PathBuf> {
     let mut out = Vec::new();
     for dir in [
         "tests/data",
         "tests/fixtures/old-project",
+        "tests/fixtures/putiacnc",
         "examples/projects",
     ] {
         let mut v: Vec<PathBuf> = std::fs::read_dir(root().join(dir))
             .unwrap()
             .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .filter(|p| p.extension().is_some_and(|x| x == "json" || x == "putia"))
             .filter(|p| {
                 let text = std::fs::read_to_string(p).unwrap();
-                serde_json::from_str::<Value>(&text).is_ok_and(|v| v["app"] == "putia-cnc")
+                serde_json::from_str::<Value>(&text).is_ok_and(|v| {
+                    v["app"]
+                        .as_str()
+                        .is_some_and(|app| legacy::current_tag(app) == "patio-cnc")
+                })
             })
             .collect();
         v.sort();
@@ -253,7 +259,7 @@ fn a_file_of_another_app_or_without_data_is_refused() {
 
 #[test]
 fn a_minimal_file_loads_with_defaults() {
-    let text = r#"{"app":"putia-cnc","data":{"stock":{"w":100,"h":50,"t":6}}}"#;
+    let text = r#"{"app":"patio-cnc","data":{"stock":{"w":100,"h":50,"t":6}}}"#;
     let f = load_project(text).unwrap();
     assert_eq!((f.v, f.name.as_str()), (0, ""));
     let d = &f.data;
@@ -469,7 +475,7 @@ fn oid_is_not_raised_to_the_largest_operation_id_on_load() {
     shapes::add_operation(
         &mut d,
         &Default::default(),
-        putiacnc_core::opkind::OpKind::Pocket,
+        patiocnc_core::opkind::OpKind::Pocket,
     );
     assert_eq!(d.ops.last().unwrap().id, 31);
     assert_eq!(d.oid, 31);
@@ -638,18 +644,18 @@ fn the_fixture_list_is_what_this_file_expects() {
 fn old_positional_tabs_become_evenly_spaced_tabs_and_stay_so_after_a_save() {
     let text =
         std::fs::read_to_string(root().join("tests/data/old_tab_anchors.project.json")).unwrap();
-    assert!(putiacnc_core::machines::old_tab_note(&text).is_some());
+    assert!(patiocnc_core::machines::old_tab_note(&text).is_some());
     let first = load_project(&text).unwrap();
     let op = &first.data.ops[0];
     assert!(op.p.tabs, "the operation still asks for tabs");
     // fixed (phase-0 baseline F2, decision M9): the old anchors cannot be kept, and the empty manual list `repair_refs` left
     // cut the part free; the load clears the list, so the operation falls back to evenly spaced tabs
     assert_eq!(op.p.tab_pts, None);
-    let with_tabs = putiacnc_core::generate(&first.data, putiacnc_core::Units::Metric).unwrap();
+    let with_tabs = patiocnc_core::generate(&first.data, patiocnc_core::Units::Metric).unwrap();
     let mut no_tabs = first.data.clone();
     no_tabs.ops[0].p.tabs = false;
-    let without = putiacnc_core::generate(&no_tabs, putiacnc_core::Units::Metric).unwrap();
-    let cuts = |o: &putiacnc_core::Output| {
+    let without = patiocnc_core::generate(&no_tabs, patiocnc_core::Units::Metric).unwrap();
+    let cuts = |o: &patiocnc_core::Output| {
         o.moves
             .iter()
             .map(|m| (m.to[2] * 1000.0).round() as i64)
@@ -658,7 +664,7 @@ fn old_positional_tabs_become_evenly_spaced_tabs_and_stay_so_after_a_save() {
     assert_ne!(cuts(&with_tabs), cuts(&without), "the part is held by tabs");
     // one save removes the old keys: the reopened project warns about nothing and keeps its evenly spaced tabs
     let saved = save_project(&first).unwrap();
-    assert!(putiacnc_core::machines::old_tab_note(&saved).is_none());
+    assert!(patiocnc_core::machines::old_tab_note(&saved).is_none());
     let again = load_project(&saved).unwrap();
     assert!(again.data.ops[0].p.tabs);
     assert_eq!(again.data.ops[0].p.tab_pts, None);

@@ -13,10 +13,10 @@
 //! The byte estimate counts what a snapshot copies: each shape's struct, its point, operation-id and name buffers.
 //! It omits allocator overhead and the small fixed fields (stock, job, tools, operations), so it is a lower bound.
 //! Shared pictures (`Relief::hm`, `Backdrop::img`) are `Arc<str>` and are not copied by a snapshot.
-use putiacnc_core::document::Document;
-use putiacnc_core::history::Scope;
-use putiacnc_core::model::{LoopData, ProjectData};
-use putiacnc_core::shapes;
+use patiocnc_core::document::Document;
+use patiocnc_core::history::Scope;
+use patiocnc_core::model::{LoopData, ProjectData};
+use patiocnc_core::shapes;
 use std::time::{Duration, Instant};
 
 fn project_with(n: usize) -> Document {

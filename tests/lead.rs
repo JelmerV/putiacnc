@@ -1,4 +1,4 @@
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 
 fn sample() -> String {
     std::fs::read_to_string(concat!(
@@ -23,7 +23,7 @@ fn lead_arcs_start_and_end_in_the_waste_and_are_off_by_default() {
         led.notes
     );
     // the cut path itself is the same: every plain cut point also occurs with leads
-    let key = |m: &putiacnc_core::toolpath::Move| {
+    let key = |m: &patiocnc_core::toolpath::Move| {
         (
             (m.to[0] * 100.0).round() as i64,
             (m.to[1] * 100.0).round() as i64,

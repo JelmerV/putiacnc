@@ -1,12 +1,12 @@
 //! File → Export app setup… and File → Import app setup…: the whole setup of the app (the settings, the tool libraries, the machines
 //! with their tool racks and their own posts, the remembered window arrangements) in one file, and back again in one click.
 //!
-//! The format and the rules that keep it safe are the core's (`putiacnc_core::backup`); this is the app's side: the file dialogs, the
+//! The format and the rules that keep it safe are the core's (`patiocnc_core::backup`); this is the app's side: the file dialogs, the
 //! window that says what a file holds before anything is written, and the restore that puts the setup back into the running app.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::backup::{self, Bundle, Manifest};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::backup::{self, Bundle, Manifest};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use std::path::{Path, PathBuf};
 
 /// A setup backup read and waiting for the person's answer.
@@ -49,7 +49,7 @@ impl Summary {
             .unwrap_or_default();
         let machines = machine_folders(bundle)
             .map(|(folder, text)| {
-                let m: Option<putiacnc_core::model::Machine> = serde_json::from_str(text).ok();
+                let m: Option<patiocnc_core::model::Machine> = serde_json::from_str(text).ok();
                 let (name, post) = match &m {
                     Some(m) => (
                         if m.name.is_empty() {
@@ -71,7 +71,7 @@ impl Summary {
             .collect();
         Summary {
             made: format!(
-                "{}, PutiaCNC {}",
+                "{}, PatioCNC {}",
                 when(manifest.created),
                 manifest.app_version
             ),
@@ -88,7 +88,7 @@ impl Summary {
 fn machine_folders(bundle: &Bundle) -> impl Iterator<Item = (&str, &str)> {
     bundle.files.iter().filter_map(|(path, text)| {
         let (folder, file) = path.strip_prefix("machines/")?.split_once('/')?;
-        (file == putiacnc_core::machines::MACHINE_JSON).then_some((folder, text.as_str()))
+        (file == patiocnc_core::machines::MACHINE_JSON).then_some((folder, text.as_str()))
     })
 }
 
@@ -101,7 +101,7 @@ fn settings(bundle: &Bundle) -> Result<Option<crate::prefs::Settings>, String> {
 
 fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(value).map_err(|e| format!("{}: {e}", path.display()))?;
-    putiacnc_core::persist::write_atomic(path, &json)
+    patiocnc_core::persist::write_atomic(path, &json)
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -151,7 +151,10 @@ impl App {
     pub fn import_setup_dialog(&mut self) {
         let dir = self.setup_dir();
         self.spawn_dialog(crate::app::DlgKind::SetupImport, move || {
-            let mut d = rfd::FileDialog::new().add_filter(tr("Setup backup"), &[backup::EXTENSION]);
+            let mut d = rfd::FileDialog::new().add_filter(
+                tr("Setup backup"),
+                &[backup::EXTENSION, patiocnc_core::legacy::BACKUP_EXTENSION],
+            );
             if let Some(dir) = dir {
                 d = d.set_directory(dir);
             }
@@ -210,14 +213,14 @@ impl App {
         );
         settings(&bundle)?;
         let bytes = bundle.to_zip()?;
-        putiacnc_core::persist::write_atomic(output, &bytes).map_err(|e| e.to_string())
+        patiocnc_core::persist::write_atomic(output, &bytes).map_err(|e| e.to_string())
     }
 
-    fn workspace_snapshot(&self) -> putiacnc_core::workspace::Store {
+    fn workspace_snapshot(&self) -> patiocnc_core::workspace::Store {
         let mut store = self.ui.workspaces.clone();
         let current = self.capture_workspace();
         if self.ui.ws_written.as_ref() != Some(&current) {
-            store.remember(self.doc.path(), current, putiacnc_core::workspace::now());
+            store.remember(self.doc.path(), current, patiocnc_core::workspace::now());
         }
         store
     }
@@ -229,7 +232,7 @@ impl App {
             settings(&bundle)?;
             let manifest = bundle
                 .manifest()
-                .ok_or_else(|| tr("This is not a PutiaCNC setup backup.").to_string())?;
+                .ok_or_else(|| tr("This is not a PatioCNC setup backup.").to_string())?;
             let summary = Summary::of(&bundle, &manifest);
             Ok((bundle, summary))
         });
@@ -273,7 +276,7 @@ impl App {
         mut bundle: Bundle,
         summary: &Summary,
     ) -> Result<(), String> {
-        use putiacnc_core::machines::Store;
+        use patiocnc_core::machines::Store;
         backup::ensure_ready(config)?;
         bundle.validate()?;
         let current = self.current_settings(&self.ctx);
@@ -557,7 +560,7 @@ mod tests {
         let mut b = Bundle::new();
         b.put(backup::MANIFEST, &Manifest::now("0.8.0").to_json());
         b.put(backup::SETTINGS, "{}");
-        b.put(backup::TOOL_LIBS, r#"{"app":"putia-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
+        b.put(backup::TOOL_LIBS, r#"{"app":"patio-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
         b.put("machines/index.json", "{}");
         b.put("machines/shop/machine.json", r#"{"id":"m","name":"Shop","rapid":1000.0,"tsc":1.0,"x":300.0,"y":200.0,"z":50.0,"post":"builtin:grbl","toolTable":[{"tool_id":"t","number":1}]}"#);
         let m = Manifest::now("0.8.0");
@@ -572,7 +575,7 @@ mod tests {
 
     fn test_config(tag: &str) -> PathBuf {
         let path =
-            std::env::temp_dir().join(format!("putiacnc-setup-{tag}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("patiocnc-setup-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).unwrap();
         path
@@ -580,7 +583,7 @@ mod tests {
 
     #[test]
     fn restores_custom_posts_libraries_and_layouts_without_changing_the_open_project() {
-        use putiacnc_core::{machines, toollib, workspace::Workspace};
+        use patiocnc_core::{machines, toollib, workspace::Workspace};
         let config = test_config("roundtrip");
         let mut a = App::new(None);
         a.ui.prefs = Default::default();
@@ -603,15 +606,15 @@ mod tests {
             ..Default::default()
         };
         a.ui.workspaces
-            .remember("another-project.putia", layout.clone(), 42);
+            .remember("another-project.patio", layout.clone(), 42);
         a.ui.prefs.window = Some(crate::prefs::Win {
             w: 800.0,
             h: 600.0,
             ..Default::default()
         });
-        a.ui.prefs.recent = vec!["other-computer.putia".into()];
+        a.ui.prefs.recent = vec!["other-computer.patio".into()];
 
-        let output = config.join("shop.putiabackup");
+        let output = config.join("shop.patiobackup");
         a.export_setup_to(&config, &output).unwrap();
         a.read_setup_import(output);
         let Pending {
@@ -623,10 +626,10 @@ mod tests {
             "../../tests/data/two_ops_toolchange.project.json"
         ))
         .unwrap();
-        a.doc.replace(file, "open-project.putia".into());
+        a.doc.replace(file, "open-project.patio".into());
         let project = a.doc.data().clone();
         a.ui.prefs.number_step = Some(7.5);
-        a.ui.prefs.recent = vec!["local-project.putia".into()];
+        a.ui.prefs.recent = vec!["local-project.patio".into()];
         a.ui.prefs.window = Some(crate::prefs::Win {
             w: 1200.0,
             h: 900.0,
@@ -645,9 +648,9 @@ mod tests {
         assert_eq!(a.libs.tool_libs.to_json(), libraries.to_json());
         let restored = a.libs.machines.get("tx35").unwrap();
         assert_eq!(restored.post_package.as_ref().unwrap().files, package.files);
-        assert!(putiacnc_core::post::for_machine(restored).is_ok());
+        assert!(patiocnc_core::post::for_machine(restored).is_ok());
         assert_eq!(
-            a.ui.workspaces.recall("another-project.putia"),
+            a.ui.workspaces.recall("another-project.patio"),
             Some(&layout)
         );
         assert_eq!(a.doc.data().tools, project.tools);
@@ -715,7 +718,7 @@ mod tests {
         let mut app = App::new(None);
         let old = app.ui.prefs.clone();
         let summary = Summary::of(&bundle, &manifest);
-        let input = config.join("malformed.putiabackup");
+        let input = config.join("malformed.patiobackup");
         std::fs::write(&input, bundle.to_zip().unwrap()).unwrap();
         app.read_setup_import(input);
         assert!(app.ui.setup_import.is_none());
@@ -729,10 +732,10 @@ mod tests {
     fn export_reports_machine_save_failure_and_preserves_existing_output() {
         let config = test_config("save-failure");
         let mut app = App::new(None);
-        app.libs.mach_store = putiacnc_core::machines::Store::load(&config).store;
+        app.libs.mach_store = patiocnc_core::machines::Store::load(&config).store;
         app.libs.machines_dirty = true;
         std::fs::create_dir_all(config.join("machines/index.json")).unwrap();
-        let output = config.join("existing.putiabackup");
+        let output = config.join("existing.patiobackup");
         std::fs::write(&output, "original").unwrap();
         assert!(app
             .export_setup_to(&config, &output)

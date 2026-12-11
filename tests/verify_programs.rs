@@ -1,9 +1,9 @@
 //! The independent G-code checker against what the generator really writes: no problems found in any program, and the length and depth
 //! it measures from the text agree with what the generator says it wrote (so the moves every other check works on are the moves
 //! the machine gets).
-use putiacnc_core::model::{Operation, ProjectData, Relief};
-use putiacnc_core::verify::trace;
-use putiacnc_core::{generate, load_project, shapes, Units};
+use patiocnc_core::model::{Operation, ProjectData, Relief};
+use patiocnc_core::verify::trace;
+use patiocnc_core::{generate, load_project, shapes, Units};
 
 fn sample(name: &str) -> ProjectData {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -64,7 +64,7 @@ fn pyramid() -> ProjectData {
         .id
         .clone();
     let mut p = shapes::default_op_params(&ball);
-    p.kind = putiacnc_core::opkind::OpKind::Relief;
+    p.kind = patiocnc_core::opkind::OpKind::Relief;
     p.depth = 6.0;
     p.d_man = true;
     p.pass_depth = Some(1.5);
@@ -85,9 +85,9 @@ fn inlay() -> ProjectData {
     let d = &mut f.data;
     d.loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-    putiacnc_core::ids::normalize(d);
+    patiocnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    assert!(shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
+    assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     f.data
 }
 
@@ -96,13 +96,13 @@ fn variants(base: &ProjectData) -> Vec<(String, ProjectData)> {
     let mut v = vec![("plain".to_string(), base.clone())];
     let mut d = base.clone();
     d.machine.get_or_insert_with(Default::default).post =
-        Some(putiacnc_core::post::Dialect::Mach.post_ref());
+        Some(patiocnc_core::post::Dialect::Mach.post_ref());
     v.push(("mach".into(), d));
     let mut d = base.clone();
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         d.machine.get_or_insert_with(Default::default),
         "line_numbers",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     v.push(("numbered".into(), d));
     let mut d = base.clone();
@@ -114,10 +114,10 @@ fn variants(base: &ProjectData) -> Vec<(String, ProjectData)> {
     }
     v.push(("ramp".into(), d));
     let mut d = base.clone();
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         d.machine.get_or_insert_with(Default::default),
         "arcs",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     v.push(("arcs".into(), d));
     v
@@ -132,7 +132,7 @@ fn check(name: &str, d: &ProjectData) {
         let tol = 0.05
             + out.cut_len_mm
                 * if d.machine.as_ref().is_some_and(|m| {
-                    m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true))
+                    m.post_props.get("arcs") == Some(&patiocnc_core::post::PropValue::Bool(true))
                 }) {
                     0.01
                 } else {
@@ -196,9 +196,9 @@ fn a_plug_on_its_own_piece_is_clean() {
     let k = d
         .ops
         .iter()
-        .position(|o| o.p.kind == putiacnc_core::opkind::OpKind::Plug)
+        .position(|o| o.p.kind == patiocnc_core::opkind::OpKind::Plug)
         .unwrap();
-    d.ops[k].p.piece = Some(putiacnc_core::model::PlugPiece {
+    d.ops[k].p.piece = Some(patiocnc_core::model::PlugPiece {
         x: 0.0,
         y: 0.0,
         w: 100.0,
@@ -210,7 +210,7 @@ fn a_plug_on_its_own_piece_is_clean() {
         zh: 0.0,
         same: false,
     });
-    for part in putiacnc_core::pieces::generate_parts(&d, Units::Metric).unwrap() {
+    for part in patiocnc_core::pieces::generate_parts(&d, Units::Metric).unwrap() {
         let t = trace(&part.out.lines);
         assert!(t.hazards.is_empty(), "{:?}", t.hazards);
     }

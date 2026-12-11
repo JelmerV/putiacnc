@@ -70,9 +70,9 @@ jobs:
           # Both test jobs select the whole workspace, so the dependencies get the features they have in the app, and filter
           # the targets: the core's library, binaries and integration tests here, the GUI's binary below.
           - suite: core
-            targets: --workspace --lib --bin putia-gcode --bin putia-i18n --test integration --test i18n
+            targets: --workspace --lib --bin patio-gcode --bin patio-i18n --test integration --test i18n
           - suite: gui
-            targets: --workspace --bin putiacnc
+            targets: --workspace --bin patiocnc
             libraries: true
           - suite: clippy
             libraries: true
@@ -262,10 +262,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build the CLI, the desktop app and the smoke tests
         # One build for the three test steps below, so each of them only runs. They select packages as this does (--workspace,
-        # or the GUI, which depends on everything): `-p putiacnc-core` alone resolves fewer dependency features and would build
+        # or the GUI, which depends on everything): `-p patiocnc-core` alone resolves fewer dependency features and would build
         # a second copy of the core.
         run: |
-          cargo build --locked --workspace --bin putia-gcode --bin putiacnc
+          cargo build --locked --workspace --bin patio-gcode --bin patiocnc
           cargo test --locked --workspace --lib --bins --test integration --no-run
       - name: CLI smoke
         id: cli
@@ -275,7 +275,7 @@ jobs:
       - name: Headless GUI and CLI export walkthrough
         if: ${{ !cancelled() && (steps.cli.outcome == 'success' || steps.cli.outcome == 'failure') }}
         run: |
-          cargo test --locked -p putiacnc-gui walkthrough:: -- --nocapture 2>&1 | tee target/smoke-walkthrough.log
+          cargo test --locked -p patiocnc-gui walkthrough:: -- --nocapture 2>&1 | tee target/smoke-walkthrough.log
           "$PYTHON" .github/ci/expect-tests.py target/smoke-walkthrough.log
       - name: App setup backup and restore regressions
         if: ${{ !cancelled() && matrix.os == 'windows-latest' }}

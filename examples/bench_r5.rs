@@ -1,4 +1,4 @@
-//! Reproducible R5 performance & reliability workload benchmark runner for `putiacnc-core`.
+//! Reproducible R5 performance & reliability workload benchmark runner for `patiocnc-core`.
 //!
 //! Complements `examples/bench_baseline.rs` by covering workloads outside core CAM generation:
 //! - Project loading & serialization (`load_project`, `save_project`) across small/medium/large projects
@@ -12,29 +12,29 @@
 //! Usage:
 //!   cargo run --locked --release --example bench_r5 -- [--runs 5] [--json path.json] [--only substr]
 
-use putiacnc_core::checks;
-use putiacnc_core::cleanup;
-use putiacnc_core::crosscheck;
-use putiacnc_core::dxf;
-use putiacnc_core::expand;
-use putiacnc_core::history::History;
-use putiacnc_core::machines;
-use putiacnc_core::model::{
+use patiocnc_core::checks;
+use patiocnc_core::cleanup;
+use patiocnc_core::crosscheck;
+use patiocnc_core::dxf;
+use patiocnc_core::expand;
+use patiocnc_core::history::History;
+use patiocnc_core::machines;
+use patiocnc_core::model::{
     Clamp, GridArray, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
     ProjectFile, Relief, Units,
 };
-use putiacnc_core::opkind::OpKind;
-use putiacnc_core::parts;
-use putiacnc_core::post::{self, Post};
-use putiacnc_core::replay;
-use putiacnc_core::sample::{fill_kind, Kind as SampleKind};
-use putiacnc_core::sha256;
-use putiacnc_core::shapes;
-use putiacnc_core::sim::Sim;
-use putiacnc_core::svg;
-use putiacnc_core::toolpath::{self, Cache, Cancel};
-use putiacnc_core::verify;
-use putiacnc_core::{load_project, save_project};
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::parts;
+use patiocnc_core::post::{self, Post};
+use patiocnc_core::replay;
+use patiocnc_core::sample::{fill_kind, Kind as SampleKind};
+use patiocnc_core::sha256;
+use patiocnc_core::shapes;
+use patiocnc_core::sim::Sim;
+use patiocnc_core::svg;
+use patiocnc_core::toolpath::{self, Cache, Cancel};
+use patiocnc_core::verify;
+use patiocnc_core::{load_project, save_project};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -915,7 +915,7 @@ fn main() -> Result<(), String> {
 
     // Replay allocation shapes: arc-heavy (many moves per line) and comment/setup-heavy (few moves per
     // line) programs, with the bytes the returned `Replay` keeps (capacity) against what it uses (len).
-    let replay_data = putiacnc_core::shapes::blank_project().data;
+    let replay_data = patiocnc_core::shapes::blank_project().data;
     let arc_lines = synthetic_arc_program(40_000);
     let comment_lines = synthetic_comment_program(500_000);
     for (name, lines) in [
@@ -929,9 +929,9 @@ fn main() -> Result<(), String> {
             &replay_data
         };
         let rp = replay::replay(lines, data);
-        let used = rp.moves.len() * std::mem::size_of::<putiacnc_core::moves::Move>()
+        let used = rp.moves.len() * std::mem::size_of::<patiocnc_core::moves::Move>()
             + rp.info.len() * std::mem::size_of::<replay::Info>();
-        let kept = rp.moves.capacity() * std::mem::size_of::<putiacnc_core::moves::Move>()
+        let kept = rp.moves.capacity() * std::mem::size_of::<patiocnc_core::moves::Move>()
             + rp.info.capacity() * std::mem::size_of::<replay::Info>();
         drop(rp);
         record(

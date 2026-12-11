@@ -17,7 +17,7 @@ pub enum Step {
 pub const STEPS: [Step; 3] = [Step::Design, Step::Operations, Step::Export];
 
 impl Step {
-    /// The name kept in `workspaces.json` and the settings, and read by `PUTIACNC_STEP`.
+    /// The name kept in `workspaces.json` and the settings, and read by `PATIOCNC_STEP`.
     pub fn as_str(self) -> &'static str {
         match self {
             Step::Design => "design",

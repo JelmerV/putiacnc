@@ -1,0 +1,42 @@
+id: io.github.jelmerv.patiocnc
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: patiocnc
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The app opens and saves the user's project and library files.
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Flatpak
+modules:
+  - name: patiocnc
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/patiocnc/cargo
+    build-commands:
+      - cargo build --release --locked --offline -p patiocnc-gui
+      - install -Dm755 target/release/patiocnc /app/bin/patiocnc
+      - install -Dm644 LICENSE /app/share/licenses/patiocnc/LICENSE
+      - install -Dm644 THIRD-PARTY-LICENSES.txt /app/share/licenses/patiocnc/THIRD-PARTY-LICENSES.txt
+      - install -Dm644 packaging/io.github.jelmerv.patiocnc.desktop
+        /app/share/applications/io.github.jelmerv.patiocnc.desktop
+      - install -Dm644 packaging/io.github.jelmerv.patiocnc.metainfo.xml
+        /app/share/metainfo/io.github.jelmerv.patiocnc.metainfo.xml
+      - install -Dm644 packaging/patiocnc-project.xml
+        /app/share/mime/packages/patiocnc-project.xml
+      - for s in 16 24 32 48 64 128 256 512; do
+          install -Dm644 "assets/icons/putiacnc-$s.png"
+            "/app/share/icons/hicolor/${s}x${s}/apps/io.github.jelmerv.patiocnc.png";
+        done
+    sources:
+      # Verify the checked-out revision, including changes in a pull request.
+      - type: dir
+        path: ..
+        skip: [.git, .flatpak-builder, build-dir, target]
+      - cargo-sources.json

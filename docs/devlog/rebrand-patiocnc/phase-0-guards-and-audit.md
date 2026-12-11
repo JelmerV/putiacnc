@@ -1,6 +1,6 @@
 # Phase 0: guards and audit
 
-[Index](README.md) · next: phase 1 (crates, binaries and imports)
+[Index](README.md) · next: [Phase 1](phase-1-crates-and-binaries.md)
 
 Phase 0 locked the sprint's decisions with the maintainer, re-counted the inventory against today's `main`, recorded the
 leftover-`putia` audit, confirmed a green baseline and zero release tags, and added the brand assets the maintainer supplied. No

@@ -168,12 +168,12 @@ pub fn read_desktop() -> Desktop {
 }
 
 /// Pure theme calculation for the Preferences choice ("light", "dark", or "system") given the last
-/// read [`Desktop`] settings. Runs no subprocesses. `PUTIACNC_THEME=light|dark` overrides `mode`.
+/// read [`Desktop`] settings. Runs no subprocesses. `PATIOCNC_THEME=light|dark` overrides `mode`.
 pub fn for_mode(mode: &str, desktop: &Desktop) -> Theme {
     for_mode_with_override(
         mode,
         desktop,
-        std::env::var("PUTIACNC_THEME").ok().as_deref(),
+        std::env::var("PATIOCNC_THEME").ok().as_deref(),
     )
 }
 

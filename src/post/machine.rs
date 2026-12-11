@@ -75,11 +75,11 @@ pub fn invalid_post(m: &Machine) -> Option<String> {
         return None;
     };
     let what = match v {
-        Some(v) => format!("its post \"{v}\" is not a post of this PutiaCNC"),
+        Some(v) => format!("its post \"{v}\" is not a post of this PatioCNC"),
         None => "it names no post".to_string(),
     };
     Some(format!("{}: {what} (a machine's post is \"builtin:<name>\", one of {}, or \"local\" for its own post.toml). It was made with a version \
-                  of PutiaCNC older than 0.8.0: choose the machine again in File → Machines, or give a machine folder with putia-gcode --machine.",
+                  of PutiaCNC older than 0.8.0: choose the machine again in File → Machines, or give a machine folder with patio-gcode --machine.",
                  machine_label(m), Dialect::ALL.map(|d| d.post_ref()).join(", ")))
 }
 
@@ -171,12 +171,12 @@ pub fn for_machine(m: &Machine) -> Result<MachinePost, String> {
     match choice(m.post.as_deref()) {
         PostChoice::Builtin(d) => Ok(MachinePost::Builtin(builtin(d))),
         PostChoice::Invalid(_) => Err(invalid_post(m).unwrap_or_default()),
-        PostChoice::UnknownBuiltin(k) => Err(format!("{}: its post \"builtin:{k}\" is not a built-in post of this PutiaCNC (the built-ins are {}); choose one in File → Machines.",
+        PostChoice::UnknownBuiltin(k) => Err(format!("{}: its post \"builtin:{k}\" is not a built-in post of this PatioCNC (the built-ins are {}); choose one in File → Machines.",
             machine_label(m), Dialect::ALL.map(|d| d.post_ref()).join(", "))),
         PostChoice::Local => {
             let Some(pkg) = &m.post_package else {
                 return Err(format!("{} uses its own post (\"post\": \"local\"), but this project carries no copy of it: choose the machine again in File → Machines \
-                                    (its folder must hold {MANIFEST}), or give its folder with putia-gcode --machine <folder>.", machine_label(m)));
+                                    (its folder must hold {MANIFEST}), or give its folder with patio-gcode --machine <folder>.", machine_label(m)));
             };
             let folder = if pkg.folder.is_empty() { String::new() } else { format!(" (folder {})", pkg.folder) };
             let hash = package_hash(&pkg.files);
@@ -252,7 +252,7 @@ mod tests {
             let e = for_machine(&m).unwrap_err();
             assert!(
                 e.starts_with(&format!(
-                    "machine \"Shop\": its post \"{v}\" is not a post of this PutiaCNC"
+                    "machine \"Shop\": its post \"{v}\" is not a post of this PatioCNC"
                 )) && e.contains("older than 0.8.0")
                     && e.contains("builtin:grbl"),
                 "{e}"

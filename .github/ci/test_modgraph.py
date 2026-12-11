@@ -23,7 +23,7 @@ class ModgraphTests(unittest.TestCase):
             (root / "src/shapes.rs").write_text("use crate::entry;\n", encoding="utf-8")
             (root / "src/plan.rs").touch()
             (root / "gui/src/main.rs").write_text(
-                f"use putiacnc_core::{tree}\nuse putiacnc_core::toolpath::input;\n",
+                f"use patiocnc_core::{tree}\nuse patiocnc_core::toolpath::input;\n",
                 encoding="utf-8",
             )
             edges_path = root / "edges.json"

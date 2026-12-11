@@ -3,8 +3,8 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 /// The icon of an operation kind in the operation list.
-pub fn kind_icon(k: putiacnc_core::opkind::OpKind) -> Icon {
-    use putiacnc_core::opkind::OpKind as K;
+pub fn kind_icon(k: patiocnc_core::opkind::OpKind) -> Icon {
+    use patiocnc_core::opkind::OpKind as K;
     match k {
         K::Pocket => Icon::Pocket,
         K::VCarve => Icon::VCarve,
@@ -16,8 +16,8 @@ pub fn kind_icon(k: putiacnc_core::opkind::OpKind) -> Icon {
 }
 
 /// The geometry/unit icon of an object row in the unified Objects panel.
-pub fn row_kind_icon(k: putiacnc_core::objects::RowKind) -> Icon {
-    use putiacnc_core::objects::RowKind as K;
+pub fn row_kind_icon(k: patiocnc_core::objects::RowKind) -> Icon {
+    use patiocnc_core::objects::RowKind as K;
     match k {
         K::Point => Icon::Point,
         K::Circle => Icon::Circle,
@@ -719,7 +719,7 @@ pub fn small_icon_button(ui: &mut Ui, icon: Icon, enabled: bool, tip: &str) -> e
 fn tip_why(tip: &str, why: Option<&str>) -> String {
     match why {
         Some(w) if tip.is_empty() => w.to_string(),
-        Some(w) => format!("{tip}\n\n{} {w}", putiacnc_core::i18n::tr("Unavailable:")),
+        Some(w) => format!("{tip}\n\n{} {w}", patiocnc_core::i18n::tr("Unavailable:")),
         None => tip.to_string(),
     }
 }

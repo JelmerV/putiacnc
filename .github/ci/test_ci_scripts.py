@@ -27,11 +27,11 @@ expect_tests = load("expect-tests")
 
 JUNIT_OK = """<?xml version="1.0" encoding="UTF-8"?>
 <testsuites name="nextest-run" tests="3" failures="0" errors="0">
-  <testsuite name="putiacnc-core::integration" tests="2">
+  <testsuite name="patiocnc-core::integration" tests="2">
     <testcase name="golden::golden_matrix" time="12.5"/>
     <testcase name="cli::exports" time="0.4"><skipped/></testcase>
   </testsuite>
-  <testsuite name="putiacnc-gui::bin/putiacnc" tests="1">
+  <testsuite name="patiocnc-gui::bin/patiocnc" tests="1">
     <testcase name="panels::bottom::bar_tests::the_bottom_bars_fit_in_every_step" time="2.0"/>
   </testsuite>
 </testsuites>
@@ -74,7 +74,7 @@ class SummarizeTests(Files):
     def test_a_failed_test_fails_and_is_named(self):
         text, ok = self.run_summary([self.write("j.xml", JUNIT_FAIL)])
         self.assertFalse(ok)
-        self.assertIn("`putiacnc-core::integration` `golden::golden_matrix`", text)
+        self.assertIn("`patiocnc-core::integration` `golden::golden_matrix`", text)
 
     def test_a_missing_junit_file_fails(self):
         text, ok = self.run_summary([str(self.dir / "absent.xml")])
@@ -124,7 +124,7 @@ class ExpectTests(Files):
         self.assertEqual(self.status(log), 1)
 
     def test_a_log_without_results_fails(self):
-        self.assertEqual(self.status("error: could not compile `putiacnc-core`\n"), 1)
+        self.assertEqual(self.status("error: could not compile `patiocnc-core`\n"), 1)
         self.assertEqual(expect_tests.main([str(self.dir / "absent.log")]), 1)
 
     def test_a_minimum(self):

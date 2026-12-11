@@ -6,7 +6,7 @@
 use crate::app::App;
 use crate::widgets::tiplog;
 use eframe::egui::{self, Pos2, Rect};
-use putiacnc_core::shapes;
+use patiocnc_core::shapes;
 
 const SCREEN: egui::Vec2 = egui::vec2(1500.0, 1700.0);
 
@@ -118,7 +118,7 @@ fn project() -> App {
         d.loops.push(shapes::new_circle([80.0, 40.0], 10.0, 1));
     });
     a.edit(None, |d| {
-        putiacnc_core::ids::normalize(d);
+        patiocnc_core::ids::normalize(d);
     });
     a
 }
@@ -602,12 +602,12 @@ fn the_machines_window_with_the_holder_on_shows_its_rows_too() {
 #[test]
 fn the_post_tab_shows_help_on_the_post_and_its_settings() {
     let mut a = project();
-    a.libs.mach_store = putiacnc_core::machines::Store::none();
+    a.libs.mach_store = patiocnc_core::machines::Store::none();
     a.ui.win.machines = true;
     a.libs.mach_tab = crate::machmgr::MachTab::Post;
     let id = a.libs.machines.def.clone();
     a.libs.mach_sel = id.clone();
-    putiacnc_core::machines::set_post(a.libs.machines.get_mut(&id).unwrap(), "builtin:grbl");
+    patiocnc_core::machines::set_post(a.libs.machines.get_mut(&id).unwrap(), "builtin:grbl");
     let r = check_scene("post-grbl", &mut a, true);
     assert!(r.0 >= 3, "only {} pairs found", r.0);
     let mut a = project();
@@ -736,15 +736,15 @@ fn the_small_dialogs_show_help_on_labels_and_fields() {
 #[test]
 fn every_operation_card_shows_help_on_labels_and_fields() {
     for kind in [
-        putiacnc_core::opkind::OpKind::Outside,
-        putiacnc_core::opkind::OpKind::Inside,
-        putiacnc_core::opkind::OpKind::Online,
-        putiacnc_core::opkind::OpKind::Pocket,
-        putiacnc_core::opkind::OpKind::VCarve,
-        putiacnc_core::opkind::OpKind::Drill,
-        putiacnc_core::opkind::OpKind::Inlay,
-        putiacnc_core::opkind::OpKind::Plug,
-        putiacnc_core::opkind::OpKind::Draw,
+        patiocnc_core::opkind::OpKind::Outside,
+        patiocnc_core::opkind::OpKind::Inside,
+        patiocnc_core::opkind::OpKind::Online,
+        patiocnc_core::opkind::OpKind::Pocket,
+        patiocnc_core::opkind::OpKind::VCarve,
+        patiocnc_core::opkind::OpKind::Drill,
+        patiocnc_core::opkind::OpKind::Inlay,
+        patiocnc_core::opkind::OpKind::Plug,
+        patiocnc_core::opkind::OpKind::Draw,
     ] {
         let mut a = project();
         a.doc
@@ -759,9 +759,9 @@ fn every_operation_card_shows_help_on_labels_and_fields() {
 #[test]
 fn the_operation_card_with_its_options_open() {
     for kind in [
-        putiacnc_core::opkind::OpKind::Pocket,
-        putiacnc_core::opkind::OpKind::Outside,
-        putiacnc_core::opkind::OpKind::Plug,
+        patiocnc_core::opkind::OpKind::Pocket,
+        patiocnc_core::opkind::OpKind::Outside,
+        patiocnc_core::opkind::OpKind::Plug,
     ] {
         let mut a = project();
         a.doc
@@ -798,9 +798,9 @@ fn the_text_and_trace_windows_show_help_on_labels_and_fields() {
 #[test]
 fn the_pass_depth_has_help_on_its_label_and_its_field() {
     for (kind, word, tip) in [
-        (putiacnc_core::opkind::OpKind::Pocket, "Pass", "Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
-        (putiacnc_core::opkind::OpKind::Outside, "Pass", "Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
-        (putiacnc_core::opkind::OpKind::Drill, "Peck", "Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
+        (patiocnc_core::opkind::OpKind::Pocket, "Pass", "Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
+        (patiocnc_core::opkind::OpKind::Outside, "Pass", "Maximum depth of a single pass: the cut goes down in passes of this depth until the full depth is reached"),
+        (patiocnc_core::opkind::OpKind::Drill, "Peck", "Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
     ] {
         let mut a = project();
         a.doc.set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
@@ -879,7 +879,7 @@ fn advanced_options_hide_until_asked_but_one_that_is_on_stays() {
         .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     let sel = a.doc.selection().clone();
     let _ = a.edit(None, |d| {
-        shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket)
+        shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Pocket)
     });
     open_last_op(&mut a);
     let mut rig = Rig::new();

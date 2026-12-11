@@ -1,7 +1,7 @@
 //! Builds a demo project for "Relief from shapes": a plate with a rounded edge, a hole and an island in the hole, carved as a 3D relief.
 //! Usage: cargo run --release --example reliefdemo -- <out.json> [flat|rounded|dome|cone]
-use putiacnc_core::reliefshapes::{self, Params, Profile};
-use putiacnc_core::{save_project, shapes};
+use patiocnc_core::reliefshapes::{self, Params, Profile};
+use patiocnc_core::{save_project, shapes};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -13,11 +13,11 @@ fn main() {
     };
     let mut f = shapes::blank_project();
     let d = &mut f.data;
-    d.tools = putiacnc_core::setup::starter_tools(putiacnc_core::setup::ToolChoice {
+    d.tools = patiocnc_core::setup::starter_tools(patiocnc_core::setup::ToolChoice {
         ball: true,
         ..Default::default()
     });
-    putiacnc_core::sample::fill_kind(d, false, putiacnc_core::sample::Kind::Relief).unwrap();
+    patiocnc_core::sample::fill_kind(d, false, patiocnc_core::sample::Kind::Relief).unwrap();
     d.loops.clear();
     if a.get(3).map(String::as_str) == Some("plain") {
         d.stock.w = 200.0;
@@ -31,7 +31,7 @@ fn main() {
         d.loops.push(shapes::new_circle([45.0, 45.0], 11.0, 0));
         d.loops.push(shapes::new_circle([45.0, 45.0], 5.0, 0));
     }
-    let refs: Vec<&putiacnc_core::model::LoopData> = d.loops.iter().collect();
+    let refs: Vec<&patiocnc_core::model::LoopData> = d.loops.iter().collect();
     let p = Params {
         height: 5.0,
         profile,

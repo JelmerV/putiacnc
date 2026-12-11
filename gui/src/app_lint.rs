@@ -383,7 +383,7 @@ fn no_env_reads_in_app() {
     );
 }
 
-/// The document is `putiacnc_core::document::Document` (the core has no egui, so the compiler keeps it free of the interface): the
+/// The document is `patiocnc_core::document::Document` (the core has no egui, so the compiler keeps it free of the interface): the
 /// GUI does not grow a document of its own again.
 #[test]
 fn the_document_lives_in_the_core() {
@@ -880,8 +880,8 @@ fn the_deny_attribute_covers_every_crate_root() {
     let roots = crate_roots(&repo_root);
     for expected in [
         "src/lib.rs",
-        "src/bin/putia-gcode.rs",
-        "src/bin/putia-i18n.rs",
+        "src/bin/patio-gcode.rs",
+        "src/bin/patio-i18n.rs",
         "gui/src/main.rs",
     ] {
         assert!(

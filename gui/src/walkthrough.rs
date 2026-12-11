@@ -1,11 +1,11 @@
 //! The machine manager's walk-through, as a user would do it, by driving the `App` (the calls the buttons make, with frames of the whole window
-//! drawn in between): install the TX-35 by importing its `.putiamachine`, set its tool rack from the tool library, change `park_z`, open
-//! Test post, export `tests/data/tx35_two_tools.project.json`, and check that the file is, byte for byte (CR LF), what `putia-gcode`
+//! drawn in between): install the TX-35 by importing its `.patiomachine`, set its tool rack from the tool library, change `park_z`, open
+//! Test post, export `tests/data/tx35_two_tools.project.json`, and check that the file is, byte for byte (CR LF), what `patio-gcode`
 //! writes for the same machine folder.
 use crate::app::{App, DlgKind};
 use eframe::egui::{self, Pos2, Rect};
-use putiacnc_core::machines::{self as machs, Store};
-use putiacnc_core::post::{props, PropValue};
+use patiocnc_core::machines::{self as machs, Store};
+use patiocnc_core::post::{props, PropValue};
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
@@ -30,15 +30,15 @@ fn frames(a: &mut App, ctx: &egui::Context, n: usize) {
 /// Ask Cargo for the CLI artifact rather than deriving its path from the GUI test executable.
 /// Cargo can place test executables under build/<package>/<hash>/out as well as under deps/.
 /// `--workspace` resolves the dependencies' features as `cargo test --workspace` does, so after a workspace test build this is
-/// already up to date; `-p putiacnc-core` selects fewer features and rebuilt part of the dependencies and the core.
-fn putia_gcode() -> PathBuf {
+/// already up to date; `-p patiocnc-core` selects fewer features and rebuilt part of the dependencies and the core.
+fn patio_gcode() -> PathBuf {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = std::process::Command::new(cargo)
         .args([
             "build",
             "--workspace",
             "--bin",
-            "putia-gcode",
+            "patio-gcode",
             "--message-format=json",
         ])
         .current_dir(root())
@@ -46,7 +46,7 @@ fn putia_gcode() -> PathBuf {
         .unwrap();
     assert!(
         out.status.success(),
-        "could not build putia-gcode: {}",
+        "could not build patio-gcode: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stdout)
@@ -54,18 +54,18 @@ fn putia_gcode() -> PathBuf {
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
         .find_map(|artifact| {
             if artifact["reason"] != "compiler-artifact"
-                || artifact["target"]["name"] != "putia-gcode"
+                || artifact["target"]["name"] != "patio-gcode"
             {
                 return None;
             }
             artifact["executable"].as_str().map(PathBuf::from)
         })
-        .expect("Cargo did not report the putia-gcode executable")
+        .expect("Cargo did not report the patio-gcode executable")
 }
 
 #[test]
 fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the_cli_does() {
-    let tmp = std::env::temp_dir().join(format!("putiacnc-walkthrough-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("patiocnc-walkthrough-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     let mut a = App::new(None);
@@ -76,8 +76,8 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     let ctx = egui::Context::default();
     frames(&mut a, &ctx, 2);
 
-    // 1. File → Import machine…: the .putiamachine of examples/machines/tx35; the window shows what it holds, then Import
-    let file = tmp.join("tx35.putiamachine");
+    // 1. File → Import machine…: the .patiomachine of examples/machines/tx35; the window shows what it holds, then Import
+    let file = tmp.join("tx35.patiomachine");
     std::fs::write(
         &file,
         machs::export_folder(&root().join("examples/machines/tx35")).unwrap(),
@@ -147,8 +147,8 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     };
     for (name, slot) in [("6 mm flat end mill", 11u16), ("3 mm flat end mill", 10)] {
         let m = a.libs.machines.get_mut("tx35").unwrap();
-        let n = putiacnc_core::toolnum::free_slot(&m.tool_table);
-        m.tool_table.push(putiacnc_core::model::ToolSlot {
+        let n = patiocnc_core::toolnum::free_slot(&m.tool_table);
+        m.tool_table.push(patiocnc_core::model::ToolSlot {
             tool_id: id_of(name),
             number: n,
             length_offset: None,
@@ -156,7 +156,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
         m.tool_table.last_mut().unwrap().number = slot;
         a.machine_edited();
     }
-    assert!(putiacnc_core::toolnum::rack_problems(
+    assert!(patiocnc_core::toolnum::rack_problems(
         &a.libs.machines.get("tx35").unwrap().tool_table,
         &lib
     )
@@ -180,8 +180,8 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     // 4. the Post tab: park_z typed as 31.5 (the form reads the field and checks it as the export does)
     a.libs.mach_tab = crate::machmgr::MachTab::Post;
     {
-        let post = putiacnc_core::post::for_machine(a.libs.machines.get("tx35").unwrap()).unwrap();
-        let def = putiacnc_core::post::Post::properties(&*post)
+        let post = patiocnc_core::post::for_machine(a.libs.machines.get("tx35").unwrap()).unwrap();
+        let def = patiocnc_core::post::Post::properties(&*post)
             .iter()
             .find(|d| d.key == "park_z")
             .unwrap()
@@ -214,10 +214,10 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     a.ui.win.test_post = true;
     frames(&mut a, &ctx, 3);
     assert!(a.ui.win.test_post);
-    let r = putiacnc_core::post::check::check_machine(
+    let r = patiocnc_core::post::check::check_machine(
         a.libs.machines.get("tx35").unwrap(),
         &folder.display().to_string(),
-        putiacnc_core::Units::Metric,
+        patiocnc_core::Units::Metric,
     )
     .unwrap();
     assert!(
@@ -237,7 +237,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     a.start_generation();
     a.finish_generation();
     assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
-    a.ui.export_split = putiacnc_core::split::Split::One;
+    a.ui.export_split = patiocnc_core::split::Split::One;
     let gui = tmp.join("gui.nc");
     a.finish_dialog(DlgKind::ExportGcode, gui.clone());
     for _ in 0..200 {
@@ -248,9 +248,9 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
     }
     let got = std::fs::read(&gui).expect("the app wrote the file");
 
-    // 7. putia-gcode with the installed folder: the same bytes
+    // 7. patio-gcode with the installed folder: the same bytes
     let cli = tmp.join("cli.nc");
-    let out = std::process::Command::new(putia_gcode())
+    let out = std::process::Command::new(patio_gcode())
         .arg(root().join("tests/data/tx35_two_tools.project.json"))
         .arg("--machine")
         .arg(&folder)
@@ -264,7 +264,7 @@ fn install_the_tx35_set_its_rack_and_park_height_test_its_post_and_export_as_the
         String::from_utf8_lossy(&out.stderr)
     );
     let want = std::fs::read(&cli).unwrap();
-    assert_eq!(got, want, "the app's file and putia-gcode's differ");
+    assert_eq!(got, want, "the app's file and patio-gcode's differ");
     let text = String::from_utf8(got).unwrap();
     assert_eq!(
         text.matches("\r\n").count(),
@@ -286,7 +286,7 @@ fn export_bytes(a: &mut App, path: &Path) -> Vec<u8> {
     a.start_generation();
     a.finish_generation();
     assert!(a.tp.state.output.is_some(), "{:?}", a.tp.state.gen_error);
-    a.ui.export_split = putiacnc_core::split::Split::One;
+    a.ui.export_split = patiocnc_core::split::Split::One;
     a.finish_dialog(DlgKind::ExportGcode, path.to_path_buf());
     for _ in 0..200 {
         if !a.poll_export() {
@@ -302,7 +302,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     use crate::app::Step;
     use std::collections::BTreeSet;
     let tmp =
-        std::env::temp_dir().join(format!("putiacnc-walkthrough-parts-{}", std::process::id()));
+        std::env::temp_dir().join(format!("patiocnc-walkthrough-parts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
     let ctx = egui::Context::default();
@@ -352,7 +352,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     a.doc.set_selection(BTreeSet::from([second]));
     a.toggle_skip_selection();
     assert_eq!(
-        putiacnc_core::expand::cutting(a.doc.data()).loops.len(),
+        patiocnc_core::expand::cutting(a.doc.data()).loops.len(),
         shapes,
         "only the first instance is cut"
     );
@@ -362,7 +362,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
     // 5. Save as, open again: the Part and both instances come back
     a.finish_dialog(DlgKind::SaveAs, tmp.join("parts"));
     let mut b = App::new(None);
-    b.open(tmp.join("parts.putia").to_str().unwrap());
+    b.open(tmp.join("parts.patio").to_str().unwrap());
     assert_eq!(
         (b.doc.data().parts.len(), b.doc.data().instances.len()),
         (1, 2)
@@ -393,7 +393,7 @@ fn make_a_part_place_it_twice_edit_it_in_place_skip_one_and_export_it_as_its_sha
 #[test]
 fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_every_instance() {
     use crate::app::Step;
-    use putiacnc_core::{parts, shapes};
+    use patiocnc_core::{parts, shapes};
     use std::collections::BTreeSet;
     let ctx = egui::Context::default();
     let mut a = App::new(None);
@@ -413,8 +413,8 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     let outline = 1u64;
     let cut_out = a.doc.data().ops.iter().position(|o| o.id == 1).unwrap();
     // the four placements of the outline as they are cut: three instances and the grid's copy of the first
-    let placed = |a: &App| -> Vec<putiacnc_core::model::LoopData> {
-        putiacnc_core::expand::cutting(a.doc.data())
+    let placed = |a: &App| -> Vec<patiocnc_core::model::LoopData> {
+        patiocnc_core::expand::cutting(a.doc.data())
             .loops
             .iter()
             .filter(|l| l.uses_operation(1))
@@ -484,11 +484,11 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
             "a plunge beside {s:?}: {plunges:?}"
         );
     }
-    assert!(putiacnc_core::verify::hazards(&out.lines).is_empty());
+    assert!(patiocnc_core::verify::hazards(&out.lines).is_empty());
 
     // 3. a tab placed on the turned instance: the Part holds it, so all four placements get it in the cut
     // a tab lifts the cutter on the passes through it: count the lifts while cutting
-    let lifts = |out: &putiacnc_core::Output| {
+    let lifts = |out: &patiocnc_core::Output| {
         out.moves
             .iter()
             .filter(|m| {
@@ -512,7 +512,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
         lifts(&out)
     );
     assert_eq!(
-        putiacnc_core::expand::cutting(a.doc.data()).ops[cut_out]
+        patiocnc_core::expand::cutting(a.doc.data()).ops[cut_out]
             .p
             .tab_pts
             .as_ref()
@@ -531,7 +531,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     assert_eq!(a.pick_shape(wp, tol), Some(pocket));
     a.doc.set_selection(BTreeSet::from([pocket]));
     let steps = a.doc.history().undo.len();
-    assert!(a.edit(None, |d| putiacnc_core::deps::detach(
+    assert!(a.edit(None, |d| patiocnc_core::deps::detach(
         d,
         &BTreeSet::from([pocket]),
         2

@@ -2,9 +2,9 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::cleanup::{self, Options};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::shapes;
+use patiocnc_core::cleanup::{self, Options};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::shapes;
 
 #[derive(Clone)]
 pub struct CleanTool {
@@ -41,7 +41,7 @@ impl App {
         let all: Vec<usize> = if self.doc.selection().is_empty() {
             (0..d.loops.len()).collect()
         } else {
-            putiacnc_core::ids::positions(d, self.doc.selection())
+            patiocnc_core::ids::positions(d, self.doc.selection())
         };
         all.into_iter()
             .filter(|&i| !self.doc.loop_locked_ref(&d.loops[i]) && !d.shape_hidden(&d.loops[i]))
@@ -102,7 +102,7 @@ impl App {
         for id in &gone {
             self.doc.sel_mut().remove(id);
         }
-        self.edit(Some(putiacnc_core::i18n::tr("Clean up drawing")), |d| {
+        self.edit(Some(patiocnc_core::i18n::tr("Clean up drawing")), |d| {
             shapes::tabs_drop(&mut d.ops, &gone);
             d.loops = res;
         });
@@ -163,12 +163,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.tools.clean.open {
         return;
     }
-    let scope: Vec<&putiacnc_core::model::LoopData> = app
+    let scope: Vec<&patiocnc_core::model::LoopData> = app
         .clean_scope()
         .into_iter()
         .filter_map(|i| app.doc.data().loops.get(i))
         .collect();
-    let owned: Vec<putiacnc_core::model::LoopData> = scope.into_iter().cloned().collect();
+    let owned: Vec<patiocnc_core::model::LoopData> = scope.into_iter().cloned().collect();
     let open = cleanup::open_count(&owned);
     let ends = cleanup::loose_ends(&owned, app.tools.clean.tol);
     let joinable = ends.iter().filter(|e| e.3).count();
@@ -209,7 +209,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         crate::widgets::check(ui, &mut app.tools.clean.tiny, tr("Remove empty and tiny shapes")).tip(tr("Shapes with no length, repeated points"));
         crate::widgets::check(ui, &mut app.tools.clean.simplify, tr("Simplify outlines")).tip(tr("Drops the points that do not change the outline by more than the tolerance: fewer points in imported or traced drawings, a shorter G-code. Corners stay; rectangles, circles and placed text are left alone"));
         if app.tools.clean.simplify {
-            let mut copy: Vec<putiacnc_core::model::LoopData> = app.doc.data().loops.clone();
+            let mut copy: Vec<patiocnc_core::model::LoopData> = app.doc.data().loops.clone();
             let total: usize = app.simplify_scope().iter().map(|&i| copy[i].pts.len() / 2).sum();
             let gone = cleanup::simplify(&mut copy, &app.simplify_scope(), app.tools.clean.simp_tol.max(1e-4));
             ui.indent("simp_note", |ui| { ui.weak(tr_f("{stay} of {total} points would stay (green on the drawing; red ones go).", &[("stay", &(total - gone)), ("total", &total)])); });

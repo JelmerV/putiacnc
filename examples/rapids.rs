@@ -1,6 +1,6 @@
 //! Prints how far the tool travels at rapid speed (XY only) and the estimated time for each project given.
 //!   cargo run --release --example rapids -- a.project.json b.project.json
-use putiacnc_core::{load_project, pieces::generate_parts, Units};
+use patiocnc_core::{load_project, pieces::generate_parts, Units};
 fn main() {
     for path in std::env::args().skip(1) {
         let text = std::fs::read_to_string(&path).expect("read");

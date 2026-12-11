@@ -509,7 +509,7 @@ mod tests {
     fn the_piece_is_saved_and_old_projects_load_without_one() {
         let d = inlay_with_piece();
         let f = crate::model::ProjectFile {
-            app: "putia-cnc".into(),
+            app: "patio-cnc".into(),
             v: 1,
             name: "x".into(),
             data: d.clone(),

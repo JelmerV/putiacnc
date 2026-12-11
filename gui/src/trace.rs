@@ -1,12 +1,12 @@
-//! Import Bitmap: a picture is traced into closed shapes (see `putiacnc_core::bitmap`). The dialog shows the picture
+//! Import Bitmap: a picture is traced into closed shapes (see `patiocnc_core::bitmap`). The dialog shows the picture
 //! with the traced outlines on top, and the shapes are placed on the stock like any other imported drawing.
 use crate::imagechoice::Picture;
 use crate::jobs::{Job, Poll};
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use putiacnc_core::bitmap::{Bitmap, Mode, Opts};
-use putiacnc_core::i18n::{tr, tr_n};
-use putiacnc_core::svg::Imported;
+use patiocnc_core::bitmap::{Bitmap, Mode, Opts};
+use patiocnc_core::i18n::{tr, tr_n};
+use patiocnc_core::svg::Imported;
 use std::sync::Arc;
 
 type Traced = Result<Imported, String>;

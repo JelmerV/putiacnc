@@ -2,8 +2,8 @@
 use super::*;
 
 pub(super) enum TrimHover {
-    Trim(u64, putiacnc_core::trim::TrimPlan),
-    Extend(u64, putiacnc_core::trim::ExtendPlan),
+    Trim(u64, patiocnc_core::trim::TrimPlan),
+    Extend(u64, patiocnc_core::trim::ExtendPlan),
     Nothing,
 }
 
@@ -30,12 +30,12 @@ fn trim_hover_doc(
         .min_by(|a, b| a.2.total_cmp(&b.2))
         .map(|(i, id, _)| (i, id))?;
     Some(if trim_extend {
-        match putiacnc_core::trim::plan_extend(loops, t.0, w) {
+        match patiocnc_core::trim::plan_extend(loops, t.0, w) {
             Some(p) => TrimHover::Extend(t.1, p),
             None => TrimHover::Nothing,
         }
     } else {
-        match putiacnc_core::trim::plan_trim(loops, t.0, w) {
+        match patiocnc_core::trim::plan_trim(loops, t.0, w) {
             Some(p) => TrimHover::Trim(t.1, p),
             None => TrimHover::Nothing,
         }
@@ -45,7 +45,7 @@ fn trim_hover_doc(
 /// After a trim, the pieces whose ends meet (the cut points of two shapes trimmed against each other)
 /// become one path, closed when it comes round, and the result is selected, so what you see is what you get.
 pub(super) fn join_after_trim(
-    d: &mut putiacnc_core::model::ProjectData,
+    d: &mut patiocnc_core::model::ProjectData,
     t: usize,
     n_before: usize,
 ) -> std::collections::BTreeSet<u64> {
@@ -58,7 +58,7 @@ pub(super) fn join_after_trim(
     made.retain(|&i| i < n);
     let tol = 0.01;
     let loops = &d.loops;
-    let ends = |l: &putiacnc_core::model::LoopData| -> Vec<[f64; 2]> {
+    let ends = |l: &patiocnc_core::model::LoopData| -> Vec<[f64; 2]> {
         if l.closed() || l.pts.len() < 4 || l.pt.is_some() {
             return Vec::new();
         }
@@ -84,13 +84,13 @@ pub(super) fn join_after_trim(
             scope.insert(j);
         }
     }
-    let opts = putiacnc_core::cleanup::Options {
+    let opts = patiocnc_core::cleanup::Options {
         join: true,
         duplicates: false,
         tiny: false,
         tol,
     };
-    let (res, removed, _) = putiacnc_core::cleanup::clean(&d.loops, Some(&scope), opts);
+    let (res, removed, _) = patiocnc_core::cleanup::clean(&d.loops, Some(&scope), opts);
     let remap = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
     // the pieces that are new get their ids when the edit normalizes them; the selection is worked out after that by position
     let sel_pos: Vec<usize> = made
@@ -106,7 +106,7 @@ pub(super) fn join_after_trim(
         shapes::tabs_drop(&mut d.ops, &gone);
         d.loops = res;
     }
-    putiacnc_core::ids::normalize(d);
+    patiocnc_core::ids::normalize(d);
     sel_pos
         .iter()
         .filter_map(|&i| d.loops.get(i).map(|l| l.id))
@@ -126,7 +126,7 @@ pub(super) fn trim_click(
         _ => return false,
     };
     let Some(t) =
-        putiacnc_core::ids::positions(doc.data(), &std::collections::BTreeSet::from([id]))
+        patiocnc_core::ids::positions(doc.data(), &std::collections::BTreeSet::from([id]))
             .first()
             .copied()
     else {
@@ -134,7 +134,7 @@ pub(super) fn trim_click(
     };
     match hover {
         Some(TrimHover::Trim(_, plan)) => {
-            let pieces = putiacnc_core::trim::trimmed_shapes(&doc.data().loops[t], &plan);
+            let pieces = patiocnc_core::trim::trimmed_shapes(&doc.data().loops[t], &plan);
             let (sel, c) = doc.edit(None, |d| {
                 let n_before = d.loops.len();
                 let mut it = pieces.into_iter();
@@ -156,7 +156,7 @@ pub(super) fn trim_click(
             c.any()
         }
         Some(TrimHover::Extend(_, plan)) => {
-            let r = putiacnc_core::trim::extended_shape(&doc.data().loops[t], &plan);
+            let r = patiocnc_core::trim::extended_shape(&doc.data().loops[t], &plan);
             let (_, c) = doc.edit(None, |d| d.loops[t] = r);
             doc.sel_mut().clear();
             c.any()

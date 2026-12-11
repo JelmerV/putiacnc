@@ -4,9 +4,9 @@
 //! an answer, the installed post is in use, and the banner says so.
 use crate::app::Libraries;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::machines::PostDifference;
-use putiacnc_core::model::Machine;
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::machines::PostDifference;
+use patiocnc_core::model::Machine;
 
 /// The question and what it needs: the facts, and the project's copy of the machine (to keep its post).
 #[derive(Debug, Clone)]

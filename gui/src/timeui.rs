@@ -1,8 +1,8 @@
 //! The estimated time, split up: where it goes, operation by operation. Opens from the time in the status bar.
 use crate::app::{fmt_time, Document, Toolpaths};
 use eframe::egui::{self, Color32, Sense, Vec2};
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::toolpath::Timing;
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::toolpath::Timing;
 
 /// The time of the main program and of the plug pieces together, per operation (the pieces keep the project's operation numbers).
 pub fn total_timing(tp: &mut Toolpaths, doc: &Document) -> Option<Timing> {

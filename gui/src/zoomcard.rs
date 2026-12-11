@@ -2,7 +2,7 @@
 //! and works the same in both. The 2D percentage uses the display DPI for actual size.
 use crate::icons::{paint_icon, Icon};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 /// How much one click on plus or minus zooms.
 pub const STEP: f32 = 1.25;

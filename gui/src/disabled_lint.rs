@@ -4,7 +4,7 @@
 //! * the menu's `item(ui, …, enabled)` must be `item_why` unless `enabled` is plainly `true`;
 //! * `icon_button(…)` / `small_icon_button(…)` with an `enabled` that is not plainly `true` must be the `_why` variant.
 //!
-//! The reasons themselves come from `putiacnc_core::why` where the core decides the action.
+//! The reasons themselves come from `patiocnc_core::why` where the core decides the action.
 
 /// The end (exclusive) of the parenthesized group starting at `open` (which is a '(').
 fn close_of(b: &[u8], open: usize) -> usize {

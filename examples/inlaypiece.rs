@@ -1,7 +1,7 @@
 //! Builds a sample project with an inlay whose plug is cut from a separate piece of stock (for screenshots and tests).
 //! Usage: cargo run --release --example inlaypiece -- <out.json>
-use putiacnc_core::model::{PlugPiece, ProjectFile};
-use putiacnc_core::{pieces, save_project, shapes};
+use patiocnc_core::model::{PlugPiece, ProjectFile};
+use patiocnc_core::{pieces, save_project, shapes};
 
 fn main() {
     let Some(out) = std::env::args().nth(1) else {
@@ -18,9 +18,9 @@ fn main() {
     d.loops
         .push(shapes::new_rect([25.0, 20.0], [95.0, 60.0], 8.0, 0));
     d.loops.push(shapes::new_circle([60.0, 40.0], 10.0, 0));
-    putiacnc_core::ids::normalize(d);
+    patiocnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
-    shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay);
+    shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
     let piece = PlugPiece {
         t: 8.0,

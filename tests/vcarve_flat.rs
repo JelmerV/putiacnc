@@ -1,7 +1,7 @@
 //! V-carve with a flat depth: the V-bit carves the sloped band along the edges, a flat end mill clears the floor inside, no ridge between them.
-use putiacnc_core::{generate, shapes, sim::Sim, Units};
+use patiocnc_core::{generate, shapes, sim::Sim, Units};
 
-fn project(flat: Option<f64>, clear: bool) -> putiacnc_core::ProjectData {
+fn project(flat: Option<f64>, clear: bool) -> patiocnc_core::ProjectData {
     let mut d = shapes::blank_project().data;
     d.stock.w = 100.0;
     d.stock.h = 80.0;
@@ -25,13 +25,13 @@ fn project(flat: Option<f64>, clear: bool) -> putiacnc_core::ProjectData {
         .id
         .clone();
     let mut p = shapes::default_op_params("v90");
-    p.kind = putiacnc_core::opkind::OpKind::VCarve;
+    p.kind = patiocnc_core::opkind::OpKind::VCarve;
     p.depth = 5.0;
     p.flat = flat;
     if clear {
         p.tool2 = Some(flat_id);
     }
-    d.ops.push(putiacnc_core::model::Operation {
+    d.ops.push(patiocnc_core::model::Operation {
         name: String::new(),
         id: 1,
         p,
@@ -43,7 +43,7 @@ fn project(flat: Option<f64>, clear: bool) -> putiacnc_core::ProjectData {
     d
 }
 
-fn floor_of(d: &putiacnc_core::ProjectData) -> (Vec<f64>, f64, f64) {
+fn floor_of(d: &patiocnc_core::ProjectData) -> (Vec<f64>, f64, f64) {
     let out = generate(d, Units::Metric).unwrap();
     let mut s = Sim::new(d, 400_000);
     s.advance(&out.moves, out.moves.len());
@@ -157,9 +157,9 @@ fn the_middle_of_a_thin_arm_that_dies_out_between_two_rings_is_carved_to_its_bot
 
 #[test]
 fn the_flat_end_mill_is_listed_as_a_tool_of_the_operation() {
-    use putiacnc_core::{setupsheet, split, summary};
+    use patiocnc_core::{setupsheet, split, summary};
     let mut d = project(Some(2.0), true);
-    d.machine = Some(putiacnc_core::model::Machine::default());
+    d.machine = Some(patiocnc_core::model::Machine::default());
     let flat_name = d
         .tools
         .iter()
@@ -168,7 +168,7 @@ fn the_flat_end_mill_is_listed_as_a_tool_of_the_operation() {
         .name
         .clone();
     // the setup sheet lists both tools, in the order they are used
-    let parts = putiacnc_core::pieces::generate_parts(&d, Units::Metric).unwrap();
+    let parts = patiocnc_core::pieces::generate_parts(&d, Units::Metric).unwrap();
     let html = setupsheet::html(
         &d,
         &parts,
@@ -198,7 +198,7 @@ fn the_flat_end_mill_is_listed_as_a_tool_of_the_operation() {
         "{tools}"
     );
     // and a file per tool does not cut the operation in two
-    d.ops.push(putiacnc_core::model::Operation {
+    d.ops.push(patiocnc_core::model::Operation {
         name: String::new(),
         id: 2,
         p: d.ops[0].p.clone(),
@@ -217,10 +217,10 @@ fn the_flat_end_mill_is_listed_as_a_tool_of_the_operation() {
 
 #[test]
 fn custom_feeds_go_to_the_tool_they_were_set_for() {
-    use putiacnc_core::model::CustomFeeds;
+    use patiocnc_core::model::CustomFeeds;
     let mut d = project(Some(2.0), true);
     let base = generate(&d, Units::Metric).unwrap();
-    let feeds = |o: &putiacnc_core::Output, alt: bool| -> Vec<f64> {
+    let feeds = |o: &patiocnc_core::Output, alt: bool| -> Vec<f64> {
         let mut v: Vec<f64> = o
             .moves
             .iter()
@@ -268,7 +268,7 @@ fn custom_feeds_go_to_the_tool_they_were_set_for() {
     );
 }
 
-fn decorative_project() -> putiacnc_core::ProjectData {
+fn decorative_project() -> patiocnc_core::ProjectData {
     let mut d = project(Some(5.25), true);
     d.stock.w = 150.0;
     d.stock.h = 110.0;
@@ -307,8 +307,8 @@ fn decorative_project() -> putiacnc_core::ProjectData {
     d
 }
 
-fn report_metrics(out: &putiacnc_core::Output) {
-    let distance = |m: &putiacnc_core::moves::Move| {
+fn report_metrics(out: &patiocnc_core::Output) {
+    let distance = |m: &patiocnc_core::moves::Move| {
         (m.to[0] - m.from[0])
             .hypot(m.to[1] - m.from[1])
             .hypot(m.to[2] - m.from[2])
@@ -350,7 +350,7 @@ fn mixed_width_decoration_with_an_island_and_flat_floor() {
         .events
         .iter()
         .filter_map(|event| {
-            if let putiacnc_core::program::Event::ToolChange { tool } = event {
+            if let patiocnc_core::program::Event::ToolChange { tool } = event {
                 Some(tool.id.as_str())
             } else {
                 None
@@ -358,7 +358,7 @@ fn mixed_width_decoration_with_an_island_and_flat_floor() {
         })
         .collect();
     assert_eq!(tool_changes, [d.ops[0].p.tool2.as_deref().unwrap(), "v90"]);
-    let replay = putiacnc_core::replay::replay(&out.lines, &d);
+    let replay = patiocnc_core::replay::replay(&out.lines, &d);
     assert!(replay.moves.iter().any(|m| m.alt && m.cut));
     assert!(replay.moves.iter().any(|m| !m.alt
         && m.cut
@@ -524,7 +524,7 @@ fn the_diamond_is_roughed_shallow_and_engraved_in_one_medial_traverse() {
         shapes::new_poly(&[[20., 40.], [45., 32.], [70., 40.], [45., 48.]], true, 1).unwrap();
 
     let out = generate(&d, Units::Metric).unwrap();
-    let moves = putiacnc_core::replay::replay(&out.lines, &d).moves;
+    let moves = patiocnc_core::replay::replay(&out.lines, &d).moves;
     let first_finish = moves.iter().position(|m| m.cut && !m.alt).unwrap();
     assert!(moves[..first_finish]
         .iter()
@@ -534,7 +534,7 @@ fn the_diamond_is_roughed_shallow_and_engraved_in_one_medial_traverse() {
     // The full-depth cut climbs to both original tips along the same route.
     // Separate floor cleanup paths cannot satisfy this check.
     let medial = moves[first_finish..].split(|m| !m.cut).any(|run| {
-        let on_spine = |m: &&putiacnc_core::moves::Move| (m.to[1] - 40.).abs() < 0.002;
+        let on_spine = |m: &&patiocnc_core::moves::Move| (m.to[1] - 40.).abs() < 0.002;
         let points: Vec<_> = run.iter().filter(on_spine).map(|m| m.to).collect();
         points.iter().any(|p| p[0] < 20.01 && p[2].abs() < 0.02)
             && points.iter().any(|p| p[0] > 69.99 && p[2].abs() < 0.02)
@@ -629,7 +629,7 @@ fn the_clearing_stepdown_is_independent_and_capped_by_the_end_mill() {
 
 #[test]
 fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
-    use putiacnc_core::{pieces, replay::replay, setupsheet, summary};
+    use patiocnc_core::{pieces, replay::replay, setupsheet, summary};
 
     let mut d = project(Some(2.0), true);
     d.ops[0].p.flat_stock = Some(1.0);
@@ -643,7 +643,7 @@ fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
         .events
         .iter()
         .filter_map(|event| match event {
-            putiacnc_core::program::Event::ToolChange { tool } => Some(tool.id.as_str()),
+            patiocnc_core::program::Event::ToolChange { tool } => Some(tool.id.as_str()),
             _ => None,
         })
         .collect();
@@ -689,7 +689,7 @@ fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
     assert!((sample(&sim, 22.4) + 2.0).abs() < 0.10);
 
     let json = serde_json::to_string(&d).unwrap();
-    let saved: putiacnc_core::ProjectData = serde_json::from_str(&json).unwrap();
+    let saved: patiocnc_core::ProjectData = serde_json::from_str(&json).unwrap();
     assert_eq!(saved.ops[0].p.flat_pass, Some(0.6));
     assert_eq!(saved.ops[0].p.flat_stock, Some(1.0));
 
@@ -704,7 +704,7 @@ fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
 
 #[test]
 fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
-    use putiacnc_core::{model::Operation, program::Event, split};
+    use patiocnc_core::{model::Operation, program::Event, split};
 
     let mut d = project(Some(2.0), true);
     let mill = d
@@ -715,7 +715,7 @@ fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
     mill.name = "Clearing end mill".into();
     let mill = mill.clone();
     let mut before = shapes::default_op_params(&mill.id);
-    before.kind = putiacnc_core::opkind::OpKind::Online;
+    before.kind = patiocnc_core::opkind::OpKind::Online;
     before.depth = 1.0;
     d.ops.insert(
         0,

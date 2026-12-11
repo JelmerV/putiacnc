@@ -4,8 +4,8 @@ use crate::icons::{small_icon_button, small_toggle_button, Icon};
 use crate::panels::dv_w;
 use crate::widgets::Tip;
 use eframe::egui::{self, Ui};
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::shapes;
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::shapes;
 
 use super::long_name_r;
 use super::placement::placement_fields;
@@ -21,7 +21,7 @@ pub(super) enum GroupAct {
 /// The imported files (drawings and the 3D model) with their position and size, and what can be done with them.
 pub(super) fn imports_section(
     ui: &mut Ui,
-    d: &mut putiacnc_core::model::ProjectData,
+    d: &mut patiocnc_core::model::ProjectData,
     _sel: &std::collections::BTreeSet<u64>,
     act: &mut Option<(Option<i64>, GroupAct)>,
     changed: &mut bool,
@@ -94,12 +94,12 @@ pub(super) fn imports_section(
                     .tip(tr("The drawing becomes a part: duplicate or mirror it, and every copy changes when the part is edited")).clicked() {
                     let sel: std::collections::BTreeSet<u64> = d.loops.iter().filter(|l| l.grp == Some(g.id)).map(|l| l.id).collect();
                     let name = std::path::Path::new(&g.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| g.name.clone());
-                    if putiacnc_core::parts::make_part(d, &sel, &name).is_some() { *changed = true; }
+                    if patiocnc_core::parts::make_part(d, &sel, &name).is_some() { *changed = true; }
                 }
             });
             if let Some(nb) = placement_fields(ui, egui::Id::new(("grp", g.id)), b, zero, false, lock_now) {
                 let new = [nb[0], nb[1], nb[0] + nb[2], nb[1] + nb[3]];
-                let mut refs: Vec<&mut putiacnc_core::model::LoopData> = d.loops.iter_mut().filter(|l| l.grp == Some(g.id)).collect();
+                let mut refs: Vec<&mut patiocnc_core::model::LoopData> = d.loops.iter_mut().filter(|l| l.grp == Some(g.id)).collect();
                 shapes::fit_to_bbox(&mut refs, b, new);
                 *changed = true;
             }
@@ -108,7 +108,7 @@ pub(super) fn imports_section(
                 let k = (sw / w).min(sh / h).min(1.0);
                 let (nw, nh) = (w * k, h * k);
                 let new = [(sw - nw) / 2.0, (sh - nh) / 2.0, (sw + nw) / 2.0, (sh + nh) / 2.0];
-                let mut refs: Vec<&mut putiacnc_core::model::LoopData> = d.loops.iter_mut().filter(|l| l.grp == Some(g.id)).collect();
+                let mut refs: Vec<&mut patiocnc_core::model::LoopData> = d.loops.iter_mut().filter(|l| l.grp == Some(g.id)).collect();
                 shapes::fit_to_bbox(&mut refs, b, new);
                 *changed = true;
             }

@@ -79,7 +79,7 @@ For engineering standards, golden immutability rules, reproducible benchmarks, a
 
 ```sh
 cargo run --locked --release --example bench_baseline -- --runs 5 --json /tmp/bench-baseline.json
-cargo test --locked --release -p putiacnc-gui perf:: -- --nocapture
+cargo test --locked --release -p patiocnc-gui perf:: -- --nocapture
 ```
 
 Push to an open PR to start the checks automatically, or dispatch them for a
@@ -144,7 +144,7 @@ sequence when the test can shrink the failure.
 ```sh
 SEED=N cargo test --locked --release --test integration random_projects::one_seed -- --ignored --exact --nocapture
 COUNT=1 SEED=N cargo test --locked --release --test integration hostile::thousands_of_hostile_projects -- --ignored --exact --nocapture
-COUNT=1 SEED=N cargo test --locked --release -p putiacnc-gui fuzz::many_random_sequences_of_actions -- --ignored --exact --nocapture
+COUNT=1 SEED=N cargo test --locked --release -p patiocnc-gui fuzz::many_random_sequences_of_actions -- --ignored --exact --nocapture
 ```
 
 The combined diagnostics and screenshot artifacts are kept for 14 days.

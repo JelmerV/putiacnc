@@ -1,226 +1,226 @@
-//! Start-up and screenshot scene hooks (`PUTIACNC_*` environment variables).
+//! Start-up and screenshot scene hooks (`PATIOCNC_*` environment variables).
 //!
-//! All `PUTIACNC_*` variables read at start-up in `main.rs` and `gui/src/app/` live here so `App::new`
+//! All `PATIOCNC_*` variables read at start-up in `main.rs` and `gui/src/app/` live here so `App::new`
 //! stays pure and tests never pick up ambient screenshot hooks. `main()` reads [`Scenes::from_env`]
 //! once and passes it to [`App::with`]; `App::new` passes [`Scenes::default`].
 
 use crate::app::{Action, App, ExportTab, Mode, Step, ToolWin};
 use crate::machmgr::MachTab;
-use putiacnc_core::shapes;
+use patiocnc_core::shapes;
 
-/// Start-up overrides and screenshot scenes read from `PUTIACNC_*` environment variables.
+/// Start-up overrides and screenshot scenes read from `PATIOCNC_*` environment variables.
 ///
 /// Every field defaults to `None` / `false` / empty so [`Scenes::default`] is a no-op.
 #[derive(Default, Clone, Debug)]
 pub struct Scenes {
-    /// `PUTIACNC_WIN=WxH`: explicit initial window size (disables saved position/maximized restore).
+    /// `PATIOCNC_WIN=WxH`: explicit initial window size (disables saved position/maximized restore).
     pub win: Option<[f32; 2]>,
-    /// `PUTIACNC_PRINT_VERSION_INFO`: print "Copy system info" on the first GL frame.
+    /// `PATIOCNC_PRINT_VERSION_INFO`: print "Copy system info" on the first GL frame.
     pub print_version_info: bool,
 
     // --- Preferences / session overrides ---
-    /// `PUTIACNC_LANG`: override UI language code (e.g. `en`, `it`, `pseudo`).
+    /// `PATIOCNC_LANG`: override UI language code (e.g. `en`, `it`, `pseudo`).
     pub lang: Option<String>,
-    /// `PUTIACNC_UNITS=in|mm`: override display units (`Some(true)` = inches, `Some(false)` = mm).
+    /// `PATIOCNC_UNITS=in|mm`: override display units (`Some(true)` = inches, `Some(false)` = mm).
     pub units: Option<bool>,
-    /// `PUTIACNC_FRACTIONS=1|0`: override fractional-inch display.
+    /// `PATIOCNC_FRACTIONS=1|0`: override fractional-inch display.
     pub fractions: Option<bool>,
-    /// `PUTIACNC_SPEED_UNIT=n`: speed unit index (0–2 mm, 3–5 inches) and matching display units.
+    /// `PATIOCNC_SPEED_UNIT=n`: speed unit index (0–2 mm, 3–5 inches) and matching display units.
     pub speed_unit: Option<usize>,
 
     // --- Generation / check runtime hooks ---
-    /// `PUTIACNC_STALE_DEMO=k`: once the first toolpath finishes, edit operation `k` and stall the next generation.
+    /// `PATIOCNC_STALE_DEMO=k`: once the first toolpath finishes, edit operation `k` and stall the next generation.
     pub stale_demo: Option<usize>,
-    /// `PUTIACNC_DEBUG_CHECKS`: print a summary of toolpath check findings to stderr.
+    /// `PATIOCNC_DEBUG_CHECKS`: print a summary of toolpath check findings to stderr.
     pub debug_checks: bool,
-    /// `PUTIACNC_CHECK_SHOW=n`: press "Show in 3D" on check finding `n` once checks finish.
+    /// `PATIOCNC_CHECK_SHOW=n`: press "Show in 3D" on check finding `n` once checks finish.
     pub check_show: Option<usize>,
 
     // --- Initial panel / tab / dialog flags applied before opening `arg` ---
-    /// `PUTIACNC_OP_SEL=1,2`: pre-selected operation ids in the right panel.
+    /// `PATIOCNC_OP_SEL=1,2`: pre-selected operation ids in the right panel.
     pub op_sel: Vec<i64>,
-    /// `PUTIACNC_SHOW_HISTORY[=demo]`: open the History window (`=demo` also records three demo edits).
+    /// `PATIOCNC_SHOW_HISTORY[=demo]`: open the History window (`=demo` also records three demo edits).
     pub show_history: Option<String>,
-    /// `PUTIACNC_SHOW_CHECKS`: open the Warnings / checks window.
+    /// `PATIOCNC_SHOW_CHECKS`: open the Warnings / checks window.
     pub show_checks: bool,
-    /// `PUTIACNC_SHOW_TIME`: open the Estimated time window.
+    /// `PATIOCNC_SHOW_TIME`: open the Estimated time window.
     pub show_time: bool,
-    /// `PUTIACNC_TAB_GCODE`: select the G-code tab of `Export`'s panel (in `Export`, unless `PUTIACNC_STEP` says otherwise).
+    /// `PATIOCNC_TAB_GCODE`: select the G-code tab of `Export`'s panel (in `Export`, unless `PATIOCNC_STEP` says otherwise).
     pub tab_gcode: bool,
-    /// `PUTIACNC_TAB_NOTES`: select the Notes tab of `Export`'s panel (in `Export`, unless `PUTIACNC_STEP` says otherwise).
+    /// `PATIOCNC_TAB_NOTES`: select the Notes tab of `Export`'s panel (in `Export`, unless `PATIOCNC_STEP` says otherwise).
     pub tab_notes: bool,
-    /// `PUTIACNC_SHOW_EXPORT`: open the Export G-code window.
+    /// `PATIOCNC_SHOW_EXPORT`: open the Export G-code window.
     pub show_export: bool,
-    /// `PUTIACNC_EXPORT_SPLIT=tool|operation`: initial split choice in the Export window.
+    /// `PATIOCNC_EXPORT_SPLIT=tool|operation`: initial split choice in the Export window.
     pub export_split: Option<String>,
-    /// `PUTIACNC_MACH_TAB=machine|post|rack`: initial tab of the Machines window.
+    /// `PATIOCNC_MACH_TAB=machine|post|rack`: initial tab of the Machines window.
     pub mach_tab: Option<MachTab>,
-    /// `PUTIACNC_HIDE=left,right,machine,toolpaths`: hide side panels, machine area, or toolpaths.
+    /// `PATIOCNC_HIDE=left,right,machine,toolpaths`: hide side panels, machine area, or toolpaths.
     pub hide: Option<String>,
-    /// `PUTIACNC_SHOW_CONFIRM`: mark project modified and open the unsaved-changes quit prompt.
+    /// `PATIOCNC_SHOW_CONFIRM`: mark project modified and open the unsaved-changes quit prompt.
     pub show_confirm: bool,
-    /// `PUTIACNC_STEP=design|operations|export`: the step of the workflow.
+    /// `PATIOCNC_STEP=design|operations|export`: the step of the workflow.
     pub step: Option<String>,
-    /// `PUTIACNC_OPS_SPLIT`: the 3D preview beside the drawing in `Operations` (in `Operations`, unless `PUTIACNC_STEP` says otherwise).
+    /// `PATIOCNC_OPS_SPLIT`: the 3D preview beside the drawing in `Operations` (in `Operations`, unless `PATIOCNC_STEP` says otherwise).
     pub ops_split: bool,
-    /// `PUTIACNC_PART=n`: stock piece shown in the 3D view (0 = main stock, 1+ = plug pieces).
+    /// `PATIOCNC_PART=n`: stock piece shown in the 3D view (0 = main stock, 1+ = plug pieces).
     pub part: Option<usize>,
-    /// `PUTIACNC_GCODE_PART=n`: stock piece shown in the G-code tab.
+    /// `PATIOCNC_GCODE_PART=n`: stock piece shown in the G-code tab.
     pub gcode_part: Option<usize>,
-    /// `PUTIACNC_PLAY=f`: initial 3D playback position (`0..=1`, or `-n` for the n-th pause).
+    /// `PATIOCNC_PLAY=f`: initial 3D playback position (`0..=1`, or `-n` for the n-th pause).
     pub play: Option<f64>,
-    /// `PUTIACNC_GCODE_LINE=n`: 1-based line in the G-code tab to jump to once generated.
+    /// `PATIOCNC_GCODE_LINE=n`: 1-based line in the G-code tab to jump to once generated.
     pub gcode_line: Option<usize>,
-    /// `PUTIACNC_SPEED=i`: initial 3D playback speed index.
+    /// `PATIOCNC_SPEED=i`: initial 3D playback speed index.
     pub speed: Option<usize>,
-    /// `PUTIACNC_SHOW_TOOLS`: open the Tool library window.
+    /// `PATIOCNC_SHOW_TOOLS`: open the Tool library window.
     pub show_tools: bool,
-    /// `PUTIACNC_TOOL_QUERY=text`: initial search query in the Tool library window.
+    /// `PATIOCNC_TOOL_QUERY=text`: initial search query in the Tool library window.
     pub tool_query: Option<String>,
-    /// `PUTIACNC_OBJ_QUERY=text`: initial search query in the Objects panel.
+    /// `PATIOCNC_OBJ_QUERY=text`: initial search query in the Objects panel.
     pub obj_query: Option<String>,
-    /// `PUTIACNC_TOOL_SEL=text|id:<id>`: select a tool by name substring or exact id.
+    /// `PATIOCNC_TOOL_SEL=text|id:<id>`: select a tool by name substring or exact id.
     pub tool_sel: Option<String>,
-    /// `PUTIACNC_SHOW_MACHINES`: open the Machines window.
+    /// `PATIOCNC_SHOW_MACHINES`: open the Machines window.
     pub show_machines: bool,
-    /// `PUTIACNC_MACH_SEL=text`: select the first machine whose name contains `text`.
+    /// `PATIOCNC_MACH_SEL=text`: select the first machine whose name contains `text`.
     pub mach_sel: Option<String>,
-    /// `PUTIACNC_TEST_POST`: open the Machines window on the Post tab with Test post open.
+    /// `PATIOCNC_TEST_POST`: open the Machines window on the Post tab with Test post open.
     pub test_post: bool,
-    /// `PUTIACNC_IMPORT_MACHINE=path`: open the Import machine window for that `.putiamachine` file.
+    /// `PATIOCNC_IMPORT_MACHINE=path`: open the Import machine window for that `.patiomachine` file.
     pub import_machine: Option<String>,
-    /// `PUTIACNC_SHOW_NEST`: open the Nesting tool window.
+    /// `PATIOCNC_SHOW_NEST`: open the Nesting tool window.
     pub show_nest: bool,
-    /// `PUTIACNC_SHOW_UPDATE`: open the Check for updates window.
+    /// `PATIOCNC_SHOW_UPDATE`: open the Check for updates window.
     pub show_update: bool,
 
     // --- Hooks applied after opening `arg` ---
-    /// `PUTIACNC_IMPORT2=path`: import a second file (bitmap, 3D model, or drawing) after opening `arg`.
+    /// `PATIOCNC_IMPORT2=path`: import a second file (bitmap, 3D model, or drawing) after opening `arg`.
     pub import2: Option<String>,
-    /// `PUTIACNC_TRACE_MODE=centre`: switch bitmap trace mode to centerline.
+    /// `PATIOCNC_TRACE_MODE=centre`: switch bitmap trace mode to centerline.
     pub trace_mode: Option<String>,
-    /// `PUTIACNC_RELIEF`: add a default relief operation when a relief heightmap is present.
+    /// `PATIOCNC_RELIEF`: add a default relief operation when a relief heightmap is present.
     pub relief: bool,
-    /// `PUTIACNC_DEMO_EDITS`: record three named demo edits without opening the History window.
+    /// `PATIOCNC_DEMO_EDITS`: record three named demo edits without opening the History window.
     pub demo_edits: bool,
-    /// `PUTIACNC_SHOW_COMPARE`: open the Compare with saved file window.
+    /// `PATIOCNC_SHOW_COMPARE`: open the Compare with saved file window.
     pub show_compare: bool,
-    /// `PUTIACNC_SELECT_ALL`: select every shape.
+    /// `PATIOCNC_SELECT_ALL`: select every shape.
     pub select_all: bool,
-    /// `PUTIACNC_EDIT_PART=1`: open the first Part instance in the Part editor (Design).
+    /// `PATIOCNC_EDIT_PART=1`: open the first Part instance in the Part editor (Design).
     pub edit_part: bool,
-    /// `PUTIACNC_FEATURE=id`: select the Part shape with this id in `Operations`, picked on every instance.
+    /// `PATIOCNC_FEATURE=id`: select the Part shape with this id in `Operations`, picked on every instance.
     pub feature: Option<u64>,
-    /// `PUTIACNC_CTX_MENU=x,y`: open the canvas right-click menu at screen position `(x, y)`.
+    /// `PATIOCNC_CTX_MENU=x,y`: open the canvas right-click menu at screen position `(x, y)`.
     pub ctx_menu: Option<[f32; 2]>,
-    /// `PUTIACNC_SELECT=i,j,...`: select shapes by 0-based index.
+    /// `PATIOCNC_SELECT=i,j,...`: select shapes by 0-based index.
     pub select: Option<Vec<usize>>,
-    /// `PUTIACNC_DELETE_ASK`: trigger Delete on the selection to show its confirmation prompt.
+    /// `PATIOCNC_DELETE_ASK`: trigger Delete on the selection to show its confirmation prompt.
     pub delete_ask: bool,
-    /// `PUTIACNC_ROTATE`: enter interactive rotate mode for the current selection.
+    /// `PATIOCNC_ROTATE`: enter interactive rotate mode for the current selection.
     pub rotate: bool,
-    /// `PUTIACNC_SELECT_ONE`: select only shape 0.
+    /// `PATIOCNC_SELECT_ONE`: select only shape 0.
     pub select_one: bool,
-    /// `PUTIACNC_ALIGN`: open the Align tool window without changing selection.
+    /// `PATIOCNC_ALIGN`: open the Align tool window without changing selection.
     pub align: bool,
-    /// `PUTIACNC_SHOW_SHORTCUTS`: open the Keyboard shortcuts window.
+    /// `PATIOCNC_SHOW_SHORTCUTS`: open the Keyboard shortcuts window.
     pub show_shortcuts: bool,
-    /// `PUTIACNC_SHOW_ABOUT`: open the About window.
+    /// `PATIOCNC_SHOW_ABOUT`: open the About window.
     pub show_about: bool,
-    /// `PUTIACNC_SHOW_PREFS`: open the Preferences window.
+    /// `PATIOCNC_SHOW_PREFS`: open the Preferences window.
     pub show_prefs: bool,
-    /// `PUTIACNC_SHOW_SETUP_IMPORT=file`: open the Import app setup window with that setup backup.
+    /// `PATIOCNC_SHOW_SETUP_IMPORT=file`: open the Import app setup window with that setup backup.
     pub show_setup_import: Option<String>,
-    /// `PUTIACNC_SHOW_ARRAY`: open the Array tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_ARRAY`: open the Array tool window with all shapes selected.
     pub show_array: bool,
-    /// `PUTIACNC_ARRAY_PATH=i`: set Array-along-path mode using shape `i` as the path and shape 0 selected.
+    /// `PATIOCNC_ARRAY_PATH=i`: set Array-along-path mode using shape `i` as the path and shape 0 selected.
     pub array_path: Option<usize>,
-    /// `PUTIACNC_SHOW_CORNERS`: open the Corners tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_CORNERS`: open the Corners tool window with all shapes selected.
     pub show_corners: bool,
-    /// `PUTIACNC_SHOW_BOX[=dogbone]`: open the Box generator window (`=dogbone` enables dogbones).
+    /// `PATIOCNC_SHOW_BOX[=dogbone]`: open the Box generator window (`=dogbone` enables dogbones).
     pub show_box: Option<String>,
-    /// `PUTIACNC_SHOW_FINGERS`: open the Finger joints window with all shapes selected.
+    /// `PATIOCNC_SHOW_FINGERS`: open the Finger joints window with all shapes selected.
     pub show_fingers: bool,
-    /// `PUTIACNC_SHOW_COMBINE`: open the Combine tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_COMBINE`: open the Combine tool window with all shapes selected.
     pub show_combine: bool,
-    /// `PUTIACNC_SHOW_CLEAN`: open the Clean up tool window.
+    /// `PATIOCNC_SHOW_CLEAN`: open the Clean up tool window.
     pub show_clean: bool,
-    /// `PUTIACNC_SHOW_ALIGN`: open the Align tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_ALIGN`: open the Align tool window with all shapes selected.
     pub show_align: bool,
-    /// `PUTIACNC_SHOW_RELIEFGEN`: open the Relief generator window with all shapes selected.
+    /// `PATIOCNC_SHOW_RELIEFGEN`: open the Relief generator window with all shapes selected.
     pub show_reliefgen: bool,
-    /// `PUTIACNC_SHOW_OFFSET`: open the Offset tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_OFFSET`: open the Offset tool window with all shapes selected.
     pub show_offset: bool,
-    /// `PUTIACNC_DESELECT`: clear the selection after opening any tool window above.
+    /// `PATIOCNC_DESELECT`: clear the selection after opening any tool window above.
     pub deselect: bool,
-    /// `PUTIACNC_APPLY_NOTHING=array|combine|corners`: open a tool on a no-op case and run Apply once.
+    /// `PATIOCNC_APPLY_NOTHING=array|combine|corners`: open a tool on a no-op case and run Apply once.
     pub apply_nothing: Option<String>,
-    /// `PUTIACNC_POLYGON[=ring|point]`: add sample polygons/rings/points and activate Polygon or Point mode.
+    /// `PATIOCNC_POLYGON[=ring|point]`: add sample polygons/rings/points and activate Polygon or Point mode.
     pub polygon: Option<String>,
-    /// `PUTIACNC_SHOW_TEXT=text`: open the Text tool window with the given text.
+    /// `PATIOCNC_SHOW_TEXT=text`: open the Text tool window with the given text.
     pub show_text: Option<String>,
-    /// `PUTIACNC_TEXT_FONT=label`: select a font by label in the Text tool window.
+    /// `PATIOCNC_TEXT_FONT=label`: select a font by label in the Text tool window.
     pub text_font: Option<String>,
-    /// `PUTIACNC_TEXT_SHAPE=inside|outside`: flow text along the first closed shape on that side.
+    /// `PATIOCNC_TEXT_SHAPE=inside|outside`: flow text along the first closed shape on that side.
     pub text_shape: Option<String>,
-    /// `PUTIACNC_TEXT_DEG=deg`: start angle for text on a shape.
+    /// `PATIOCNC_TEXT_DEG=deg`: start angle for text on a shape.
     pub text_deg: Option<f64>,
-    /// `PUTIACNC_TEXT_IN`: face letters inward when flowing text along a shape.
+    /// `PATIOCNC_TEXT_IN`: face letters inward when flowing text along a shape.
     pub text_in: bool,
-    /// `PUTIACNC_TEXT_PLACE`: place the text immediately and close the Text window.
+    /// `PATIOCNC_TEXT_PLACE`: place the text immediately and close the Text window.
     pub text_place: bool,
-    /// `PUTIACNC_PLACE_TEXT=text`: place a rotated sample text onto the drawing.
+    /// `PATIOCNC_PLACE_TEXT=text`: place a rotated sample text onto the drawing.
     pub place_text: Option<String>,
-    /// `PUTIACNC_PLACE_AT=x,y`: position in mm for `PUTIACNC_PLACE_TEXT`.
+    /// `PATIOCNC_PLACE_AT=x,y`: position in mm for `PATIOCNC_PLACE_TEXT`.
     pub place_at: Option<[f64; 2]>,
-    /// `PUTIACNC_EDIT_TEXT`: reopen the just-placed text for editing.
+    /// `PATIOCNC_EDIT_TEXT`: reopen the just-placed text for editing.
     pub edit_text: bool,
-    /// `PUTIACNC_DYN=x,y`: show the dynamic input box in Ellipse mode at screen `(x, y)`.
+    /// `PATIOCNC_DYN=x,y`: show the dynamic input box in Ellipse mode at screen `(x, y)`.
     pub dyn_in: Option<[f32; 2]>,
-    /// `PUTIACNC_NODE_EDIT=i`: enter point-editing mode on shape `i` with points 0 and 1 selected.
+    /// `PATIOCNC_NODE_EDIT=i`: enter point-editing mode on shape `i` with points 0 and 1 selected.
     pub node_edit: Option<usize>,
-    /// `PUTIACNC_TAB_EDIT`: enter manual tab placement mode.
+    /// `PATIOCNC_TAB_EDIT`: enter manual tab placement mode.
     pub tab_edit: bool,
 
     // --- Start-up showcase hooks previously in `main.rs` ---
-    /// `PUTIACNC_SHOW_CRASH`: display a sample crash-report banner with an *Open folder* button.
+    /// `PATIOCNC_SHOW_CRASH`: display a sample crash-report banner with an *Open folder* button.
     pub show_crash: bool,
-    /// `PUTIACNC_SHOW_ERR[=warning|info]`: display a sample banner message (error unless `warning`/`info`).
+    /// `PATIOCNC_SHOW_ERR[=warning|info]`: display a sample banner message (error unless `warning`/`info`).
     pub show_err: Option<String>,
-    /// `PUTIACNC_OP=n`: activate 1-based operation `n`, select its shapes, and collapse every other operation.
+    /// `PATIOCNC_OP=n`: activate 1-based operation `n`, select its shapes, and collapse every other operation.
     pub op: Option<usize>,
-    /// `PUTIACNC_COLLAPSE=1,2`: collapse 1-based operations by position.
+    /// `PATIOCNC_COLLAPSE=1,2`: collapse 1-based operations by position.
     pub collapse: Vec<usize>,
-    /// `PUTIACNC_SHOW_SETUP[=again]`: open the Setup assistant (`=again` as from the Help menu).
+    /// `PATIOCNC_SHOW_SETUP[=again]`: open the Setup assistant (`=again` as from the Help menu).
     pub show_setup: Option<String>,
-    /// `PUTIACNC_SETUP_INCHES`: select inches inside the Setup assistant.
+    /// `PATIOCNC_SETUP_INCHES`: select inches inside the Setup assistant.
     pub setup_inches: bool,
-    /// `PUTIACNC_SETUP_PICK=i`: pick catalogue machine `i` inside the Setup assistant.
+    /// `PATIOCNC_SETUP_PICK=i`: pick catalogue machine `i` inside the Setup assistant.
     pub setup_pick: Option<usize>,
-    /// `PUTIACNC_SETUP_STEP=n`: start the Setup assistant on step `n`.
+    /// `PATIOCNC_SETUP_STEP=n`: start the Setup assistant on step `n`.
     pub setup_step: Option<usize>,
-    /// `PUTIACNC_SKIP_SETUP`: suppress the automatic first-run Setup assistant.
+    /// `PATIOCNC_SKIP_SETUP`: suppress the automatic first-run Setup assistant.
     pub skip_setup: bool,
-    /// `PUTIACNC_SHOW_PHOTO=path`: open the Photo V-carve import dialog for `path`.
+    /// `PATIOCNC_SHOW_PHOTO=path`: open the Photo V-carve import dialog for `path`.
     pub show_photo: Option<String>,
-    /// `PUTIACNC_SHOW_PICCHOICE=path`: open the picture-import choice dialog for `path`.
+    /// `PATIOCNC_SHOW_PICCHOICE=path`: open the picture-import choice dialog for `path`.
     pub show_picchoice: Option<String>,
-    /// `PUTIACNC_NO_PATHS`: hide toolpath lines (in 2D/3D).
+    /// `PATIOCNC_NO_PATHS`: hide toolpath lines (in 2D/3D).
     pub no_paths: bool,
-    /// `PUTIACNC_SHOW_TOUR=n`: open the Quick tour at step `n`.
+    /// `PATIOCNC_SHOW_TOUR=n`: open the Quick tour at step `n`.
     pub show_tour: Option<usize>,
-    /// `PUTIACNC_SHOW_SAMPLE[=box|relief|shaped|oval]`: load a built-in sample project at start.
+    /// `PATIOCNC_SHOW_SAMPLE[=box|relief|shaped|oval]`: load a built-in sample project at start.
     pub show_sample: Option<String>,
-    /// `PUTIACNC_AIR`: mark every operation of the loaded sample as an air cut.
+    /// `PATIOCNC_AIR`: mark every operation of the loaded sample as an air cut.
     pub air: bool,
-    /// `PUTIACNC_SHOW_REST[=narrow]`: build a rest-machining pocket demo (`=narrow` omits the small tool).
+    /// `PATIOCNC_SHOW_REST[=narrow]`: build a rest-machining pocket demo (`=narrow` omits the small tool).
     pub show_rest: Option<String>,
-    /// `PUTIACNC_SHOW_SURFACE[=add]`: open the Surface window, or with `=add` add surfacing to the project.
+    /// `PATIOCNC_SHOW_SURFACE[=add]`: open the Surface window, or with `=add` add surfacing to the project.
     pub show_surface: Option<String>,
 }
 
 impl Scenes {
-    /// Puts the window in the step `PUTIACNC_STEP` / `PUTIACNC_OPS_SPLIT` ask for (nothing when neither is set). Also run after a
+    /// Puts the window in the step `PATIOCNC_STEP` / `PATIOCNC_OPS_SPLIT` ask for (nothing when neither is set). Also run after a
     /// scene that loads a project, since loading a sample chooses its own step.
     pub(crate) fn apply_step(&self, ui: &mut crate::app::Chrome) {
         if self.ops_split {
@@ -243,21 +243,21 @@ impl Scenes {
             let (a, b) = v.split_once(',')?;
             Some([a.trim().parse::<f32>().ok()?, b.trim().parse::<f32>().ok()?])
         };
-        let win = var("PUTIACNC_WIN").and_then(|v| {
+        let win = var("PATIOCNC_WIN").and_then(|v| {
             let (w, h) = v.split_once('x')?;
             Some([w.parse::<f32>().ok()?, h.parse::<f32>().ok()?])
         });
-        let mach_tab = var("PUTIACNC_MACH_TAB").map(|v| match v.as_str() {
+        let mach_tab = var("PATIOCNC_MACH_TAB").map(|v| match v.as_str() {
             "post" => MachTab::Post,
             "rack" => MachTab::Rack,
             _ => MachTab::Machine,
         });
-        let op_sel = var("PUTIACNC_OP_SEL")
+        let op_sel = var("PATIOCNC_OP_SEL")
             .map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect())
             .unwrap_or_default();
         let select =
-            var("PUTIACNC_SELECT").map(|v| v.split(',').filter_map(|s| s.parse().ok()).collect());
-        let place_at = var("PUTIACNC_PLACE_AT")
+            var("PATIOCNC_SELECT").map(|v| v.split(',').filter_map(|s| s.parse().ok()).collect());
+        let place_at = var("PATIOCNC_PLACE_AT")
             .map(|s| {
                 s.split(',')
                     .filter_map(|t| t.parse::<f64>().ok())
@@ -265,109 +265,109 @@ impl Scenes {
             })
             .filter(|v| v.len() == 2)
             .map(|v| [v[0], v[1]]);
-        let collapse = var("PUTIACNC_COLLAPSE")
+        let collapse = var("PATIOCNC_COLLAPSE")
             .map(|v| v.split(',').filter_map(|s| s.parse().ok()).collect())
             .unwrap_or_default();
-        let show_tour = var("PUTIACNC_SHOW_TOUR").map(|v| v.parse().unwrap_or(0));
+        let show_tour = var("PATIOCNC_SHOW_TOUR").map(|v| v.parse().unwrap_or(0));
 
         Self {
             win,
-            print_version_info: flag("PUTIACNC_PRINT_VERSION_INFO"),
-            lang: var("PUTIACNC_LANG"),
-            units: var("PUTIACNC_UNITS").map(|u| u == "in"),
-            fractions: var("PUTIACNC_FRACTIONS").map(|u| u == "1"),
-            speed_unit: parse("PUTIACNC_SPEED_UNIT"),
-            stale_demo: parse("PUTIACNC_STALE_DEMO"),
-            debug_checks: flag("PUTIACNC_DEBUG_CHECKS"),
-            check_show: parse("PUTIACNC_CHECK_SHOW"),
+            print_version_info: flag("PATIOCNC_PRINT_VERSION_INFO"),
+            lang: var("PATIOCNC_LANG"),
+            units: var("PATIOCNC_UNITS").map(|u| u == "in"),
+            fractions: var("PATIOCNC_FRACTIONS").map(|u| u == "1"),
+            speed_unit: parse("PATIOCNC_SPEED_UNIT"),
+            stale_demo: parse("PATIOCNC_STALE_DEMO"),
+            debug_checks: flag("PATIOCNC_DEBUG_CHECKS"),
+            check_show: parse("PATIOCNC_CHECK_SHOW"),
             op_sel,
-            show_history: var("PUTIACNC_SHOW_HISTORY"),
-            show_checks: flag("PUTIACNC_SHOW_CHECKS"),
-            show_time: flag("PUTIACNC_SHOW_TIME"),
-            tab_gcode: flag("PUTIACNC_TAB_GCODE"),
-            tab_notes: flag("PUTIACNC_TAB_NOTES"),
-            show_export: flag("PUTIACNC_SHOW_EXPORT"),
-            export_split: var("PUTIACNC_EXPORT_SPLIT"),
+            show_history: var("PATIOCNC_SHOW_HISTORY"),
+            show_checks: flag("PATIOCNC_SHOW_CHECKS"),
+            show_time: flag("PATIOCNC_SHOW_TIME"),
+            tab_gcode: flag("PATIOCNC_TAB_GCODE"),
+            tab_notes: flag("PATIOCNC_TAB_NOTES"),
+            show_export: flag("PATIOCNC_SHOW_EXPORT"),
+            export_split: var("PATIOCNC_EXPORT_SPLIT"),
             mach_tab,
-            hide: var("PUTIACNC_HIDE"),
-            show_confirm: flag("PUTIACNC_SHOW_CONFIRM"),
-            step: var("PUTIACNC_STEP"),
-            ops_split: flag("PUTIACNC_OPS_SPLIT"),
-            part: parse("PUTIACNC_PART"),
-            gcode_part: parse("PUTIACNC_GCODE_PART"),
-            play: parse("PUTIACNC_PLAY"),
-            gcode_line: parse("PUTIACNC_GCODE_LINE"),
-            speed: parse("PUTIACNC_SPEED"),
-            show_tools: flag("PUTIACNC_SHOW_TOOLS"),
-            tool_query: var("PUTIACNC_TOOL_QUERY"),
-            obj_query: var("PUTIACNC_OBJ_QUERY"),
-            tool_sel: var("PUTIACNC_TOOL_SEL"),
-            show_machines: flag("PUTIACNC_SHOW_MACHINES"),
-            mach_sel: var("PUTIACNC_MACH_SEL"),
-            test_post: flag("PUTIACNC_TEST_POST"),
-            import_machine: var("PUTIACNC_IMPORT_MACHINE"),
-            show_nest: flag("PUTIACNC_SHOW_NEST"),
-            show_update: flag("PUTIACNC_SHOW_UPDATE"),
-            import2: var("PUTIACNC_IMPORT2"),
-            trace_mode: var("PUTIACNC_TRACE_MODE"),
-            relief: flag("PUTIACNC_RELIEF"),
-            demo_edits: flag("PUTIACNC_DEMO_EDITS"),
-            show_compare: flag("PUTIACNC_SHOW_COMPARE"),
-            select_all: flag("PUTIACNC_SELECT_ALL"),
-            edit_part: flag("PUTIACNC_EDIT_PART"),
-            feature: var("PUTIACNC_FEATURE").and_then(|v| v.trim().parse().ok()),
-            ctx_menu: parse_pair_f32("PUTIACNC_CTX_MENU"),
+            hide: var("PATIOCNC_HIDE"),
+            show_confirm: flag("PATIOCNC_SHOW_CONFIRM"),
+            step: var("PATIOCNC_STEP"),
+            ops_split: flag("PATIOCNC_OPS_SPLIT"),
+            part: parse("PATIOCNC_PART"),
+            gcode_part: parse("PATIOCNC_GCODE_PART"),
+            play: parse("PATIOCNC_PLAY"),
+            gcode_line: parse("PATIOCNC_GCODE_LINE"),
+            speed: parse("PATIOCNC_SPEED"),
+            show_tools: flag("PATIOCNC_SHOW_TOOLS"),
+            tool_query: var("PATIOCNC_TOOL_QUERY"),
+            obj_query: var("PATIOCNC_OBJ_QUERY"),
+            tool_sel: var("PATIOCNC_TOOL_SEL"),
+            show_machines: flag("PATIOCNC_SHOW_MACHINES"),
+            mach_sel: var("PATIOCNC_MACH_SEL"),
+            test_post: flag("PATIOCNC_TEST_POST"),
+            import_machine: var("PATIOCNC_IMPORT_MACHINE"),
+            show_nest: flag("PATIOCNC_SHOW_NEST"),
+            show_update: flag("PATIOCNC_SHOW_UPDATE"),
+            import2: var("PATIOCNC_IMPORT2"),
+            trace_mode: var("PATIOCNC_TRACE_MODE"),
+            relief: flag("PATIOCNC_RELIEF"),
+            demo_edits: flag("PATIOCNC_DEMO_EDITS"),
+            show_compare: flag("PATIOCNC_SHOW_COMPARE"),
+            select_all: flag("PATIOCNC_SELECT_ALL"),
+            edit_part: flag("PATIOCNC_EDIT_PART"),
+            feature: var("PATIOCNC_FEATURE").and_then(|v| v.trim().parse().ok()),
+            ctx_menu: parse_pair_f32("PATIOCNC_CTX_MENU"),
             select,
-            delete_ask: flag("PUTIACNC_DELETE_ASK"),
-            rotate: flag("PUTIACNC_ROTATE"),
-            select_one: flag("PUTIACNC_SELECT_ONE"),
-            align: flag("PUTIACNC_ALIGN"),
-            show_shortcuts: flag("PUTIACNC_SHOW_SHORTCUTS"),
-            show_about: flag("PUTIACNC_SHOW_ABOUT"),
-            show_prefs: flag("PUTIACNC_SHOW_PREFS"),
-            show_setup_import: var("PUTIACNC_SHOW_SETUP_IMPORT"),
-            show_array: flag("PUTIACNC_SHOW_ARRAY"),
-            array_path: parse("PUTIACNC_ARRAY_PATH"),
-            show_corners: flag("PUTIACNC_SHOW_CORNERS"),
-            show_box: var("PUTIACNC_SHOW_BOX"),
-            show_fingers: flag("PUTIACNC_SHOW_FINGERS"),
-            show_combine: flag("PUTIACNC_SHOW_COMBINE"),
-            show_clean: flag("PUTIACNC_SHOW_CLEAN"),
-            show_align: flag("PUTIACNC_SHOW_ALIGN"),
-            show_reliefgen: flag("PUTIACNC_SHOW_RELIEFGEN"),
-            show_offset: flag("PUTIACNC_SHOW_OFFSET"),
-            deselect: flag("PUTIACNC_DESELECT"),
-            apply_nothing: var("PUTIACNC_APPLY_NOTHING"),
-            polygon: var("PUTIACNC_POLYGON"),
-            show_text: var("PUTIACNC_SHOW_TEXT"),
-            text_font: var("PUTIACNC_TEXT_FONT"),
-            text_shape: var("PUTIACNC_TEXT_SHAPE"),
-            text_deg: parse("PUTIACNC_TEXT_DEG"),
-            text_in: flag("PUTIACNC_TEXT_IN"),
-            text_place: flag("PUTIACNC_TEXT_PLACE"),
-            place_text: var("PUTIACNC_PLACE_TEXT"),
+            delete_ask: flag("PATIOCNC_DELETE_ASK"),
+            rotate: flag("PATIOCNC_ROTATE"),
+            select_one: flag("PATIOCNC_SELECT_ONE"),
+            align: flag("PATIOCNC_ALIGN"),
+            show_shortcuts: flag("PATIOCNC_SHOW_SHORTCUTS"),
+            show_about: flag("PATIOCNC_SHOW_ABOUT"),
+            show_prefs: flag("PATIOCNC_SHOW_PREFS"),
+            show_setup_import: var("PATIOCNC_SHOW_SETUP_IMPORT"),
+            show_array: flag("PATIOCNC_SHOW_ARRAY"),
+            array_path: parse("PATIOCNC_ARRAY_PATH"),
+            show_corners: flag("PATIOCNC_SHOW_CORNERS"),
+            show_box: var("PATIOCNC_SHOW_BOX"),
+            show_fingers: flag("PATIOCNC_SHOW_FINGERS"),
+            show_combine: flag("PATIOCNC_SHOW_COMBINE"),
+            show_clean: flag("PATIOCNC_SHOW_CLEAN"),
+            show_align: flag("PATIOCNC_SHOW_ALIGN"),
+            show_reliefgen: flag("PATIOCNC_SHOW_RELIEFGEN"),
+            show_offset: flag("PATIOCNC_SHOW_OFFSET"),
+            deselect: flag("PATIOCNC_DESELECT"),
+            apply_nothing: var("PATIOCNC_APPLY_NOTHING"),
+            polygon: var("PATIOCNC_POLYGON"),
+            show_text: var("PATIOCNC_SHOW_TEXT"),
+            text_font: var("PATIOCNC_TEXT_FONT"),
+            text_shape: var("PATIOCNC_TEXT_SHAPE"),
+            text_deg: parse("PATIOCNC_TEXT_DEG"),
+            text_in: flag("PATIOCNC_TEXT_IN"),
+            text_place: flag("PATIOCNC_TEXT_PLACE"),
+            place_text: var("PATIOCNC_PLACE_TEXT"),
             place_at,
-            edit_text: flag("PUTIACNC_EDIT_TEXT"),
-            dyn_in: parse_pair_f32("PUTIACNC_DYN"),
-            node_edit: parse("PUTIACNC_NODE_EDIT"),
-            tab_edit: flag("PUTIACNC_TAB_EDIT"),
-            show_crash: flag("PUTIACNC_SHOW_CRASH"),
-            show_err: var("PUTIACNC_SHOW_ERR"),
-            op: parse("PUTIACNC_OP"),
+            edit_text: flag("PATIOCNC_EDIT_TEXT"),
+            dyn_in: parse_pair_f32("PATIOCNC_DYN"),
+            node_edit: parse("PATIOCNC_NODE_EDIT"),
+            tab_edit: flag("PATIOCNC_TAB_EDIT"),
+            show_crash: flag("PATIOCNC_SHOW_CRASH"),
+            show_err: var("PATIOCNC_SHOW_ERR"),
+            op: parse("PATIOCNC_OP"),
             collapse,
-            show_setup: var("PUTIACNC_SHOW_SETUP"),
-            setup_inches: flag("PUTIACNC_SETUP_INCHES"),
-            setup_pick: parse("PUTIACNC_SETUP_PICK"),
-            setup_step: parse("PUTIACNC_SETUP_STEP"),
-            skip_setup: flag("PUTIACNC_SKIP_SETUP"),
-            show_photo: var("PUTIACNC_SHOW_PHOTO"),
-            show_picchoice: var("PUTIACNC_SHOW_PICCHOICE"),
-            no_paths: flag("PUTIACNC_NO_PATHS"),
+            show_setup: var("PATIOCNC_SHOW_SETUP"),
+            setup_inches: flag("PATIOCNC_SETUP_INCHES"),
+            setup_pick: parse("PATIOCNC_SETUP_PICK"),
+            setup_step: parse("PATIOCNC_SETUP_STEP"),
+            skip_setup: flag("PATIOCNC_SKIP_SETUP"),
+            show_photo: var("PATIOCNC_SHOW_PHOTO"),
+            show_picchoice: var("PATIOCNC_SHOW_PICCHOICE"),
+            no_paths: flag("PATIOCNC_NO_PATHS"),
             show_tour,
-            show_sample: var("PUTIACNC_SHOW_SAMPLE"),
-            air: flag("PUTIACNC_AIR"),
-            show_rest: var("PUTIACNC_SHOW_REST"),
-            show_surface: var("PUTIACNC_SHOW_SURFACE"),
+            show_sample: var("PATIOCNC_SHOW_SAMPLE"),
+            air: flag("PATIOCNC_AIR"),
+            show_rest: var("PATIOCNC_SHOW_REST"),
+            show_surface: var("PATIOCNC_SHOW_SURFACE"),
         }
     }
 }
@@ -397,7 +397,7 @@ impl App {
             a.ui.win.export = true;
         }
         if let Some(v) = &s.export_split {
-            a.ui.export_split = putiacnc_core::split::Split::from_id(v);
+            a.ui.export_split = patiocnc_core::split::Split::from_id(v);
         }
         if let Some(tab) = s.mach_tab {
             a.libs.mach_tab = tab;
@@ -494,12 +494,12 @@ impl App {
             }
         }
         if s.trace_mode.as_deref() == Some("centre") {
-            a.tools.trace.opts.mode = putiacnc_core::bitmap::Mode::Centerline;
+            a.tools.trace.opts.mode = patiocnc_core::bitmap::Mode::Centerline;
         }
         if s.relief && a.doc.data().relief.is_some() {
             a.edit(None, |d| {
                 let mut p = shapes::default_op_params(&d.tools[0].id);
-                p.kind = putiacnc_core::opkind::OpKind::Relief;
+                p.kind = patiocnc_core::opkind::OpKind::Relief;
                 if let Some(t) = d.tools.iter().find(|t| t.shape == "ball") {
                     p.tool = t.id.clone();
                 }
@@ -516,7 +516,7 @@ impl App {
                 p.pass_depth = Some(2.0);
                 d.oid += 1;
                 let id = d.oid;
-                d.ops.push(putiacnc_core::model::Operation {
+                d.ops.push(patiocnc_core::model::Operation {
                     name: String::new(),
                     id,
                     p,
@@ -529,7 +529,7 @@ impl App {
         {
             let id0 = a.doc.data().loops[0].id;
             a.edit(None, |d| {
-                putiacnc_core::objects::set_name(d, &[id0], "Outer edge")
+                patiocnc_core::objects::set_name(d, &[id0], "Outer edge")
             });
             a.edit(None, |d| shapes::translate(&mut d.loops[0], 12.0, 0.0));
             if let Some(&op) = a.doc.data().loops[0].ops.first() {
@@ -698,9 +698,9 @@ impl App {
                 "corners" => {
                     let (kind, size) = (
                         if a.tools.corners.chamfer {
-                            putiacnc_core::shapes::CornerKind::Chamfer
+                            patiocnc_core::shapes::CornerKind::Chamfer
                         } else {
-                            putiacnc_core::shapes::CornerKind::Fillet
+                            patiocnc_core::shapes::CornerKind::Fillet
                         },
                         a.tools.corners.size,
                     );
@@ -762,7 +762,7 @@ impl App {
                 if let Some(p) = (0..a.doc.data().loops.len())
                     .find_map(|i| crate::text::shape_path(a.doc.data(), i))
                 {
-                    a.tools.text.flow = putiacnc_core::text::Flow::Shape;
+                    a.tools.text.flow = patiocnc_core::text::Flow::Shape;
                     a.tools.text.path = p;
                     a.tools.text.outside = side == "outside";
                     a.tools.text.sections.insert("layout".into());
@@ -770,7 +770,7 @@ impl App {
                         a.tools.text.arc_deg = v;
                     }
                     a.tools.text.arc_in = s.text_in;
-                    a.tools.text.align = putiacnc_core::text::Align::Center;
+                    a.tools.text.align = patiocnc_core::text::Align::Center;
                     if s.text_place {
                         crate::text::place(a);
                         a.tools.text.open = false;
@@ -825,7 +825,7 @@ impl App {
             let tabbed = a.edit(None, |d| {
                 let loops = d.loops.clone();
                 d.ops.iter_mut().find(|o| o.p.tabs).map(|o| {
-                    o.p.tab_pts = Some(putiacnc_core::shapes::auto_tabs(&loops, o.id, 4));
+                    o.p.tab_pts = Some(patiocnc_core::shapes::auto_tabs(&loops, o.id, 4));
                     o.id
                 })
             });
@@ -912,11 +912,11 @@ impl App {
         }
         if let Some(kind) = &s.show_sample {
             a.load_sample(match kind.as_str() {
-                "box" => putiacnc_core::sample::Kind::Box,
-                "relief" => putiacnc_core::sample::Kind::Relief,
-                "shaped" => putiacnc_core::sample::Kind::ShapedRelief,
-                "oval" => putiacnc_core::sample::Kind::Oval,
-                _ => putiacnc_core::sample::Kind::NamePlate,
+                "box" => patiocnc_core::sample::Kind::Box,
+                "relief" => patiocnc_core::sample::Kind::Relief,
+                "shaped" => patiocnc_core::sample::Kind::ShapedRelief,
+                "oval" => patiocnc_core::sample::Kind::Oval,
+                _ => patiocnc_core::sample::Kind::NamePlate,
             });
             s.apply_step(&mut a.ui);
             if s.air {
@@ -943,7 +943,7 @@ impl App {
                 (by(a, "6 mm flat end mill"), by(a, "2 mm flat end mill"))
             {
                 let mut p = shapes::default_op_params(&big);
-                p.kind = putiacnc_core::opkind::OpKind::Pocket;
+                p.kind = patiocnc_core::opkind::OpKind::Pocket;
                 p.depth = 4.0;
                 p.rest = Some(small);
                 let narrow = kind == "narrow";
@@ -954,7 +954,7 @@ impl App {
                     d.stock.w = 100.0;
                     d.stock.h = 80.0;
                     d.stock.t = 10.0;
-                    d.ops.push(putiacnc_core::model::Operation {
+                    d.ops.push(patiocnc_core::model::Operation {
                         name: String::new(),
                         id: 1,
                         p,
@@ -973,12 +973,12 @@ impl App {
         }
         if let Some(v) = &s.show_surface {
             if v == "add" {
-                if let Some(t) = putiacnc_core::surface::suggest_tool(&a.doc.data().tools).cloned()
+                if let Some(t) = patiocnc_core::surface::suggest_tool(&a.doc.data().tools).cloned()
                 {
                     a.edit(None, |d| {
-                        let _ = putiacnc_core::surface::add_surfacing(
+                        let _ = patiocnc_core::surface::add_surfacing(
                             d,
-                            &putiacnc_core::surface::defaults(&t, false),
+                            &patiocnc_core::surface::defaults(&t, false),
                         );
                     });
                 }
@@ -996,13 +996,13 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
-    fn extract_putiacnc_vars(text: &str) -> BTreeSet<String> {
+    fn extract_patiocnc_vars(text: &str) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let bytes = text.as_bytes();
         let mut i = 0;
-        while let Some(pos) = text[i..].find("PUTIACNC_") {
+        while let Some(pos) = text[i..].find("PATIOCNC_") {
             let start = i + pos;
-            let mut end = start + "PUTIACNC_".len();
+            let mut end = start + "PATIOCNC_".len();
             while end < bytes.len()
                 && (bytes[end].is_ascii_uppercase()
                     || bytes[end].is_ascii_digit()
@@ -1011,7 +1011,7 @@ mod tests {
                 end += 1;
             }
             let name = &text[start..end];
-            if name != "PUTIACNC_" && name != "PUTIACNC_SHOW_" {
+            if name != "PATIOCNC_" && name != "PATIOCNC_SHOW_" {
                 out.insert(name.to_string());
             }
             i = end;
@@ -1044,12 +1044,12 @@ mod tests {
             .split("#[cfg(test)]")
             .next()
             .unwrap_or(&scenes_src);
-        let in_scenes = extract_putiacnc_vars(prod_scenes);
+        let in_scenes = extract_patiocnc_vars(prod_scenes);
 
         let docs_src = std::fs::read_to_string(manifest.join("../docs/testing.md")).unwrap();
-        let mut in_docs = extract_putiacnc_vars(&docs_src);
-        // Expand the compact `PUTIACNC_SHOW_*` (`ABOUT`, `ALIGN`, ...) table row in docs/testing.md.
-        if let Some(line) = docs_src.lines().find(|l| l.contains("`PUTIACNC_SHOW_*`")) {
+        let mut in_docs = extract_patiocnc_vars(&docs_src);
+        // Expand the compact `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, ...) table row in docs/testing.md.
+        if let Some(line) = docs_src.lines().find(|l| l.contains("`PATIOCNC_SHOW_*`")) {
             if let Some(a) = line.find('(') {
                 if let Some(rel_b) = line[a + 1..].find(')') {
                     let b = a + 1 + rel_b;
@@ -1060,7 +1060,7 @@ mod tests {
                                 .chars()
                                 .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
                         {
-                            in_docs.insert(format!("PUTIACNC_SHOW_{key}"));
+                            in_docs.insert(format!("PATIOCNC_SHOW_{key}"));
                         }
                     }
                 }
@@ -1069,15 +1069,15 @@ mod tests {
 
         // Variables read directly by focused non-startup modules rather than `Scenes`.
         let non_startup: BTreeSet<String> = [
-            "PUTIACNC_CONFIG_DIR",
-            "PUTIACNC_DROPUP",
-            "PUTIACNC_EDIT_SIZE",
-            "PUTIACNC_FONT_LIST",
-            "PUTIACNC_HISTORY_HOVER",
-            "PUTIACNC_THEME",
-            "PUTIACNC_T_FILE",
-            "PUTIACNC_UPDATE_URL",
-            "PUTIACNC_ZOOM",
+            "PATIOCNC_CONFIG_DIR",
+            "PATIOCNC_DROPUP",
+            "PATIOCNC_EDIT_SIZE",
+            "PATIOCNC_FONT_LIST",
+            "PATIOCNC_HISTORY_HOVER",
+            "PATIOCNC_THEME",
+            "PATIOCNC_T_FILE",
+            "PATIOCNC_UPDATE_URL",
+            "PATIOCNC_ZOOM",
         ]
         .into_iter()
         .map(String::from)
@@ -1090,12 +1090,12 @@ mod tests {
 
         assert!(
             undocumented.is_empty(),
-            "PUTIACNC_* vars in gui/src/scenes.rs missing from docs/testing.md:\n{}",
+            "PATIOCNC_* vars in gui/src/scenes.rs missing from docs/testing.md:\n{}",
             undocumented.join("\n")
         );
         assert!(
             unknown_in_docs.is_empty(),
-            "PUTIACNC_* vars in docs/testing.md not accounted for by Scenes or non-startup modules:\n{}",
+            "PATIOCNC_* vars in docs/testing.md not accounted for by Scenes or non-startup modules:\n{}",
             unknown_in_docs.join("\n")
         );
     }

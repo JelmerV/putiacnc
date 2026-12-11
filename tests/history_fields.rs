@@ -1,11 +1,11 @@
 //! One edit per field of `ProjectData`, so the history's two parts stay exhaustive: a new field does not compile until it is
 //! given a place here, and the drawing/rest fields make one undo step that restores them while the view fields (`act`,
 //! `hidden_ops`) and the id counters (`sid`, `oid`) make none and are left alone by undo and redo.
-use putiacnc_core::backdrop::Backdrop;
-use putiacnc_core::document::{Changed, Document};
-use putiacnc_core::history::{self, Kind, Scope};
-use putiacnc_core::model::*;
-use putiacnc_core::shapes;
+use patiocnc_core::backdrop::Backdrop;
+use patiocnc_core::document::{Changed, Document};
+use patiocnc_core::history::{self, Kind, Scope};
+use patiocnc_core::model::*;
+use patiocnc_core::shapes;
 
 fn project() -> ProjectData {
     let mut d = shapes::blank_project().data;

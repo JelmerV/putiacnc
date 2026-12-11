@@ -1,6 +1,6 @@
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::{i18n::tr, op_presets::Preset};
+use patiocnc_core::{i18n::tr, op_presets::Preset};
 pub fn panel(ui: &mut egui::Ui, app: &mut App) {
     let mut apply = None;
     let mut remove = None;
@@ -43,12 +43,12 @@ pub fn panel(ui: &mut egui::Ui, app: &mut App) {
 }
 pub fn save_menu(
     ui: &mut egui::Ui,
-    op: &putiacnc_core::model::Operation,
-    d: &putiacnc_core::ProjectData,
+    op: &patiocnc_core::model::Operation,
+    d: &patiocnc_core::ProjectData,
 ) -> Option<Preset> {
     let mut saved = None;
     crate::widgets::why_ui(
-        ui.add_enabled_ui(putiacnc_core::op_presets::supported(op.p.kind), |ui| {
+        ui.add_enabled_ui(patiocnc_core::op_presets::supported(op.p.kind), |ui| {
             ui.menu_button(tr("Save as preset…"), |ui| {
                 let key = ui.id().with(("preset_name", op.id));
                 let mut name = ui
@@ -69,7 +69,7 @@ pub fn save_menu(
                 ui.data_mut(|d| d.insert_temp(key, name));
             });
         }),
-        (!putiacnc_core::op_presets::supported(op.p.kind))
+        (!patiocnc_core::op_presets::supported(op.p.kind))
             .then(|| tr("Presets are available for outline operations.")),
     );
     saved
@@ -85,9 +85,9 @@ pub enum Act {
 
 /// The line under an operation's name that says whether it still matches the preset it was made from, with the ways to bring the two
 /// together again: put the preset back on the operation, or the operation's settings into the preset.
-pub fn status_line(ui: &mut egui::Ui, s: &putiacnc_core::op_presets::Status) -> Option<Act> {
-    use putiacnc_core::i18n::tr_f;
-    use putiacnc_core::op_presets::Status;
+pub fn status_line(ui: &mut egui::Ui, s: &patiocnc_core::op_presets::Status) -> Option<Act> {
+    use patiocnc_core::i18n::tr_f;
+    use patiocnc_core::op_presets::Status;
     let mut act = None;
     let ok = crate::msg::colour(crate::app::Level::Info, ui.visuals().dark_mode);
     let warn = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
@@ -109,7 +109,7 @@ pub fn status_line(ui: &mut egui::Ui, s: &putiacnc_core::op_presets::Status) -> 
         Status::Differs(name, keys) => {
             let what: Vec<String> = keys
                 .iter()
-                .map(|k| putiacnc_core::changes::setting_label(k))
+                .map(|k| patiocnc_core::changes::setting_label(k))
                 .collect();
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(

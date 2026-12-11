@@ -1,9 +1,9 @@
 //! Top speed of each axis: the time estimate holds a move down to what its slowest axis allows.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 use std::fs;
 use std::path::PathBuf;
 
-fn project() -> putiacnc_core::ProjectData {
+fn project() -> patiocnc_core::ProjectData {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data")

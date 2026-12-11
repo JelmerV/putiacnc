@@ -1,26 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.jelmerv.putiacnc</id>
+  <id>io.github.jelmerv.patiocnc</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <name>PutiaCNC</name>
+  <name>PatioCNC</name>
   <summary>CNC toolpath studio with post processors per machine</summary>
   <description>
-    <p>PutiaCNC is a CAM program for small CNC routers. Draw or import shapes, give them operations (profile, pocket, V-carve, drill, inlay, 3D relief) and preview the result in 2D and 3D before it is cut.</p>
+    <p>PatioCNC is a CAM program for small CNC routers. Draw or import shapes, give them operations (profile, pocket, V-carve, drill, inlay, 3D relief) and preview the result in 2D and 3D before it is cut.</p>
     <p>It writes G-code through post processors bound to each machine: built-in posts for GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC and Marlin, or a machine's own post package. Machines with a tool changer get rack slots and tool length offsets in the program.</p>
     <p>A fork of PutiaCNC by tonyrh (github.com/tonyrh/putiacnc), with machine-bound post processors and tool changer support. GPL-3.0-or-later.</p>
   </description>
-  <launchable type="desktop-id">io.github.jelmerv.putiacnc.desktop</launchable>
-  <url type="homepage">https://github.com/JelmerV/putiacnc</url>
-  <url type="bugtracker">https://github.com/JelmerV/putiacnc/issues</url>
+  <launchable type="desktop-id">io.github.jelmerv.patiocnc.desktop</launchable>
+  <url type="homepage">https://github.com/JelmerV/patiocnc</url>
+  <url type="bugtracker">https://github.com/JelmerV/patiocnc/issues</url>
   <screenshots>
     <screenshot type="default">
       <caption>The 2D design view with an operation</caption>
-      <image>https://raw.githubusercontent.com/JelmerV/putiacnc/main/docs/images/appstream-2d.png</image>
+      <image>https://raw.githubusercontent.com/JelmerV/patiocnc/main/docs/images/appstream-2d.png</image>
     </screenshot>
     <screenshot>
       <caption>The 3D preview of the toolpaths</caption>
-      <image>https://raw.githubusercontent.com/JelmerV/putiacnc/main/docs/site/screenshot-3d.png</image>
+      <image>https://raw.githubusercontent.com/JelmerV/patiocnc/main/docs/site/screenshot-3d.png</image>
     </screenshot>
   </screenshots>
   <categories>
@@ -28,7 +28,7 @@
     <category>Engineering</category>
   </categories>
   <content_rating type="oars-1.1"/>
-  <provides><binary>putiacnc</binary></provides>
+  <provides><binary>patiocnc</binary></provides>
   <releases>
     <release version="0.8.0" date="2026-11-29">
       <description>
@@ -36,7 +36,7 @@
         <ul>
           <li>Each machine picks its post: a built-in (GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC, Marlin) or a post package of its own, with settings, and a Test post window</li>
           <li>Tool rack per machine: slot numbers (T) and length offsets (H) in the program, checked before export</li>
-          <li>Machines as .putiamachine files: export, and import with a preview</li>
+          <li>Machines as .patiomachine files: export, and import with a preview</li>
           <li>The G-code tab and the 3D preview point at the same step</li>
           <li>Shared geometry, named objects, operation presets, a command palette and a review before export</li>
           <li>Settings and machine lists of earlier versions are not carried over; old projects open, and their machine is chosen again</li>

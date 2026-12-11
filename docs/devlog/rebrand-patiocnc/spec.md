@@ -55,11 +55,11 @@ and filesystem boundary still shares the upstream name:
 | Config / library directory | `~/.config/putiacnc`, `~/Library/Application Support/PutiaCNC`, `%APPDATA%\PutiaCNC` | [`src/machines/store.rs`](../../../src/machines/store.rs) (`config_dir`) | Overwrites or clashes with upstream PutiaCNC's `settings.json`, `tool-libraries.json`, and machine folders |
 | Executables | `putiacnc`, `putia-gcode`, `putia-i18n` | [`Cargo.toml`](../../../Cargo.toml), [`gui/Cargo.toml`](../../../gui/Cargo.toml) | `~/.local/bin/putiacnc` and PATH entries overwrite upstream |
 | Window title & UI copy | `PutiaCNC`, `About PutiaCNC`, `Welcome to PutiaCNC` | [`gui/src/main.rs`](../../../gui/src/main.rs), [`gui/src/csd.rs`](../../../gui/src/csd.rs), [`gui/src/about.rs`](../../../gui/src/about.rs), [`gui/src/setup.rs`](../../../gui/src/setup.rs), [`gui/src/tour.rs`](../../../gui/src/tour.rs) | Users and screenshots cannot tell fork from upstream |
-| File extensions & MIME/UTI | `.putia`, `.putiacnc`, `.putiamachine`, `.putia-recovery`, `application/x-putiacnc-project` | [`gui/src/app/files.rs`](../../../gui/src/app/files.rs), [`src/machines/store.rs`](../../../src/machines/store.rs), [`gui/src/recovery.rs`](../../../gui/src/recovery.rs), [`packaging/putiacnc-project.xml`](../../../packaging/putiacnc-project.xml), [`packaging/build-dmg.sh`](../../../packaging/build-dmg.sh) | OS file associations hijack upstream project files (or vice versa) |
+| File extensions & MIME/UTI | `.putia`, `.putiacnc`, `.putiamachine`, `.putia-recovery`, `application/x-putiacnc-project` | [`gui/src/app/files.rs`](../../../gui/src/app/files.rs), [`src/machines/store.rs`](../../../src/machines/store.rs), [`gui/src/recovery.rs`](../../../gui/src/recovery.rs), `packaging/putiacnc-project.xml` (now [`patiocnc-project.xml`](../../../packaging/patiocnc-project.xml)), [`packaging/build-dmg.sh`](../../../packaging/build-dmg.sh) | OS file associations hijack upstream project files (or vice versa) |
 | JSON format tags | `"app": "putia-cnc"`, `"putia-cnc-tools"`, `"putia-cnc-toollibs"`, `"putia-recovery-v1"` | [`src/lib.rs`](../../../src/lib.rs), [`src/toollib.rs`](../../../src/toollib.rs), [`gui/src/recovery.rs`](../../../gui/src/recovery.rs) | Fork-specific fields and incompatible pre-0.8 rules share upstream's format tag |
 | G-code headers & summary | `(PutiaCNC - <post>)`, `(Summary, written by PutiaCNC)` | [`src/toolpath/mod.rs`](../../../src/toolpath/mod.rs), [`src/summary.rs`](../../../src/summary.rs) | Exported `.nc` files claim to be written by PutiaCNC |
 | Packaging & release artifacts | `putiacnc-<v>-x86_64.AppImage`, `PutiaCNC-<v>-macos.dmg`, `PutiaCNC-<v>-windows-x86_64.zip`, `PutiaCNC.app`, `PutiaCNC.exe` | [`packaging/build-appimage.sh`](../../../packaging/build-appimage.sh), [`packaging/build-dmg.sh`](../../../packaging/build-dmg.sh), [`.github/workflows/release.yml`](../../../.github/workflows/release.yml), [`gui/build.rs`](../../../gui/build.rs) | Downloaded installers and auto-updater (`zsync` / GitHub Releases) carry the upstream name |
-| GitHub repo & updater URL | `JelmerV/putiacnc` | [`gui/src/update.rs`](../../../gui/src/update.rs), [`gui/src/about.rs`](../../../gui/src/about.rs), [`packaging/build-appimage.sh`](../../../packaging/build-appimage.sh), [`packaging/io.github.jelmerv.putiacnc.metainfo.xml`](../../../packaging/io.github.jelmerv.putiacnc.metainfo.xml) | Hardcoded repo slug breaks auto-update and zsync if renamed without code updates |
+| GitHub repo & updater URL | `JelmerV/putiacnc` | [`gui/src/update.rs`](../../../gui/src/update.rs), [`gui/src/about.rs`](../../../gui/src/about.rs), [`packaging/build-appimage.sh`](../../../packaging/build-appimage.sh), `packaging/io.github.jelmerv.putiacnc.metainfo.xml` (now [`io.github.jelmerv.patiocnc.metainfo.xml`](../../../packaging/io.github.jelmerv.patiocnc.metainfo.xml)) | Hardcoded repo slug breaks auto-update and zsync if renamed without code updates |
 | Crates & env vars | `putiacnc-core`, `putiacnc-gui`, `PUTIACNC_*`, `PUTIA_*` | [`Cargo.toml`](../../../Cargo.toml), [`gui/Cargo.toml`](../../../gui/Cargo.toml), [`gui/src/scenes.rs`](../../../gui/src/scenes.rs), [`src/toolpath/cache.rs`](../../../src/toolpath/cache.rs), [`scripts/shot.sh`](../../../scripts/shot.sh), [`scripts/shot-sweep.py`](../../../scripts/shot-sweep.py) | Internal naming drift between code, CLI, env vars, and docs |
 
 ### Baseline occurrence count (re-counted in phase 0 at `a3e2835`, case-insensitive, excluding `Cargo.lock` and `target/`)
@@ -461,6 +461,9 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
 - `tests/persist_lint.rs` and `gui/src/app_lint.rs` match exact relative source paths as strings; forgetting either causes immediate lint-test failures.
 - `gui/src/walkthrough.rs` spawns `cargo build -p patiocnc-core --bin patio-gcode` and parses JSON compiler artifacts by `"name": "patio-gcode"`.
 
+
+**As built (10 Dec 2026, [log](phase-1-crates-and-binaries.md)):** as specified, commit `7b6aa61`; no golden change. Package descriptions waited for phase 4.
+
 ---
 
 ### Phase 2: Identity, config dir, file formats and env vars
@@ -498,6 +501,9 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
   import: new code), each with the gate.
 - The fixture JSONs in `tests/data/*.project.json` change their `"app"` line: keep one untouched `"putia-cnc"` copy as a
   compat fixture instead of editing every fixture twice.
+
+
+**As built (10 Dec 2026, [log](phase-2-identity-formats-and-import.md)):** commit `68a1c2c` (+ `arch_persistence` follow-up). Old names live in one table, `src/legacy.rs` (`compat(L-PUTIA-01..07)`, [`docs/legacy.md`](../../legacy.md)). Deviations: `.patiocnc` is not an extension (never written by anyone); the config import is a staged copy through the loaders renamed into place, not a backup restore; it is skipped when `PATIOCNC_CONFIG_DIR` is set or the new folder exists.
 
 ---
 
@@ -537,6 +543,9 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
 - `gui/src/about.rs` has a unit test checking `hide_home("/home/anna/.config/putiacnc", ...)` and `FORK_LINE` — keep the `FORK_LINE` assertion intact (it intentionally says `PutiaCNC by tonyrh`), and update the example config path in the `hide_home` test.
 - `locales/it.json` must have zero missing and zero stale keys, or `tests/i18n.rs` fails.
 
+
+**As built (10 Dec 2026, [log](phase-3-gcode-headers-and-ui-text.md)):** commits `286137f` (headers; 570 goldens, header lines only) and `76c162f` (UI text, locales). Deviations: the sample projects' engraved "PutiaCNC" moves to phase 5 (geometry and goldens); `it.json` keys moved by hand without `sync`, so the new legacy-banner strings are untranslated.
+
 ---
 
 ### Phase 4: Packaging, CI workflows and documentation
@@ -567,6 +576,9 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
 **Traps:**
 - `release.yml` line 68 checks that `packaging/io.github.jelmerv.patiocnc.metainfo.xml` contains `<release version="$VER"` matching `Cargo.toml`; verify the `<release>` version still matches.
 - `tests/docs_links.rs` scans HTML `src=`/`href=`/`srcset=` inside `docs/site/*.html` and `README.md`; don't point links at Phase 5 asset filenames until those files exist.
+
+
+**As built (10 Dec 2026, [log](phase-4-packaging-ci-and-docs.md)):** commit `0ca7b06`. The MIME type globs `*.patio` only (no `*.patiocnc`, see phase 2); the dmg lists `.putia`/`.putiacnc` as a Viewer type; new WiX `UpgradeCode`. Icon paths, engraved sample text, the GoatCounter account and upstream credit kept. `install.sh --uninstall` leaves the empty system caches it rebuilds, as before.
 
 ---
 

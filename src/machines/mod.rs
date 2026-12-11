@@ -3,7 +3,7 @@
 //!
 //! Each machine is a folder, `<config dir>/machines/<folder>/`, holding `machine.json` (a [`Machine`]) and, when the machine has its
 //! own post, the post package (`post.toml` and optional `post.rhai`). `machines/index.json` keeps the order of the list and the default
-//! machine (`Machines.def`). [`Store`] reads and writes the folders. A `.putiamachine` file is one folder as a zip ([`export_folder`],
+//! machine (`Machines.def`). [`Store`] reads and writes the folders. A `.patiomachine` file is one folder as a zip ([`export_folder`],
 //! [`Store::import`]).
 //!
 //! Nothing from before v0.8.0 is converted: the machine list of those versions (`<config dir>/machines.json`) is not read (one note
@@ -29,7 +29,7 @@ pub use store::{
     config_dir, export_folder, installed, machine_json, read_folder, zip_files, Imported, Loaded,
     Store, EXTENSION, INDEX, MACHINES_DIR, MACHINE_JSON, OLD_LIST, POST_FILES,
 };
-pub(crate) use store::{parse_folder, Index};
+pub(crate) use store::{config_dir_named, parse_folder, Index};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Machines {
@@ -488,7 +488,7 @@ mod tests {
         // no G-code: the error names the value, never a silent GRBL
         let e = crate::generate(&f.data, crate::Units::Metric).unwrap_err();
         assert!(
-            e.contains("its post \"mach\" is not a post of this PutiaCNC")
+            e.contains("its post \"mach\" is not a post of this PatioCNC")
                 && e.contains("choose the machine again"),
             "{e}"
         );
@@ -522,14 +522,14 @@ mod tests {
         assert!(old_machine_note(&grbl).is_some());
         assert!(crate::generate(&grbl, crate::Units::Metric)
             .unwrap_err()
-            .contains("its post \"\" is not a post of this PutiaCNC"));
+            .contains("its post \"\" is not a post of this PatioCNC"));
     }
 
     #[test]
     fn an_old_project_without_a_machine_copy_but_with_a_job_dialect_is_old_too() {
         let load = |job: &str, machine: &str| {
             let j = format!(
-                r#"{{"app":"putia-cnc","data":{{"stock":{{"w":100,"h":50,"t":10}},"job":{job}{machine}}}}}"#
+                r#"{{"app":"patio-cnc","data":{{"stock":{{"w":100,"h":50,"t":10}},"job":{job}{machine}}}}}"#
             );
             crate::load_project(&j).unwrap().data
         };
@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn old_tab_note_names_operations_with_index_anchored_tabs_only() {
-        let legacy = r#"{"app":"putia-cnc","data":{"ops":[
+        let legacy = r#"{"app":"patio-cnc","data":{"ops":[
             {"id":1,"name":"","p":{"kind":"outside","tabPts":[{"l":0,"u":0.5,"v":0.0}]}},
             {"id":2,"name":"Inner cutout","p":{"kind":"inside","tabPts":[{"l":1,"u":0.25,"v":1.0}]}},
             {"id":3,"name":"Modern","p":{"kind":"outside","tabPts":[{"s":4,"u":0.5,"v":0.5}]}}
@@ -592,7 +592,7 @@ mod tests {
             "id-anchored tabs are not flagged: {note}"
         );
 
-        let modern = r#"{"app":"putia-cnc","data":{"ops":[
+        let modern = r#"{"app":"patio-cnc","data":{"ops":[
             {"id":1,"name":"Outer","p":{"kind":"outside","tabPts":[{"s":1,"u":0.5,"v":0.0}]}}
         ]}}"#;
         assert_eq!(old_tab_note(modern), None);

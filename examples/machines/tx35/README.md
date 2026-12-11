@@ -1,21 +1,21 @@
 # TX-35 ATC: a machine folder with its own post
 
-The TX-35 with its automatic tool changer, as a PutiaCNC machine: `machine.json` (the machine, its tool rack and its post's settings)
-and `post.toml` (the post: the machine's VCarve post-processor `tests/data/tx35/TX-35_ATC.pp` as a PutiaCNC post package).
+The TX-35 with its automatic tool changer, as a PatioCNC machine: `machine.json` (the machine, its tool rack and its post's settings)
+and `post.toml` (the post: the machine's VCarve post-processor `tests/data/tx35/TX-35_ATC.pp` as a PatioCNC post package).
 
 **Two figures in `machine.json` are placeholders, not the TX-35's**: the work area (600 × 600 × 100 mm) and the rapid rate
 (5000 mm/min). Set your machine's in File → Machines… before you rely on the "larger than the work area" warning or the time
 estimate. See [Before the first cut](#before-the-first-cut) for what to check on the machine.
 
-To install it in the app: make a `.putiamachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
+To install it in the app: make a `.patiomachine` of this folder (a zip of `machine.json` and `post.toml`, or File → Export machine… on a
 computer that has it) and open it with File → Import machine…: the window shows the machine, its post, its settings and its tool rack
-before anything is imported. Or put the folder in PutiaCNC's machine folder (`~/.config/putiacnc/machines/tx35/` on Linux,
-`%APPDATA%\PutiaCNC\machines\tx35\` on Windows, `~/Library/Application Support/PutiaCNC/machines/tx35/` on a Mac, or
-`$PUTIACNC_CONFIG_DIR/machines/tx35/`), or give it on the command line:
+before anything is imported. Or put the folder in PatioCNC's machine folder (`~/.config/patiocnc/machines/tx35/` on Linux,
+`%APPDATA%\PatioCNC\machines\tx35\` on Windows, `~/Library/Application Support/PatioCNC/machines/tx35/` on a Mac, or
+`$PATIOCNC_CONFIG_DIR/machines/tx35/`), or give it on the command line:
 
 ```bash
-putia-gcode job.project.json --machine examples/machines/tx35 -o job        # writes job.nc, CR LF line endings
-putia-gcode --check-post examples/machines/tx35                             # lints the post, prints its test program
+patio-gcode job.project.json --machine examples/machines/tx35 -o job        # writes job.nc, CR LF line endings
+patio-gcode --check-post examples/machines/tx35                             # lints the post, prints its test program
 ```
 
 ## Controller
@@ -84,7 +84,7 @@ tool the library does not have is shown in red at its row. The rack is saved in 
 every project that uses the machine; the tool library window shows each tool's slot on the project's machine.
 
 The settings of the post (`post_props` below) are on the **Post** tab of the same window, with **Test post** (the test program as this post
-writes it, beside `post.toml`: what `putia-gcode --check-post` prints). After editing `post.toml` in the folder, press **Reload** there.
+writes it, beside `post.toml`: what `patio-gcode --check-post` prints). After editing `post.toml` in the folder, press **Reload** there.
 
 By hand, `machine.json` holds the rack as `"toolTable"`, with the tools' ids (from the tool library file `tool-libraries.json`, or the
 project's `"tools"`); `length_offset` only when the offset register is not the slot number:
@@ -99,7 +99,7 @@ project's `"tools"`); `length_offset` only when the offset register is not the s
 The two entries shipped here are the tools of `tests/data/tx35_two_tools.project.json` (T11 at 14000 rpm, T10 at 18000 rpm, VCarve's
 speeds). A tool can also carry its own number (`"number": 5` on the tool), used when the rack does not list it.
 
-The safe Z (`"safe": 14.28`, the height the tool travels at between cuts) is the one VCarve's TX-35 jobs used; in PutiaCNC the
+The safe Z (`"safe": 14.28`, the height the tool travels at between cuts) is the one VCarve's TX-35 jobs used; in PatioCNC the
 machine decides it for every project.
 
 ## Placeholders
@@ -112,7 +112,7 @@ machine decides it for every project.
 | Park height (`park_z`) | 29.52 mm (the post's default) | VCarve's home Z; check that it clears the clamps and the changer |
 | Tool rack | T11 6 mm, T10 3 mm | the comparison project's tools: replace them with your own (above) |
 
-The time estimate also leaves out the changer's own moves: each `M06` takes as long as the macro does, which PutiaCNC does not know.
+The time estimate also leaves out the changer's own moves: each `M06` takes as long as the macro does, which PatioCNC does not know.
 
 ## What was tested
 
@@ -147,7 +147,7 @@ When the maintainer reports the outcome of these checks it goes in `TODO.md` and
 ## Known limits
 
 - Millimetres only (a user post does not write inches: an inch job is refused).
-- No comments in the file, so the summary PutiaCNC writes at the top of other programs is left out; the "What this will do" panel
+- No comments in the file, so the summary PatioCNC writes at the top of other programs is left out; the "What this will do" panel
   still reads the program.
 - A dwell the job asks for (a pen's rest) cannot be written (`dwell = "none"`): it is left out with a note.
 - Helical ramps stay short straight moves (`arcs = "xy"`).

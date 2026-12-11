@@ -6,13 +6,13 @@
 //! - the package's program, as the file is written (`Output::program_text`, CRLF), against the VCarve files: structurally, with the
 //!   allowed differences listed in `ALLOWED`;
 //! - goldens of the comparison project with `stop_spindle_before_tool_change` on and off (`tests/golden/tx35/`).
-use putiacnc_core::machines::{apply_to_project, read_folder, set_prop};
-use putiacnc_core::model::{Machine, ProjectData};
-use putiacnc_core::post::{Package, Post, PropValue};
-use putiacnc_core::program::Event;
-use putiacnc_core::toolpath::Output;
-use putiacnc_core::verify::{read, AtcCheck, AtcExpect};
-use putiacnc_core::{load_project, save_project, Units};
+use patiocnc_core::machines::{apply_to_project, read_folder, set_prop};
+use patiocnc_core::model::{Machine, ProjectData};
+use patiocnc_core::post::{Package, Post, PropValue};
+use patiocnc_core::program::Event;
+use patiocnc_core::toolpath::Output;
+use patiocnc_core::verify::{read, AtcCheck, AtcExpect};
+use patiocnc_core::{load_project, save_project, Units};
 use std::path::PathBuf;
 
 fn root() -> PathBuf {
@@ -23,7 +23,7 @@ fn folder() -> PathBuf {
 }
 const PROJECT: &str = "tests/data/tx35_two_tools.project.json";
 
-/// The machine in `examples/machines/tx35`, read as `putia-gcode --machine` reads it.
+/// The machine in `examples/machines/tx35`, read as `patio-gcode --machine` reads it.
 fn machine() -> Machine {
     let (m, notes) =
         read_folder(&folder(), "examples/machines/tx35").unwrap_or_else(|e| panic!("{e}"));
@@ -49,10 +49,10 @@ fn project(stop: Option<bool>) -> ProjectData {
     d
 }
 
-/// The program as `putia-gcode -o` writes it: one part, no plug piece.
+/// The program as `patio-gcode -o` writes it: one part, no plug piece.
 fn output(d: &ProjectData) -> Output {
     let mut parts =
-        putiacnc_core::pieces::generate_parts(d, Units::Metric).unwrap_or_else(|e| panic!("{e}"));
+        patiocnc_core::pieces::generate_parts(d, Units::Metric).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(parts.len(), 1);
     parts.remove(0).out
 }
@@ -910,10 +910,10 @@ fn an_air_cut_first_operation_goes_straight_to_its_start_after_the_first_tool() 
 fn split_files_are_each_safe_on_their_own() {
     // each file of a split program starts with its own first tool (and passes the export's checks, which run on every file)
     for how in [
-        putiacnc_core::split::Split::PerTool,
-        putiacnc_core::split::Split::PerOperation,
+        patiocnc_core::split::Split::PerTool,
+        patiocnc_core::split::Split::PerOperation,
     ] {
-        let files = putiacnc_core::split::generate_files(&project(None), Units::Metric, how)
+        let files = patiocnc_core::split::generate_files(&project(None), Units::Metric, how)
             .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(files.len(), 2);
         for (k, f) in files.iter().enumerate() {
@@ -935,7 +935,7 @@ fn split_files_are_each_safe_on_their_own() {
 #[test]
 fn the_summary_names_both_tools_their_slots_and_speeds() {
     let d = project(None);
-    let rows = putiacnc_core::summary::describe(&d, &output(&d), Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &output(&d), Units::Metric, false);
     let get = |l: &str| {
         rows.iter()
             .find(|r| r.label == l)
@@ -967,7 +967,7 @@ fn the_summary_names_both_tools_their_slots_and_speeds() {
     // a pause the post writes as a bare M0
     let mut d = project(None);
     d.ops[0].p.pause = Some("Check the clamps".into());
-    let rows = putiacnc_core::summary::describe(&d, &output(&d), Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &output(&d), Units::Metric, false);
     assert!(
         rows.iter().any(|r| r.label == "Pauses"
             && r.text.contains("stops 1 time")
@@ -979,19 +979,19 @@ fn the_summary_names_both_tools_their_slots_and_speeds() {
 // ---------- as a person runs it ----------
 
 fn run(args: &[&str]) -> std::process::Output {
-    let cfg = std::env::temp_dir().join(format!("putia-tx35-cfg-{}", std::process::id()));
+    let cfg = std::env::temp_dir().join(format!("patio-tx35-cfg-{}", std::process::id()));
     std::fs::create_dir_all(&cfg).unwrap();
-    std::process::Command::new(env!("CARGO_BIN_EXE_putia-gcode"))
+    std::process::Command::new(env!("CARGO_BIN_EXE_patio-gcode"))
         .args(args)
         .current_dir(root())
-        .env("PUTIACNC_CONFIG_DIR", &cfg)
+        .env("PATIOCNC_CONFIG_DIR", &cfg)
         .output()
         .unwrap()
 }
 
 #[test]
-fn putia_gcode_writes_the_tx35_file_with_crlf_on_every_line() {
-    let out = std::env::temp_dir().join(format!("putia-tx35-{}", std::process::id()));
+fn patio_gcode_writes_the_tx35_file_with_crlf_on_every_line() {
+    let out = std::env::temp_dir().join(format!("patio-tx35-{}", std::process::id()));
     let r = run(&[
         PROJECT,
         "--machine",

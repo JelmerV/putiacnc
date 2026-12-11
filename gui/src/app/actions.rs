@@ -4,9 +4,9 @@
 //! `App::edit`, so its undo is the same whichever way it was started.
 use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use eframe::egui::{self, Key, Modifiers, Ui};
-use putiacnc_core::drawing_export::{self, Format};
-use putiacnc_core::i18n::{n_, tr, tr_f};
-use putiacnc_core::workflow::{self, StepOf};
+use patiocnc_core::drawing_export::{self, Format};
+use patiocnc_core::i18n::{n_, tr, tr_f};
+use patiocnc_core::workflow::{self, StepOf};
 
 /// One action. The order of the variants is the order of [`ACTIONS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -247,10 +247,10 @@ fn sel_why(a: &App) -> Option<String> {
     {
         return None;
     }
-    some(putiacnc_core::why::selection(d, a.doc.selection()))
+    some(patiocnc_core::why::selection(d, a.doc.selection()))
 }
 fn inst_why(a: &App) -> Option<String> {
-    some(putiacnc_core::why::instances(
+    some(patiocnc_core::why::instances(
         a.doc.data(),
         a.doc.selection(),
     ))
@@ -262,14 +262,14 @@ fn free_why(a: &App) -> Option<String> {
     a.sel_locked().then(|| tr("The selection is locked: unlock it in the object list, its layer or its imported drawing").into())
 }
 fn editable_why(a: &App) -> Option<String> {
-    some(putiacnc_core::why::editable(
+    some(patiocnc_core::why::editable(
         a.doc.data(),
         a.doc.selection(),
     ))
 }
 fn export_why(a: &App) -> Option<String> {
     let can = a.tp.state.output.is_some() || (!a.doc.data().ops.is_empty() && a.gen_stale());
-    some(putiacnc_core::why::toolpath(
+    some(patiocnc_core::why::toolpath(
         can,
         false,
         a.tp.state.gen_error.as_deref(),
@@ -291,7 +291,7 @@ fn sheet_why(a: &App) -> Option<String> {
     if a.gen_deferred() && !a.doc.data().ops.is_empty() {
         return None;
     }
-    some(putiacnc_core::why::toolpath(
+    some(patiocnc_core::why::toolpath(
         a.tp.state.output.is_some(),
         a.gen_stale(),
         a.tp.state.gen_error.as_deref(),
@@ -299,14 +299,14 @@ fn sheet_why(a: &App) -> Option<String> {
 }
 impl App {
     /// Adds an operation of `kind` for the selection and shows it (the palette's Add pocket / Add profile).
-    fn add_operation_for_selection(&mut self, kind: putiacnc_core::opkind::OpKind) {
-        if let Some(why) = putiacnc_core::shapes::tool_missing(self.doc.data(), kind) {
+    fn add_operation_for_selection(&mut self, kind: patiocnc_core::opkind::OpKind) {
+        if let Some(why) = patiocnc_core::shapes::tool_missing(self.doc.data(), kind) {
             self.ui.note = Some(why.to_string());
             return;
         }
         let sel = self.doc.selection().clone();
         self.edit(None, |d| {
-            putiacnc_core::shapes::add_operation(d, &sel, kind);
+            patiocnc_core::shapes::add_operation(d, &sel, kind);
         });
         self.ui.show_operations();
     }
@@ -358,8 +358,8 @@ pub static ACTIONS: &[Action] = &[
     act!(Preferences, n_("Preferences…"), File, Any, keys: [], palette: Some("settings options language units theme"), why: ok, run: |a, _| a.ui.win.prefs = true),
     act!(Quit, n_("Quit"), File, Any, keys: [cmd(Key::Q)], palette: Some("exit close"), why: ok, run: |a, _| a.request(Request::Quit)),
     // Edit
-    act!(Undo, n_("Undo"), Edit, Any, keys: [cmd(Key::Z)], palette: Some("edit back"), why: |a| some(putiacnc_core::why::undo(a.doc.history().can_undo(Scope::All))), run: |a, _| a.do_undo()),
-    act!(Redo, n_("Redo"), Edit, Any, keys: [cmd_shift(Key::Z), cmd(Key::Y)], palette: Some("edit again"), why: |a| some(putiacnc_core::why::redo(a.doc.history().can_redo(Scope::All))), run: |a, _| a.do_redo()),
+    act!(Undo, n_("Undo"), Edit, Any, keys: [cmd(Key::Z)], palette: Some("edit back"), why: |a| some(patiocnc_core::why::undo(a.doc.history().can_undo(Scope::All))), run: |a, _| a.do_undo()),
+    act!(Redo, n_("Redo"), Edit, Any, keys: [cmd_shift(Key::Z), cmd(Key::Y)], palette: Some("edit again"), why: |a| some(patiocnc_core::why::redo(a.doc.history().can_redo(Scope::All))), run: |a, _| a.do_redo()),
     act!(History, n_("History…"), Edit, Any, keys: [cmd(Key::H)], palette: Some("undo redo steps changes"), why: ok, run: |a, _| a.ui.win.history = !a.ui.win.history),
     act!(SelectAll, n_("Select all"), Edit, Any, keys: [cmd(Key::A)], palette: Some("everything"), why: ok, run: |a, _| {
         let d = a.doc.data();
@@ -369,15 +369,15 @@ pub static ACTIONS: &[Action] = &[
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: sel_why, run: |a, _| a.duplicate_selection()),
     act!(PasteArtwork, n_("Paste SVG or picture"), Edit, Design, keys: [cmd(Key::V)], palette: Some("clipboard svg image bitmap"), why: |a| a.tools.pic.is_open().then(|| tr("Choose how to import the current picture first.").into()), run: |a, _| a.paste_artwork()),
     act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: sel_why, run: |a, _| a.request_delete()),
-    act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (putiacnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
+    act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (patiocnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
         // the object list is in the left panel, which `Export` does not have
         if a.ui.step == Step::Export { a.ui.step = Step::Design; }
         if let Some(&id) = a.doc.selection().iter().next() { a.ui.show_left = true; crate::objlist::start_rename(ctx, id); }
     }),
-    act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(putiacnc_core::why::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
-    act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| if a.sel_in_group() { None } else { some(putiacnc_core::why::ungroup(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select a group").into())) }, run: |a, _| a.ungroup_selection()),
-    act!(MakePart, n_("Make Part"), Edit, Design, keys: [cmd_shift(Key::P)], palette: Some("part component block symbol reuse linked instance"), why: |a| some(putiacnc_core::why::make_part(a.doc.data(), a.doc.selection())), run: |a, _| a.make_part_from_selection(), tip: n_("The selected shapes become a part: copies of it (instances) all change when the part is edited")),
-    act!(EditPart, n_("Edit part"), Edit, Design, keys: [], palette: Some("part open inside instance change"), why: |a| some(putiacnc_core::why::edit_part(a.doc.data(), a.doc.selection())), run: |a, _| { if let Some(i) = a.selected_instance() { a.enter_part_edit(i) } }, tip: n_("Change the part in place: every instance follows (double-click an instance does the same)")),
+    act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(patiocnc_core::why::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
+    act!(Ungroup, n_("Ungroup"), Edit, Any, keys: [cmd_shift(Key::G)], palette: Some("split apart"), why: |a| if a.sel_in_group() { None } else { some(patiocnc_core::why::ungroup(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select a group").into())) }, run: |a, _| a.ungroup_selection()),
+    act!(MakePart, n_("Make Part"), Edit, Design, keys: [cmd_shift(Key::P)], palette: Some("part component block symbol reuse linked instance"), why: |a| some(patiocnc_core::why::make_part(a.doc.data(), a.doc.selection())), run: |a, _| a.make_part_from_selection(), tip: n_("The selected shapes become a part: copies of it (instances) all change when the part is edited")),
+    act!(EditPart, n_("Edit part"), Edit, Design, keys: [], palette: Some("part open inside instance change"), why: |a| some(patiocnc_core::why::edit_part(a.doc.data(), a.doc.selection())), run: |a, _| { if let Some(i) = a.selected_instance() { a.enter_part_edit(i) } }, tip: n_("Change the part in place: every instance follows (double-click an instance does the same)")),
     act!(MakeUnique, n_("Make unique"), Edit, Design, keys: [], palette: Some("part detach copy own"), why: inst_why, run: |a, _| a.make_unique_selection(), tip: n_("The selected instances get a copy of their part of their own, so editing it leaves the others alone")),
     act!(BreakShapes, n_("Break into shapes"), Edit, Design, keys: [], palette: Some("part explode unlink instance"), why: inst_why, run: |a, _| a.break_selection(), tip: n_("The selected instances become ordinary shapes, no longer linked to their part")),
     act!(SkipCut, n_("Don't cut this instance"), Edit, Any, keys: [], palette: Some("part skip omit exclude instance"), why: inst_why, run: |a, _| a.toggle_skip_selection(), tip: n_("The instance stays in the drawing but no operation cuts it"), checked: |a| a.selection_skipped()),
@@ -410,21 +410,21 @@ pub static ACTIONS: &[Action] = &[
     act!(Nest, n_("Nest on the stock…"), Modify, Any, keys: [], palette: Some("pack layout"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Nest)),
     act!(Offset, n_("Offset…"), Modify, Design, keys: [], palette: Some("grow shrink outline"), why: |a| a.doc.selection().is_empty().then(|| tr("Select a shape first").into()), run: |a, _| a.open_tool_window(ToolWin::Offset)),
     act!(Corners, n_("Fillet and chamfer…"), Modify, Design, keys: [], palette: Some("round bevel corners"), why: |a| (!a.selection_has_corners()).then(|| tr("Select a shape with corners (not a circle or an ellipse)").into()), run: |a, _| a.open_tool_window(ToolWin::Corners)),
-    act!(Combine, n_("Combine shapes…"), Modify, Design, keys: [], palette: Some("boolean union subtract intersect"), why: |a| if a.doc.selection().len() >= 2 { None } else { some(putiacnc_core::why::combine(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select two or more closed shapes").into())) }, run: |a, _| a.open_tool_window(ToolWin::Combine)),
+    act!(Combine, n_("Combine shapes…"), Modify, Design, keys: [], palette: Some("boolean union subtract intersect"), why: |a| if a.doc.selection().len() >= 2 { None } else { some(patiocnc_core::why::combine(a.doc.data(), a.doc.selection())).or_else(|| Some(tr("Select two or more closed shapes").into())) }, run: |a, _| a.open_tool_window(ToolWin::Combine)),
     act!(Fingers, n_("Finger joint…"), Modify, Design, keys: [], palette: Some("joinery box"), why: |a| (!a.selection_has_rect()).then(|| tr("Select a rectangle").into()), run: |a, _| a.open_tool_window(ToolWin::Fingers)),
     act!(Clean, n_("Clean up drawing…"), Modify, Design, keys: [], palette: Some("duplicates join tidy"), why: |a| a.doc.data().loops.is_empty().then(|| tr("The drawing is empty").into()), run: |a, _| a.open_tool_window(ToolWin::Clean)),
     // Generate
     act!(GenBox, n_("Box with finger joints…"), Generate, Design, keys: [], palette: Some("joinery plates"), why: ok, run: |a, _| a.open_tool_window(ToolWin::Box)),
     act!(GenRelief, n_("Relief from shapes…"), Generate, Design, keys: [], palette: Some("3d height raise"), why: |a| (a.closed_selection() == 0).then(|| tr("Select one or more closed shapes").into()), run: |a, _| a.open_tool_window(ToolWin::Relief)),
     act!(Surface, n_("Surface the stock…"), Generate, Any, keys: [], palette: Some("flatten spoilboard facing"), why: ok, run: |a, _| a.open_tool_window(ToolWin::Surface)),
-    act!(SampleNamePlate, n_("Name plate"), Generate, Any, keys: [], palette: Some("sample project example"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::NamePlate)), tip: n_("A plate with a recess and engraved lettering, made to fit your machine and tools; the Notes tab explains it")),
-    act!(SampleBox, n_("Finger-joint box"), Generate, Any, keys: [], palette: Some("sample project example"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::Box)), tip: n_("The five plates of a small box with finger joints, laid out on your stock; the Notes tab explains it")),
-    act!(SampleRelief, n_("3D relief"), Generate, Any, keys: [], palette: Some("sample project example rosette"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::Relief)), tip: n_("A six-petal rosette carved with roughing, finishing and detail tools, made to fit your machine and tools; the Notes tab explains it")),
-    act!(SampleShapedRelief, n_("Relief from shapes"), Generate, Any, keys: [], palette: Some("sample project example cushion"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::ShapedRelief)), tip: n_("A cushion with a groove and a button, made from three closed shapes with Generate > Relief from shapes and carved as a 3D relief; the Notes tab explains it")),
-    act!(SampleOval, n_("Oval sign"), Generate, Any, keys: [], palette: Some("sample project example vcarve"), why: ok, run: |a, _| a.request(Request::Sample(putiacnc_core::sample::Kind::Oval)), tip: n_("An oval plate with its name V-carved in the middle, text following the oval, a fine border and four holding tabs; needs a work area of about 260 x 170 mm; the Notes tab explains it")),
+    act!(SampleNamePlate, n_("Name plate"), Generate, Any, keys: [], palette: Some("sample project example"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::NamePlate)), tip: n_("A plate with a recess and engraved lettering, made to fit your machine and tools; the Notes tab explains it")),
+    act!(SampleBox, n_("Finger-joint box"), Generate, Any, keys: [], palette: Some("sample project example"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::Box)), tip: n_("The five plates of a small box with finger joints, laid out on your stock; the Notes tab explains it")),
+    act!(SampleRelief, n_("3D relief"), Generate, Any, keys: [], palette: Some("sample project example rosette"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::Relief)), tip: n_("A six-petal rosette carved with roughing, finishing and detail tools, made to fit your machine and tools; the Notes tab explains it")),
+    act!(SampleShapedRelief, n_("Relief from shapes"), Generate, Any, keys: [], palette: Some("sample project example cushion"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::ShapedRelief)), tip: n_("A cushion with a groove and a button, made from three closed shapes with Generate > Relief from shapes and carved as a 3D relief; the Notes tab explains it")),
+    act!(SampleOval, n_("Oval sign"), Generate, Any, keys: [], palette: Some("sample project example vcarve"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::Oval)), tip: n_("An oval plate with its name V-carved in the middle, text following the oval, a fine border and four holding tabs; needs a work area of about 260 x 170 mm; the Notes tab explains it")),
     // Operations
-    act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), putiacnc_core::opkind::OpKind::Pocket)), run: |a, _| a.add_operation_for_selection(putiacnc_core::opkind::OpKind::Pocket)),
-    act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(putiacnc_core::why::add_operation(a.doc.data(), a.doc.selection(), putiacnc_core::opkind::OpKind::Outside)), run: |a, _| a.add_operation_for_selection(putiacnc_core::opkind::OpKind::Outside)),
+    act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Pocket)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Pocket)),
+    act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Outside)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Outside)),
     act!(Generate, n_("Generate"), Operations, Any, keys: [], palette: Some("toolpaths update calculate"), why: |a| a.doc.data().ops.is_empty().then(|| tr("Add an operation to generate G-code.").into()), run: |a, _| a.start_generation(), tip: n_("Work out the toolpaths now")),
     // View
     act!(Fit, n_("Fit to stock"), View, Any, keys: [plain(Key::F)], palette: Some("zoom view bed"), why: ok, run: |a, _| a.fit_view()),
@@ -508,7 +508,7 @@ pub static ACTIONS: &[Action] = &[
     act!(SetupAssistant, n_("Setup assistant…"), Help, Any, keys: [], palette: Some("help first run wizard"), why: ok, run: |a, _| a.ui.setup.start(false), tip: n_("Set up a machine and a starter set of tools; nothing you have is deleted")),
     act!(Shortcuts, n_("Keyboard shortcuts"), Help, Any, keys: [plain(Key::F1)], palette: Some("help keys"), why: ok, run: |a, _| a.ui.win.shortcuts = !a.ui.win.shortcuts),
     act!(Updates, n_("Check for updates…"), Help, Any, keys: [], palette: Some("help version release"), why: ok, run: |a, ctx| { a.ui.updater.open = true; a.ui.updater.check(ctx, false); }, tip: n_("Asks GitHub for the latest release; nothing is contacted unless you ask")),
-    act!(About, n_("About PutiaCNC…"), Help, Any, keys: [], palette: Some("help version license"), why: ok, run: |a, _| a.ui.win.about = true),
+    act!(About, n_("About PatioCNC…"), Help, Any, keys: [], palette: Some("help version license"), why: ok, run: |a, _| a.ui.win.about = true),
 ];
 
 /// The action `id`.
@@ -730,7 +730,7 @@ mod tests {
     fn every_label_and_tip_is_a_translation_key() {
         let src = include_str!("actions.rs");
         let keys: std::collections::BTreeSet<String> =
-            putiacnc_core::i18n_tools::scan_source(src, "actions.rs")
+            patiocnc_core::i18n_tools::scan_source(src, "actions.rs")
                 .into_iter()
                 .map(|f| f.key)
                 .collect();

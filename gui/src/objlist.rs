@@ -10,12 +10,12 @@
 //! - Large drawings stay fast via memoized flattened `objects::Tree` + `ScrollArea::show_rows`.
 use crate::icons::{paint_icon, row_kind_icon, row_toggle_button, small_icon_button, Icon};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::model::ProjectData;
-use putiacnc_core::objects::{
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::objects::{
     self, LayerRef, Row, RowKind, Tree, TreeItem, MIXED_LAYER_ID, PARTS_SECTION_ID,
 };
-use putiacnc_core::selection;
+use patiocnc_core::selection;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
@@ -476,7 +476,7 @@ pub fn section(
 
     crate::hoverlink::loops(
         ui.ctx(),
-        putiacnc_core::ids::positions(d, &hovered_shapes.into_iter().collect()),
+        patiocnc_core::ids::positions(d, &hovered_shapes.into_iter().collect()),
     );
 
     // --- Conditional footer notices (no permanent chrome when nothing is hidden) -----------------
@@ -544,7 +544,7 @@ struct TreeRows<'a> {
     select_layer_id: Option<i64>,
     move_request: Option<(Vec<u64>, i64)>,
     anchor: Option<RowIdentity>,
-    all_layers_snapshot: Vec<putiacnc_core::model::Layer>,
+    all_layers_snapshot: Vec<patiocnc_core::model::Layer>,
     multi_layers: bool,
     has_mixed: bool,
 }
@@ -692,7 +692,7 @@ impl TreeRows<'_> {
                     let mut rgb = layer.rgb().unwrap_or([0x80, 0x80, 0x80]);
                     if crate::colorpick::swatch(ui, layer_id, &mut rgb, tr("The colour of this layer's shapes while they are not in an operation")).changed() {
                         if let Some(x) = d.layer_mut(layer_id) {
-                            x.color = putiacnc_core::model::hex_rgb(rgb);
+                            x.color = patiocnc_core::model::hex_rgb(rgb);
                             self.local_changed = true;
                         }
                     }
@@ -1022,7 +1022,7 @@ impl TreeRows<'_> {
                                 tr("Don't cut this instance: it stays in the drawing, greyed, and no operation cuts it")
                             };
                             if row_toggle_button(ui, Icon::Scissors, row.skipped, false, skip_tip).clicked() {
-                                self.local_changed |= putiacnc_core::parts::set_skip(d, &row.shapes.iter().copied().collect(), !row.skipped);
+                                self.local_changed |= patiocnc_core::parts::set_skip(d, &row.shapes.iter().copied().collect(), !row.skipped);
                             }
                         }
 
@@ -1206,7 +1206,7 @@ impl TreeRows<'_> {
                                 }
                                 if is_part_row {
                                     if ui.button(if row.skipped { tr("Cut this instance again") } else { tr("Skip cutting") }).clicked() {
-                                        self.local_changed |= putiacnc_core::parts::set_skip(d, &row.shapes.iter().copied().collect(), !row.skipped);
+                                        self.local_changed |= patiocnc_core::parts::set_skip(d, &row.shapes.iter().copied().collect(), !row.skipped);
                                         ui.close_menu();
                                     }
                                 } else if self.multi_layers {
@@ -1349,7 +1349,7 @@ fn object_tooltip(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
 
     fn run(
         ctx: &egui::Context,
@@ -1431,7 +1431,7 @@ mod tests {
             shapes::new_circle([10.0, 10.0], 2.0, 0),
             shapes::new_circle([30.0, 10.0], 2.0, 0),
         ];
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         let id = d.add_layer("Guides");
         d.loops[0].lay = Some(id);
         d.loops.iter_mut().for_each(|l| l.ug = Some(42));
@@ -1476,7 +1476,7 @@ mod tests {
         for locked in [true, false] {
             let mut d = shapes::blank_project().data;
             d.loops = vec![shapes::new_circle([10.0, 10.0], 2.0, 0)];
-            putiacnc_core::ids::normalize(&mut d);
+            patiocnc_core::ids::normalize(&mut d);
             let target = d.add_layer("Guides");
             d.layer_mut(target).unwrap().locked = locked;
             let ctx = egui::Context::default();
@@ -1542,7 +1542,7 @@ mod tests {
             shapes::new_circle([10.0, 10.0], 2.0, 0),
             shapes::new_circle([90.0, 10.0], 2.0, 0),
         ];
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
         let mut sel = BTreeSet::new();
         let mut t = 0.2;
@@ -1576,7 +1576,7 @@ mod tests {
         d.loops = (0..60)
             .map(|i| shapes::new_circle([i as f64, 10.0], 2.0, 0))
             .collect();
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
         let mut sel = BTreeSet::new();
         ctx.data_mut(|x| {
@@ -1625,7 +1625,7 @@ mod tests {
             shapes::new_circle([10.0, 10.0], 2.0, 0),
             shapes::new_circle([90.0, 10.0], 2.0, 0),
         ];
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
         let mut sel = BTreeSet::new();
         let mut t = 0.0;
@@ -1704,7 +1704,7 @@ mod tests {
             shapes::new_circle([10.0, 10.0], 2.0, 0),
             shapes::new_circle([90.0, 10.0], 2.0, 0),
         ];
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         objects::set_name(&mut d, &[1], "Mounting hole A");
         objects::set_name(&mut d, &[2], "Mounting hole B");
         let ctx = egui::Context::default();
@@ -1751,7 +1751,7 @@ mod tests {
     fn clicking_layer_changes_active_layer_without_changing_object_selection() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![shapes::new_circle([10.0, 10.0], 3.0, 0)];
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         let lay2 = d.add_layer("Guides");
         let ctx = egui::Context::default();
         let mut sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
@@ -1785,10 +1785,10 @@ mod tests {
             shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
             shapes::new_circle([10.0, 10.0], 2.0, 0),
         ];
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
-        let a = putiacnc_core::parts::make_part(&mut d, &all, "Bracket").unwrap();
-        let b = putiacnc_core::parts::duplicate_instance(&mut d, a, 120.0, 0.0).unwrap();
+        let a = patiocnc_core::parts::make_part(&mut d, &all, "Bracket").unwrap();
+        let b = patiocnc_core::parts::duplicate_instance(&mut d, a, 120.0, 0.0).unwrap();
         let ctx = egui::Context::default();
         let mut sel = BTreeSet::new();
         let mut t = 0.0;

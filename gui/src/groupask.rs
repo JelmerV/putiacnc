@@ -2,8 +2,8 @@
 //! Never silently reassigns geometry to another layer; lets the user pick the group's layer explicitly
 //! and commits the grouping and layer placement as one undo step.
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::{objects, selection};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::{objects, selection};
 use std::collections::BTreeSet;
 
 /// Pending cross-layer grouping request.
@@ -134,7 +134,7 @@ pub fn window(
 mod tests {
     use super::*;
     use crate::app::App;
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
 
     #[test]
     fn cross_layer_grouping_shows_machining_changes_before_applying() {
@@ -144,11 +144,11 @@ mod tests {
                 shapes::new_circle([10.0, 10.0], 4.0, 0),
                 shapes::new_circle([30.0, 10.0], 4.0, 0),
             ];
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
             let target = d.add_layer("Cut");
             d.loops[1].lay = Some(target);
             let selected = [d.loops[1].id].into_iter().collect();
-            shapes::add_operation(d, &selected, putiacnc_core::opkind::OpKind::Outside);
+            shapes::add_operation(d, &selected, patiocnc_core::opkind::OpKind::Outside);
             d.loops[1].ops.clear();
             d.ops[0].p.layers = vec![target];
             target
@@ -225,7 +225,7 @@ mod tests {
                 shapes::new_circle([10.0, 10.0], 4.0, 0),
                 shapes::new_circle([30.0, 10.0], 4.0, 0),
             ];
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let lay2 = a.edit(None, |d| d.add_layer("Layer 2"));
         a.edit(None, |d| {

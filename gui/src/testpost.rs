@@ -1,11 +1,11 @@
 //! The "Test post" window of the machine manager: the fixed test program (`post::test_program`: two tools, every kind of
 //! event, an arc, a stop) as the machine's post writes it, beside the post's own file, both read-only with line numbers, and above them
 //! what the check found: the capabilities, the settings with the machine's values, the post's notes and its errors. It is the report of
-//! `post::check::check_machine`, the function `putia-gcode --check-post <folder>` prints, so the two always agree.
+//! `post::check::check_machine`, the function `patio-gcode --check-post <folder>` prints, so the two always agree.
 use crate::app::Libraries;
 use eframe::egui::{self, Ui};
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::post::check::{check_machine, post_source};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::post::check::{check_machine, post_source};
 
 /// Lines with their numbers, read-only, in the monospace font; a long line wraps under itself (the number stays on its first row).
 fn code_view(ui: &mut Ui, id: &str, lines: &[String], h: f32) {
@@ -60,11 +60,11 @@ pub fn window(ctx: &egui::Context, libs: &Libraries, open: &mut bool) {
     };
     let imperial = m.inches == Some(true);
     let units = if imperial {
-        putiacnc_core::Units::Imperial
+        patiocnc_core::Units::Imperial
     } else {
-        putiacnc_core::Units::Metric
+        patiocnc_core::Units::Metric
     };
-    // the folder as putia-gcode --check-post would be given it
+    // the folder as patio-gcode --check-post would be given it
     let label = libs
         .mach_store
         .folder_of(&m.id)
@@ -81,7 +81,7 @@ pub fn window(ctx: &egui::Context, libs: &Libraries, open: &mut bool) {
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Test post", scr.center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(w);
         if crate::csd::dialog_header(ui, &tr_f("Test post: {name}", &[("name", &m.name)]), true) { close = true; }
-        let cmd = format!("putia-gcode --check-post {label}{}", if imperial { " --imperial" } else { "" });
+        let cmd = format!("patio-gcode --check-post {label}{}", if imperial { " --imperial" } else { "" });
         ui.add(egui::Label::new(egui::RichText::new(tr_f("The test program as this machine's post writes it: what {command} prints.", &[("command", &cmd)])).weak()).wrap(true));
         ui.add_space(4.0);
         // what the check found: the capabilities and settings, the notes, or the error

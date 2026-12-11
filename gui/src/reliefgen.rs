@@ -3,8 +3,8 @@
 use crate::app::{App, Level};
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::reliefshapes::{self, Params, Profile};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::reliefshapes::{self, Params, Profile};
 
 #[derive(Default)]
 pub struct ReliefTool {
@@ -16,7 +16,7 @@ impl App {
     /// The closed shapes of the selection.
     pub fn closed_selection(&self) -> usize {
         let d = self.doc.data();
-        putiacnc_core::ids::positions(d, self.doc.selection())
+        patiocnc_core::ids::positions(d, self.doc.selection())
             .into_iter()
             .filter(|&i| {
                 d.loops
@@ -29,15 +29,15 @@ impl App {
     /// Builds the relief from the selected closed shapes and puts it on the stock where the shapes are (replacing a relief the project has).
     pub fn make_relief(&mut self, p: &Params) -> Result<String, String> {
         let d = self.doc.data();
-        let shapes: Vec<&putiacnc_core::model::LoopData> =
-            putiacnc_core::ids::positions(d, self.doc.selection())
+        let shapes: Vec<&patiocnc_core::model::LoopData> =
+            patiocnc_core::ids::positions(d, self.doc.selection())
                 .into_iter()
                 .filter_map(|i| d.loops.get(i))
                 .collect();
         let name = tr("Shapes");
         let rel = reliefshapes::from_shapes(&shapes, p, name)?;
         let (w, h) = rel.size();
-        let mut note = putiacnc_core::i18n::tr_nf(
+        let mut note = patiocnc_core::i18n::tr_nf(
             self.closed_selection() as u64,
             "Relief made from {n} shape: {w} × {h} mm, {z} mm high.",
             "Relief made from {n} shapes: {w} × {h} mm, {z} mm high.",
@@ -73,7 +73,7 @@ pub fn dialog(
         return None;
     }
     let d = doc.data();
-    let n = putiacnc_core::ids::positions(d, doc.selection())
+    let n = patiocnc_core::ids::positions(d, doc.selection())
         .into_iter()
         .filter(|&i| {
             d.loops
@@ -143,10 +143,10 @@ mod tests {
         let mut a = App::new(None);
         a.edit(None, |d| {
             d.loops
-                .push(putiacnc_core::shapes::new_circle([50.0, 50.0], 20.0, 0));
+                .push(patiocnc_core::shapes::new_circle([50.0, 50.0], 20.0, 0));
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let id = a.doc.data().loops[0].id;
         a.doc.set_selection([id].into_iter().collect());

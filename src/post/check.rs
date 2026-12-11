@@ -1,4 +1,4 @@
-//! `putia-gcode --check-post`: lints a post package and renders the fixed test program with it (`post::test_program`), for the
+//! `patio-gcode --check-post`: lints a post package and renders the fixed test program with it (`post::test_program`), for the
 //! machine manager's "Test post" and for a post library's CI.
 use super::machine::{MachinePost, MANIFEST, SCRIPT};
 use super::{builtin, test_program, Dialect, Package, Post, PostCtx};
@@ -68,7 +68,7 @@ pub fn check_post(target: &str, units: Units) -> Result<CheckReport, String> {
 }
 
 /// Checks a machine's post (its built-in, or its own package as the machine carries it) with the machine's property values: what
-/// `putia-gcode --check-post <folder>` prints for the machine's folder (`label`) and the machine manager's "Test post" shows, from this one
+/// `patio-gcode --check-post <folder>` prints for the machine's folder (`label`) and the machine manager's "Test post" shows, from this one
 /// function.
 pub fn check_machine(m: &Machine, label: &str, units: Units) -> Result<CheckReport, String> {
     let post = super::for_machine(m)?;
@@ -183,7 +183,7 @@ mod tests {
             .contains("grbl, grblhal, fluidnc, mach, marlin"));
     }
 
-    /// The machine manager's "Test post" and `putia-gcode --check-post <folder>` show the same report: both are `check_machine`.
+    /// The machine manager's "Test post" and `patio-gcode --check-post <folder>` show the same report: both are `check_machine`.
     #[test]
     fn test_post_and_check_post_are_one_function() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/machines/tx35");

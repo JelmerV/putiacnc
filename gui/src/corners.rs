@@ -2,8 +2,8 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_n};
-use putiacnc_core::shapes::{self, CornerKind};
+use patiocnc_core::i18n::{tr, tr_n};
+use patiocnc_core::shapes::{self, CornerKind};
 
 pub struct CornerTool {
     pub open: bool,
@@ -46,9 +46,9 @@ impl App {
     /// Rounds or bevels every sharp corner of the selected shapes. Returns a message when nothing was done
     /// or some corners had to be made smaller than asked.
     pub fn corner_selection(&mut self, kind: CornerKind, size: f64) -> Option<String> {
-        let mut changes: Vec<(u64, putiacnc_core::model::LoopData)> = Vec::new();
+        let mut changes: Vec<(u64, patiocnc_core::model::LoopData)> = Vec::new();
         let (mut limited, mut corners) = (0, 0);
-        for idx in putiacnc_core::ids::positions(self.doc.data(), self.doc.selection()) {
+        for idx in patiocnc_core::ids::positions(self.doc.data(), self.doc.selection()) {
             let l = &self.doc.data().loops[idx];
             // a plain rectangle keeps being a rectangle: only its corner radius changes
             if kind == CornerKind::Fillet && l.rc.is_some_and(|r| r < 1e-9) {
@@ -69,8 +69,8 @@ impl App {
             return Some(tr("There are no sharp corners in the selection.").into());
         }
         // rounded letters are no longer what the font draws: a changed text becomes plain outlines
-        let texts = self.edit(Some(putiacnc_core::i18n::tr("Fillet and chamfer")), |d| {
-            let mut by_id: std::collections::HashMap<u64, putiacnc_core::model::LoopData> =
+        let texts = self.edit(Some(patiocnc_core::i18n::tr("Fillet and chamfer")), |d| {
+            let mut by_id: std::collections::HashMap<u64, patiocnc_core::model::LoopData> =
                 changes.into_iter().collect();
             let mut texts: Vec<i64> = Vec::new();
             for l in &mut d.loops {
@@ -159,7 +159,7 @@ pub fn cutter_row(
 /// The "Undercut" row of a dialog that makes dogbones: how far the reliefs stop short of the corners. 0 is a full relief (the square
 /// corner of the mating part fits with room); a few tenths leave a sliver it presses into: a press fit, and smaller notches.
 pub fn undercut_row(ui: &mut egui::Ui, lw: f32, undercut: &mut f64, dia: f64) {
-    let most = putiacnc_core::joints::max_undercut(dia);
+    let most = patiocnc_core::joints::max_undercut(dia);
     crate::toolmgr::rlabel(ui, lw, tr("Undercut"));
     ui.horizontal(|ui| {
         crate::widgets::len(ui, [70.0, 24.0], undercut, 0.0, most.max(0.01), 0.05, 2, "")
@@ -183,7 +183,7 @@ impl App {
     /// The cutter diameter of the operation the selected shapes are in (the first shape that is in one).
     pub fn sel_cutter_dia(&self) -> Option<f64> {
         let d = self.doc.data();
-        putiacnc_core::ids::positions(d, self.doc.selection())
+        patiocnc_core::ids::positions(d, self.doc.selection())
             .into_iter()
             .filter_map(|i| d.loops.get(i))
             .find_map(|l| {
@@ -234,7 +234,7 @@ impl App {
         tbone: bool,
         undercut: f64,
     ) -> Option<String> {
-        let idx: Vec<usize> = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection())
+        let idx: Vec<usize> = patiocnc_core::ids::positions(self.doc.data(), self.doc.selection())
             .into_iter()
             .filter(|&i| self.doc.data().loops[i].closed())
             .collect();
@@ -243,21 +243,21 @@ impl App {
         }
         let op = self.doc.data().loops[idx[0]].first_operation();
         let cut = if outside {
-            putiacnc_core::joints::Cut::Outside
+            patiocnc_core::joints::Cut::Outside
         } else {
-            putiacnc_core::joints::Cut::Inside
+            patiocnc_core::joints::Cut::Inside
         };
-        let refs: Vec<&putiacnc_core::model::LoopData> =
+        let refs: Vec<&patiocnc_core::model::LoopData> =
             idx.iter().map(|&i| &self.doc.data().loops[i]).collect();
-        let Some((result, n)) = putiacnc_core::joints::reliefs_with_undercut(
+        let Some((result, n)) = patiocnc_core::joints::reliefs_with_undercut(
             &refs,
             dia,
             cut,
             op,
             if tbone {
-                putiacnc_core::joints::Relief::TBone
+                patiocnc_core::joints::Relief::TBone
             } else {
-                putiacnc_core::joints::Relief::Dogbone
+                patiocnc_core::joints::Relief::Dogbone
             },
             undercut,
         ) else {
@@ -265,7 +265,7 @@ impl App {
                 tr("There are no sharp inside corners that need a relief for this cutter.").into(),
             );
         };
-        let (new_sel, texts) = self.edit(Some(putiacnc_core::i18n::tr("Dog-bone corners")), |d| {
+        let (new_sel, texts) = self.edit(Some(patiocnc_core::i18n::tr("Dog-bone corners")), |d| {
             let mut texts: Vec<i64> = idx
                 .iter()
                 .filter_map(|&i| d.loops[i].grp)
@@ -289,7 +289,7 @@ impl App {
             }
             let start = d.loops.len();
             d.loops.extend(result);
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
             (
                 d.loops[start..]
                     .iter()
@@ -543,12 +543,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
 mod tests {
     use super::*;
 
-    fn app_with(loops: Vec<putiacnc_core::model::LoopData>) -> App {
+    fn app_with(loops: Vec<patiocnc_core::model::LoopData>) -> App {
         let mut a = App::new(None);
         a.set_up(|d| {
             // shapes made in operation 1 need that operation to stay in it
             if loops.iter().any(|l| l.uses_operation(1)) {
-                d.ops = vec![putiacnc_core::model::Operation {
+                d.ops = vec![patiocnc_core::model::Operation {
                     name: String::new(),
                     id: 1,
                     p: shapes::default_op_params(""),
@@ -635,7 +635,7 @@ mod tests {
         });
         let sel = a.doc.selection().clone();
         a.edit(None, |d| {
-            shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Pocket);
+            shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Pocket);
         });
         let id = a.doc.data().tools[0].id.clone();
         a.edit(None, |d| {
@@ -654,8 +654,8 @@ mod tests {
 
     #[test]
     fn rounding_the_corners_of_text_turns_it_into_outlines() {
-        use putiacnc_core::model::{ShapeGroup, TextSpec};
-        use putiacnc_core::text::{Align, Flow};
+        use patiocnc_core::model::{ShapeGroup, TextSpec};
+        use patiocnc_core::text::{Align, Flow};
         let mut r = shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1);
         r.grp = Some(1);
         let mut a = app_with(vec![r]);

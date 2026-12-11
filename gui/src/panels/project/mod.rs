@@ -2,9 +2,9 @@
 
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::model::OpParams;
-use putiacnc_core::opkind::{self, OpKind, Setting};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::model::OpParams;
+use patiocnc_core::opkind::{self, OpKind, Setting};
 
 use super::*;
 
@@ -38,7 +38,7 @@ pub(super) fn rec_off(s: Setting, on: bool) {
 pub(super) fn row_on(
     p: &OpParams,
     s: Setting,
-    tools: &[putiacnc_core::model::Tool],
+    tools: &[patiocnc_core::model::Tool],
     adv: bool,
 ) -> bool {
     opkind::visible(p.kind, s, p, tools) && (adv || opkind::folded(p.kind, s, p))
@@ -69,8 +69,8 @@ pub fn left_panel(ui: &mut Ui, app: &mut App) {
 
 /// Design's drawing warnings (`checks::drawing`), at the top of the left panel: what is wrong with the drawing, known without a
 /// toolpath.
-fn drawing_warnings_card(ui: &mut Ui, found: &[putiacnc_core::checks::Finding]) {
-    use putiacnc_core::checks::Kind;
+fn drawing_warnings_card(ui: &mut Ui, found: &[patiocnc_core::checks::Finding]) {
+    use patiocnc_core::checks::Kind;
     for f in found {
         let level = if matches!(f.kind, Kind::NoOperation | Kind::EmptyOperation) {
             crate::app::Level::Info
@@ -83,7 +83,7 @@ fn drawing_warnings_card(ui: &mut Ui, found: &[putiacnc_core::checks::Finding]) 
 }
 
 /// Operations' Machine & Stock chip: which machine and stock are on, in two lines, and *Edit in Design*. True when that is clicked.
-fn machine_stock_chip(ui: &mut Ui, d: &putiacnc_core::model::ProjectData, machine: &str) -> bool {
+fn machine_stock_chip(ui: &mut Ui, d: &patiocnc_core::model::ProjectData, machine: &str) -> bool {
     let st = &d.stock;
     let size = format!(
         "{} × {} × {}",
@@ -91,7 +91,7 @@ fn machine_stock_chip(ui: &mut Ui, d: &putiacnc_core::model::ProjectData, machin
         crate::widgets::fmt_len(ui, st.h),
         crate::widgets::fmt_len(ui, st.t)
     );
-    let material = putiacnc_core::feeds::material(&st.cut).map(|m| tr(m.label));
+    let material = patiocnc_core::feeds::material(&st.cut).map(|m| tr(m.label));
     let z = super::ZMODES
         .iter()
         .find(|(k, _)| *k == st.zm)
@@ -158,8 +158,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         .into_iter()
         .flat_map(|out| &out.notes)
         .filter(|note| {
-            note.level == putiacnc_core::toolpath::NoteLevel::Info
-                && note.code != putiacnc_core::toolpath::NoteCode::NoShapes
+            note.level == patiocnc_core::toolpath::NoteLevel::Info
+                && note.code != patiocnc_core::toolpath::NoteCode::NoShapes
         })
         .filter_map(|note| Some((note.op?, note.plain().to_owned())))
         .collect();
@@ -168,7 +168,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         crate::presetui::panel(ui, app);
     }
     let mut saved_preset = None;
-    let mut preset_update: Option<putiacnc_core::model::Operation> = None;
+    let mut preset_update: Option<patiocnc_core::model::Operation> = None;
     let edit_ver = app.doc.edit_ver();
     let mut changed = false;
     let mut open_tools = false;
@@ -181,7 +181,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         .map(|m| (m.id.clone(), m.name.clone()))
         .collect();
     let (mach_cur, mach_name, mach_area) = match &app.doc.data().machine {
-        Some(_) if putiacnc_core::machines::old_machine_note(app.doc.data()).is_some() => (
+        Some(_) if patiocnc_core::machines::old_machine_note(app.doc.data()).is_some() => (
             String::new(),
             tr("Choose a machine").to_string(),
             String::new(),
@@ -208,7 +208,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let mut edit_in_design = false;
     let mut group_act: Option<(Option<i64>, GroupAct)> = None;
     let mut obj_action: Option<crate::objlist::PanelAction> = None;
-    let mut piece_act: Option<(i64, i64, Option<putiacnc_core::model::PlugPiece>)> = None;
+    let mut piece_act: Option<(i64, i64, Option<patiocnc_core::model::PlugPiece>)> = None;
     let in3d = app.ui.shows_3d();
     let add_kind = if ops {
         add_op_buttons(
@@ -384,7 +384,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
         });
     }
     if let Some(op) = preset_update {
-        putiacnc_core::op_presets::update_from(
+        patiocnc_core::op_presets::update_from(
             &mut app.ui.prefs.operation_presets,
             &op,
             app.doc.data(),
@@ -392,7 +392,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     }
     if let Some((pocket, plug, pc)) = piece_act {
         app.edit(None, |d| {
-            putiacnc_core::shapes::put_plug_on_piece(d, pocket, plug, pc)
+            patiocnc_core::shapes::put_plug_on_piece(d, pocket, plug, pc)
         });
         app.doc.sel_mut().clear();
     }

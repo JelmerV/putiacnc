@@ -1,6 +1,6 @@
 //! A pause after an operation: lift, spindle off, `M0` with the message, then the next operation starts the spindle again.
-use putiacnc_core::model::ProjectFile;
-use putiacnc_core::{generate, load_project, summary, verify, Units};
+use patiocnc_core::model::ProjectFile;
+use patiocnc_core::{generate, load_project, summary, verify, Units};
 
 fn project() -> ProjectFile {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -87,21 +87,21 @@ fn the_summary_mentions_the_pause_and_every_variant_stays_clean() {
         let mut d = f.data.clone();
         d.machine.get_or_insert_with(Default::default).post = Some(
             (if mach {
-                putiacnc_core::post::Dialect::Mach
+                patiocnc_core::post::Dialect::Mach
             } else {
-                putiacnc_core::post::Dialect::Grbl
+                patiocnc_core::post::Dialect::Grbl
             })
             .post_ref(),
         );
-        putiacnc_core::machines::set_prop(
+        patiocnc_core::machines::set_prop(
             d.machine.get_or_insert_with(Default::default),
             "line_numbers",
-            putiacnc_core::post::PropValue::Bool(numbered),
+            patiocnc_core::post::PropValue::Bool(numbered),
         );
-        putiacnc_core::machines::set_prop(
+        patiocnc_core::machines::set_prop(
             d.machine.get_or_insert_with(Default::default),
             "arcs",
-            putiacnc_core::post::PropValue::Bool(arcs),
+            patiocnc_core::post::PropValue::Bool(arcs),
         );
         for units in [Units::Metric, Units::Imperial] {
             let o = generate(&d, units).unwrap();
@@ -129,17 +129,17 @@ fn a_new_operation_does_not_inherit_the_pause() {
     let mut f = project();
     f.data.ops[1].p.pause = Some("Flip".into());
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
-    putiacnc_core::shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Pocket);
+    patiocnc_core::shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Pocket);
     assert!(f.data.ops.last().unwrap().p.pause.is_none());
 }
 
 #[test]
 fn the_summary_reads_numbered_programs_too() {
     let mut f = project();
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         f.data.machine.get_or_insert_with(Default::default),
         "line_numbers",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(o.lines[0].starts_with("N10 "));
@@ -156,7 +156,7 @@ fn the_summary_reads_numbered_programs_too() {
 fn mach3_gets_a_bracketed_message_because_it_has_no_semicolon_comments() {
     let mut f = project();
     f.data.machine.get_or_insert_with(Default::default).post =
-        Some(putiacnc_core::post::Dialect::Mach.post_ref());
+        Some(patiocnc_core::post::Dialect::Mach.post_ref());
     f.data.ops[0].p.pause = Some("Flip the stock".into());
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(o.lines.iter().any(|x| x == "M0 (Flip the stock)"));

@@ -2584,6 +2584,48 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
+name = "patiocnc-core"
+version = "0.8.0"
+dependencies = [
+ "boostvoronoi",
+ "i_overlay",
+ "image 0.25.10",
+ "rayon",
+ "rhai",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "toml",
+ "ttf-parser",
+ "usvg",
+ "visioncortex",
+ "zip",
+]
+
+[[package]]
+name = "patiocnc-gui"
+version = "0.8.0"
+dependencies = [
+ "clipboard-rs",
+ "eframe",
+ "fontdb",
+ "native-tls",
+ "objc",
+ "open",
+ "patiocnc-core",
+ "png 0.17.16",
+ "raw-window-handle 0.6.2",
+ "rfd",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "ureq",
+ "wayland-client",
+ "winresource",
+ "x11rb",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2734,48 +2776,6 @@ name = "profiling"
 version = "1.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
-
-[[package]]
-name = "putiacnc-core"
-version = "0.8.0"
-dependencies = [
- "boostvoronoi",
- "i_overlay",
- "image 0.25.10",
- "rayon",
- "rhai",
- "serde",
- "serde_json",
- "sys-locale",
- "toml",
- "ttf-parser",
- "usvg",
- "visioncortex",
- "zip",
-]
-
-[[package]]
-name = "putiacnc-gui"
-version = "0.8.0"
-dependencies = [
- "clipboard-rs",
- "eframe",
- "fontdb",
- "native-tls",
- "objc",
- "open",
- "png 0.17.16",
- "putiacnc-core",
- "raw-window-handle 0.6.2",
- "rfd",
- "roxmltree",
- "serde",
- "serde_json",
- "ureq",
- "wayland-client",
- "winresource",
- "x11rb",
-]
 
 [[package]]
 name = "pxfm"

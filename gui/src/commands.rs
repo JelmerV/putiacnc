@@ -2,7 +2,7 @@
 use crate::app::actions::{self, ActionId, ACTIONS};
 use crate::app::App;
 use eframe::egui::{self, Key};
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 #[derive(Default)]
 pub struct State {
@@ -166,7 +166,7 @@ mod tests {
         app.ui.commands.open = true;
         app.ui.commands.query = "add pocket".into();
         app.doc.replace(
-            putiacnc_core::load_project(include_str!(
+            patiocnc_core::load_project(include_str!(
                 "../../tests/data/two_ops_toolchange.project.json"
             ))
             .unwrap(),

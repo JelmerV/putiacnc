@@ -3,7 +3,7 @@
 
 [post]
 format_version = 1
-name = "FluidNC"         # written in the first comment: (PutiaCNC - FluidNC)
+name = "FluidNC"         # written in the first comment: (PatioCNC - FluidNC)
 extension = "nc"
 line_ending = "lf"
 

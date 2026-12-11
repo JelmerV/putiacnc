@@ -428,7 +428,7 @@ mod tests {
         );
         // an expanded id never reaches a saved file
         let saved = crate::save_project(&crate::model::ProjectFile {
-            app: "putia-cnc".into(),
+            app: "patio-cnc".into(),
             v: 1,
             name: String::new(),
             data: x.clone(),

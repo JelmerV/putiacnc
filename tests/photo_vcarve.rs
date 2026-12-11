@@ -1,6 +1,6 @@
 //! Photo V-carve: a picture etched with a V-bit along parallel lines, deeper where it is darker.
-use putiacnc_core::model::{ProjectData, Relief};
-use putiacnc_core::{checks, generate, setup, shapes, Units};
+use patiocnc_core::model::{ProjectData, Relief};
+use patiocnc_core::{checks, generate, setup, shapes, Units};
 
 /// A 60 x 40 mm picture that goes from white on the left to black on the right, on a 100 x 100 x 12 mm stock.
 fn project() -> ProjectData {
@@ -32,7 +32,7 @@ fn project() -> ProjectData {
         scale: 1.0,
         edge: false,
     });
-    shapes::add_operation(d, &Default::default(), putiacnc_core::opkind::OpKind::Photo).unwrap();
+    shapes::add_operation(d, &Default::default(), patiocnc_core::opkind::OpKind::Photo).unwrap();
     d.clone()
 }
 
@@ -64,7 +64,7 @@ fn cuts(g: &str) -> Vec<[f64; 3]> {
 fn the_picture_is_cut_deeper_where_it_is_darker_and_the_checks_are_quiet() {
     let d = project();
     let op = &d.ops[0].p;
-    assert_eq!(op.kind, putiacnc_core::opkind::OpKind::Photo);
+    assert_eq!(op.kind, patiocnc_core::opkind::OpKind::Photo);
     let t = d.tools.iter().find(|t| t.id == op.tool).unwrap();
     assert!(t.shape == "engrave" || t.shape == "vbit", "{}", t.shape);
     let out = generate(&d, Units::Metric).unwrap();

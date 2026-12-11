@@ -1,12 +1,12 @@
 //! The card at the top of the Operations list while several operations are selected (Ctrl+click or Shift+click their headers): the
 //! settings they share, each showing the common value or "Mixed" when their values differ. Changing a value sets it on every selected
 //! operation (one undo step, "Change depth of 3 operations"). A Mixed number shows as a button; clicking it starts from the first
-//! operation's value. What is shared and how is decided in `putiacnc_core::multiop`.
+//! operation's value. What is shared and how is decided in `patiocnc_core::multiop`.
 use eframe::egui::{self, Ui};
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::model::ProjectData;
-use putiacnc_core::multiop::{self, Field, Shared};
-use putiacnc_core::objects;
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::multiop::{self, Field, Shared};
+use patiocnc_core::objects;
 use std::collections::BTreeSet;
 
 fn mixed_tip<T>(d: &ProjectData, s: &Shared<T>, show: impl Fn(&T) -> String) -> String {
@@ -108,7 +108,7 @@ pub fn card(ui: &mut Ui, d: &mut ProjectData, op_sel: &mut BTreeSet<i64>, change
                     }
                     Field::Ramp | Field::Tabs | Field::Helix | Field::Air => {
                         ui.label("");
-                        let (label, get): (&str, fn(&ProjectData, &putiacnc_core::model::OpParams) -> bool) = match f {
+                        let (label, get): (&str, fn(&ProjectData, &patiocnc_core::model::OpParams) -> bool) = match f {
                             Field::Ramp => (tr("Ramp in"), |_, p| p.ramp),
                             Field::Tabs => (tr("Holding tabs"), |_, p| p.tabs),
                             Field::Helix => (tr("Helical entry"), |_, p| p.helix),
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn mixed_values_show_as_mixed_and_a_typed_value_reaches_every_operation() {
-        let mut d = putiacnc_core::load_project(include_str!(
+        let mut d = patiocnc_core::load_project(include_str!(
             "../../tests/data/two_ops_toolchange.project.json"
         ))
         .unwrap()

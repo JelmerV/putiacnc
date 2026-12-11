@@ -1,5 +1,5 @@
 //! In-place duplication keeps editable copies without cancelling even-odd toolpath regions.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 
 #[test]
 fn coincident_copies_keep_the_original_toolpath_and_holes() {

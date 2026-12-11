@@ -1,25 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Windows installer for PutiaCNC, WiX Toolset v3 (candle.exe + light.exe), built by packaging/build-msi.sh.
+<!-- Windows installer for PatioCNC, WiX Toolset v3 (candle.exe + light.exe), built by packaging/build-msi.sh.
      It installs the same programme the portable zip carries, plus a Start-menu entry and the icon.
      Per-machine (Program Files), so every account on the computer gets the shortcut and the uninstaller entry. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
 
   <Product Id="*"
-           Name="PutiaCNC"
+           Name="PatioCNC"
            Language="1033"
            Version="$(var.ProductVersion)"
-           Manufacturer="PutiaCNC"
-           UpgradeCode="2C630866-39D9-489D-8B28-1DA6DA143448">
+           Manufacturer="PatioCNC"
+           UpgradeCode="718333F1-1E52-435F-9226-5F72695F6CF0">
     <!-- The UpgradeCode names the product line and must never change: a later version replaces an earlier one
-         only while both packages share it. The Product Id stays "*", so each build gets a fresh one. -->
+         only while both packages share it. The Product Id stays "*", so each build gets a fresh one.
+         PatioCNC has its own UpgradeCode, new at the rename: the PutiaCNC installer (2C630866-…) is another product
+         line, so installing PatioCNC leaves an installed PutiaCNC in place, to be removed in Apps & features. -->
 
     <Package InstallerVersion="405"
              Compressed="yes"
              InstallScope="perMachine"
-             Description="PutiaCNC $(var.ProductVersion), CNC toolpath studio"
+             Description="PatioCNC $(var.ProductVersion), CNC toolpath studio"
              Comments="GPL-3.0-or-later. This installer is not code-signed." />
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of PutiaCNC is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of PatioCNC is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- InstallerVersion 405 + Compressed + perMachine: one cab in the msi, installed for all users.
@@ -29,21 +31,21 @@
 
     <Icon Id="appIcon.ico" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="appIcon.ico" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/JelmerV/putiacnc" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/JelmerV/patiocnc" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
-        <Directory Id="APPLICATIONFOLDER" Name="PutiaCNC">
+        <Directory Id="APPLICATIONFOLDER" Name="PatioCNC">
           <Component Id="MainExecutableComponent" Guid="*" Win64="yes">
-            <File Id="MainExecutable" Source="$(var.SourceDir)\PutiaCNC.exe" KeyPath="yes">
+            <File Id="MainExecutable" Source="$(var.SourceDir)\PatioCNC.exe" KeyPath="yes">
               <Shortcut Id="StartMenuShortcut"
                         Directory="ProgramMenuShortcutFolder"
-                        Name="PutiaCNC"
+                        Name="PatioCNC"
                         Description="CNC toolpath studio"
                         Advertise="yes"
                         WorkingDirectory="APPLICATIONFOLDER" />
             </File>
-            <RegistryValue Root="HKLM" Key="Software\PutiaCNC" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" />
+            <RegistryValue Root="HKLM" Key="Software\PatioCNC" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" />
             <RemoveFolder Id="RemoveProgramMenuShortcutFolder" Directory="ProgramMenuShortcutFolder" On="uninstall" />
           </Component>
           <Component Id="ReadmeComponent" Guid="*" Win64="yes">
@@ -58,11 +60,11 @@
         </Directory>
       </Directory>
       <Directory Id="ProgramMenuFolder">
-        <Directory Id="ProgramMenuShortcutFolder" Name="PutiaCNC" />
+        <Directory Id="ProgramMenuShortcutFolder" Name="PatioCNC" />
       </Directory>
     </Directory>
 
-    <Feature Id="Complete" Title="PutiaCNC" Level="1" Display="expand" ConfigurableDirectory="APPLICATIONFOLDER">
+    <Feature Id="Complete" Title="PatioCNC" Level="1" Display="expand" ConfigurableDirectory="APPLICATIONFOLDER">
       <ComponentRef Id="MainExecutableComponent" />
       <ComponentRef Id="ReadmeComponent" />
       <ComponentRef Id="LicenseComponent" />

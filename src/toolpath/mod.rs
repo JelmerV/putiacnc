@@ -84,7 +84,7 @@ impl Output {
     }
 
     /// The program as its file holds it: the post's line ending after every line for a CRLF post (as VCarve writes them), lines
-    /// joined by `\n` for an LF post (with no newline after the last, as PutiaCNC always wrote them). Every line counts, the summary
+    /// joined by `\n` for an LF post (with no newline after the last, as PatioCNC always wrote them). Every line counts, the summary
     /// header and the comments `split` and `pieces` add included; a line never holds a line break of its own.
     pub fn program_text(&self) -> String {
         match self.line_ending {

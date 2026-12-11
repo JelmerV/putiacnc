@@ -1,6 +1,6 @@
 //! Tool-window state owned by `App.tools`: one struct per tool window, plus the active-window tracker and per-tool warning note.
 use crate::app::ToolWin;
-use putiacnc_core::shapes;
+use patiocnc_core::shapes;
 
 /// Offset dialog state: open, distance (mm), direction, and whether the original shapes stay.
 pub struct OffsetTool {

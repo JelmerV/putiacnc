@@ -33,6 +33,7 @@ pub mod i18n;
 pub mod i18n_tools;
 pub mod ids;
 pub mod joints;
+pub mod legacy;
 pub mod linetext;
 pub mod machines;
 pub mod model;
@@ -90,14 +91,16 @@ pub fn load_project(json: &str) -> Result<ProjectFile, String> {
             ),
             None => i18n::tr_f("Not a valid project file: {e}", &[("e", &e)]),
         })?;
-    if f.app != "putia-cnc" {
-        return Err(i18n::tr("This is not a PutiaCNC project file.").into());
+    // compat(L-PUTIA-01): a PutiaCNC project is read as a PatioCNC one and saved as one
+    if legacy::current_tag(&f.app) != "patio-cnc" {
+        return Err(i18n::tr("This is not a PatioCNC project file.").into());
     }
     if let Some(n) = opkind::first_missing_type(json) {
         return Err(i18n::tr_f("Operation {n} has no type.", &[("n", &n)]));
     }
     check_operation_ids(&f.data)?;
     let mut f = f;
+    f.app = "patio-cnc".into();
     // the project-wide air-cut switch of older projects goes onto each operation: dropping it would cut what was meant as an air cut
     if f.data.job.air {
         for o in f.data.ops.iter_mut() {
