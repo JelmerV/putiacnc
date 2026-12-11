@@ -237,8 +237,8 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
         }
         let count = match &t.result { Some(Ok(i)) => i.loops.len(), _ => 0 };
         match &t.result {
-            Some(Ok(i)) if !i.warnings.is_empty() => { ui.add_space(4.0); ui.colored_label(Color32::from_rgb(0xe0, 0x8a, 0x2a), i.warnings.join(" ")); }
-            Some(Err(e)) => { ui.add_space(4.0); ui.colored_label(Color32::from_rgb(0xe0, 0x30, 0x30), e.as_str()); }
+            Some(Ok(i)) if !i.warnings.is_empty() => { ui.add_space(4.0); ui.colored_label(ui.visuals().warn_fg_color, i.warnings.join(" ")); }
+            Some(Err(e)) => { ui.add_space(4.0); ui.colored_label(ui.visuals().error_fg_color, e.as_str()); }
             _ => {}
         }
         ui.add_space(8.0);

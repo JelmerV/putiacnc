@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::csd::ShowFollowing;
 use crate::toolmgr::{config_dir, rlabel};
 use crate::widgets::Tip;
-use eframe::egui::{self, Align, Color32, Layout, Sense, Ui};
+use eframe::egui::{self, Align, Layout, Sense, Ui};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::machines::{self as machs, Loaded, Store};
 #[cfg(test)]
@@ -627,7 +627,7 @@ fn list(ui: &mut Ui, libs: &mut crate::app::Libraries, used: &str, h: f32) {
                         .rect_filled(rect, 6.0, vis.widgets.hovered.bg_fill);
                 }
                 let col = if sel {
-                    Color32::WHITE
+                    vis.selection.stroke.color
                 } else {
                     vis.text_color()
                 };

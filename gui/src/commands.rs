@@ -61,7 +61,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             let (r, _) =
                 ui.allocate_exact_size(ctx.screen_rect().size(), egui::Sense::click_and_drag());
             ui.painter()
-                .rect_filled(r, 0.0, egui::Color32::from_black_alpha(80));
+                .rect_filled(r, 0.0, crate::theme::tokens(ctx).scrim);
         });
     egui::Area::new(egui::Id::new("command_palette"))
         .order(egui::Order::Foreground)

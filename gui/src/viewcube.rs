@@ -195,7 +195,7 @@ fn inside(q: &[Pos2; 4], p: Pos2) -> bool {
 
 /// Draws the cube and its two small buttons in the top right corner of `rect`, and acts on clicks and drags.
 pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    let accent = app.ui.theme.accent;
+    let accent = app.ui.theme.accent();
     let text = app.ui.theme.text();
     // what the pointer is over, explained to the left of the cube (a tooltip would run over the right panel)
     let mut tip: Option<&'static str> = None;
@@ -224,7 +224,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
             for c in list.iter().filter(|c| c.centre) {
                 let mid = Pos2::new(c.quad.iter().map(|p| p.x).sum::<f32>() / 4.0, c.quad.iter().map(|p| p.y).sum::<f32>() / 4.0);
                 let hot = !dragging && hover == Some(c.dir);
-                ui.painter().text(mid, egui::Align2::CENTER_CENTER, patiocnc_core::i18n::tr(FACES[c.face].2), FontId::proportional(9.5), if hot { Color32::WHITE } else { text });
+                ui.painter().text(mid, egui::Align2::CENTER_CENTER, patiocnc_core::i18n::tr(FACES[c.face].2), FontId::proportional(9.5), if hot { ui.visuals().selection.stroke.color } else { text });
             }
             if hover.is_some() || dragging { ui.ctx().set_cursor_icon(if dragging { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand }); }
             if dragging {

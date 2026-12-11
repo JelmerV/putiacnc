@@ -1008,13 +1008,13 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: impl Into<egui::WidgetText>) -> 
         };
         ui.painter().rect(
             bx,
-            4.0,
+            crate::theme::radius::S,
             fade(fill),
             egui::Stroke::new(1.0_f32, fade(stroke)),
         );
         if *on {
             let c = bx.center();
-            let tick = egui::Stroke::new(2.0_f32, fade(egui::Color32::WHITE));
+            let tick = egui::Stroke::new(2.0_f32, fade(v.selection.stroke.color));
             ui.painter().line_segment(
                 [
                     egui::pos2(c.x - 4.0, c.y + 0.5),
@@ -2120,7 +2120,7 @@ pub fn paint_flag(painter: &egui::Painter, r: egui::Rect, code: &str, ink: egui:
             return;
         }
     }
-    painter.rect_stroke(r, 1.5, Stroke::new(1.0_f32, Color32::from_gray(110)));
+    painter.rect_stroke(r, 1.5, Stroke::new(1.0_f32, crate::theme::tokens(painter.ctx()).line_strong));
 }
 
 /// Collapsible sidebar headers, saved with the user's preferences.

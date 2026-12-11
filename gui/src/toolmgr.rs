@@ -590,7 +590,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                                     );
                                 }
                                 let col = if sel {
-                                    Color32::WHITE
+                                    vis.selection.stroke.color
                                 } else {
                                     vis.text_color()
                                 };
@@ -610,7 +610,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                                     },
                                     (t.arc / (t.dia / 2.0).max(1e-6), t.concave),
                                     if sel {
-                                        Color32::WHITE
+                                        vis.selection.stroke.color
                                     } else {
                                         vis.text_color()
                                     },
@@ -1144,7 +1144,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                         let (txt, col) = match load_level(&t) {
                             Some(Load::Light) => (tr("light: the cutter may rub and heat up"), crate::msg::colour(crate::app::Level::Warning, dark)),
                             Some(Load::Heavy) => (tr("heavy: risk of a rough cut or a broken bit"), crate::msg::colour(crate::app::Level::Error, dark)),
-                            _ => (tr("in the usual range"), if dark { Color32::from_rgb(0x8f, 0xd1, 0x8a) } else { Color32::from_rgb(0x2a, 0x8a, 0x3e) }),
+                            _ => (tr("in the usual range"), crate::theme::status(dark).success),
                         };
                         // the help sits on both texts: a row that holds them would not get the pointer, the texts do
                         let help = tr_f("Feed / (spindle speed x flutes). A usual range for wood and plastics at this size is {lo} to {hi} {unit}/tooth; adjust it for your material and machine.", &[("lo", &format!("{:.4}", lo / per)), ("hi", &format!("{:.4}", hi / per)), ("unit", &unit_len)]);

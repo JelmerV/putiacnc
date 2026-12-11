@@ -425,13 +425,8 @@ pub(super) fn operations_section(
                     hi_scroll = false;
                 }
             }
-            // white text on dark colours, near-black on light ones
-            let lum = 0.299 * base.r() as f32 + 0.587 * base.g() as f32 + 0.114 * base.b() as f32;
-            let ink = if lum > 150.0 {
-                Color32::from_rgb(0x1e, 0x1e, 0x1e)
-            } else {
-                Color32::WHITE
-            };
+            // white text on dark colours, black on light ones
+            let ink = crate::theme::best_ink(base);
             let col = ink;
             let sub_col = ink.gamma_multiply(0.8);
             let body = egui::TextStyle::Body.resolve(ui.style());

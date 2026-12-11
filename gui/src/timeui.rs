@@ -61,7 +61,7 @@ pub fn window(
                     row(ui, crate::theme::op_color(i, dark), format!("{} · {}", i + 1, kind), o.cut, o.travel, &tip);
                 }
                 if t.waits > 0.0 {
-                    row(ui, Color32::from_gray(if dark { 150 } else { 120 }), tr("Waiting for the spindle").into(), t.waits, 0.0, tr("The program waits after the spindle starts or changes speed (machine settings: Spindle wait)"));
+                    row(ui, ui.visuals().weak_text_color(), tr("Waiting for the spindle").into(), t.waits, 0.0, tr("The program waits after the spindle starts or changes speed (machine settings: Spindle wait)"));
                 }
                 // the total in the same columns, so the times line up
                 ui.label(egui::RichText::new(tr("Total")).strong());

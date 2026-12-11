@@ -701,7 +701,7 @@ pub fn tabs_badged<T: PartialEq + Copy>(
     cur: &mut T,
     items: &[(T, &str, usize)],
 ) {
-    let (accent, strong) = (theme.accent, theme.text());
+    let (accent, strong) = (theme.accent(), theme.text());
     let weak = ui.visuals().weak_text_color();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;

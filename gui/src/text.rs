@@ -1302,7 +1302,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.end_row();
             });
         });
-        if let Some(e) = &t.err { ui.add_space(4.0); ui.colored_label(egui::Color32::from_rgb(0xe0, 0x8a, 0x2a), e); }
+        if let Some(e) = &t.err { ui.add_space(4.0); ui.colored_label(ui.visuals().warn_fg_color, e); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.add_enabled(!t.preview.is_empty(), egui::Button::new(if editing { tr("Update") } else { tr("Place") })).on_disabled_hover_text(tr("Type some text first")).clicked() { do_place = true; }

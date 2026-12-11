@@ -25,6 +25,8 @@ mod backup;
 mod boxgen;
 mod canvas;
 mod checkui;
+#[cfg(test)]
+mod colour_lint;
 mod cleanup;
 mod clipboard;
 mod colorpick;
@@ -210,7 +212,7 @@ fn main() -> eframe::Result<()> {
             } else if app.ui.updater.auto {
                 app.ui.updater.check(&app.ctx, true);
             }
-            theme::apply_fonts(&cc.egui_ctx);
+            theme::apply_fonts(&cc.egui_ctx, app.ui.prefs.desktop_fonts.unwrap_or(false));
             theme::apply_style(&cc.egui_ctx, &app.ui.theme);
             app.ui.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
             if let Some(path) = recovered {
@@ -505,7 +507,6 @@ impl App {
         about::window(
             ctx,
             &mut self.ui.win.about,
-            &mut self.ui.about_icon,
             &self.ui.gl_info,
         );
         setup::window(ctx, self);
@@ -834,8 +835,9 @@ mod layout_tests {
             &ctx,
             &theme::Theme {
                 dark: true,
-                accent: egui::Color32::from_rgb(0x35, 0x84, 0xe4),
+                desktop_accent: egui::Color32::from_rgb(0x35, 0x84, 0xe4),
                 size: 14.0,
+                colours: theme::Colours::Brand,
             },
         );
         for inches in [false, true] {

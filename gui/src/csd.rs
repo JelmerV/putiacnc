@@ -177,8 +177,12 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     let (mut name_on, mut undo_on, mut cc_on, mut action_on, mut menus_on) =
         (true, true, true, action.is_some(), true);
     let name_min = 80.0;
+    // the mark at the far left: who the window belongs to
+    let mark_h = crate::theme::icon::HEADER;
+    let mark_w = crate::theme::space::L + crate::theme::mark_width(mark_h) + crate::theme::space::XS;
     let layout = |name_on: bool, undo_on: bool, cc_on: bool, action_on: bool, menus_on: bool| {
         let left = rect.min.x
+            + mark_w
             + if menus_on { menus_full } else { ICON_W + 10.0 }
             + if undo_on { GAP + 2.0 * ICON_W } else { 0.0 }
             + if name_on { GAP + name_min } else { 0.0 };
@@ -208,9 +212,17 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     );
     out.steps = steps;
 
-    // left: the menus (or ☰), Undo / Redo, the project name
+    // left: the mark, the menus (or ☰), Undo / Redo, the project name
+    crate::theme::paint_mark(
+        &ctx,
+        ui.painter(),
+        Pos2::new(rect.min.x + crate::theme::space::L, rect.min.y + (HEADER_H - mark_h) / 2.0),
+        mark_h,
+        crate::theme::mark_ink(ui.visuals().dark_mode),
+    );
+    let left0 = rect.min + egui::vec2(mark_w, 0.0);
     let mut x;
-    let left_r = Rect::from_min_max(rect.min, Pos2::new(steps.min.x - GAP, rect.max.y));
+    let left_r = Rect::from_min_max(left0, Pos2::new(steps.min.x - GAP, rect.max.y));
     if menus_on {
         let end = ui
             .allocate_ui_at_rect(left_r, |ui| {
@@ -218,11 +230,11 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
                 crate::panels::menu_bar(ui, app, false)
             })
             .inner;
-        out.menus = Some(Rect::from_min_max(rect.min, Pos2::new(end, rect.max.y)));
+        out.menus = Some(Rect::from_min_max(left0, Pos2::new(end, rect.max.y)));
         x = end;
     } else {
         let r = Rect::from_min_size(
-            Pos2::new(rect.min.x + 4.0, rect.min.y + (HEADER_H - 30.0) / 2.0),
+            Pos2::new(left0.x, rect.min.y + (HEADER_H - 30.0) / 2.0),
             egui::vec2(ICON_W + 6.0, 30.0),
         );
         ui.allocate_ui_at_rect(r, |ui| crate::panels::menu_bar(ui, app, true));
@@ -412,18 +424,14 @@ fn step_tabs(
             ui.ctx().request_repaint();
         }
         if step == Step::Export && warnings > 0 {
-            let amber = if vis.dark_mode {
-                egui::Color32::from_rgb(0xf8, 0xe4, 0x5c)
-            } else {
-                egui::Color32::from_rgb(0xb5, 0x83, 0x00)
-            };
+            let amber = crate::theme::status(vis.dark_mode).attention;
             ui.painter().circle_filled(corner, 6.0, amber);
             ui.painter().text(
                 corner,
                 egui::Align2::CENTER_CENTER,
                 warnings.min(99).to_string(),
                 egui::FontId::proportional(9.0),
-                egui::Color32::BLACK,
+                crate::theme::ink_on(amber),
             );
         }
         if resp.clicked() {

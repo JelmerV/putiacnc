@@ -223,8 +223,9 @@ mod tests {
         for dark in [false, true] {
             let th = crate::theme::Theme {
                 dark,
-                accent: eframe::egui::Color32::BLUE,
+                desktop_accent: eframe::egui::Color32::BLUE,
                 size: 14.0,
+                colours: crate::theme::Colours::Brand,
             };
             let wood = th.material("wood").top;
             for (k, _) in MATERIALS.iter().filter(|(k, _)| *k != "wood") {

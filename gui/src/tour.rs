@@ -3,7 +3,7 @@
 #[cfg(test)]
 use crate::app::App;
 use crate::app::Chrome;
-use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
+use eframe::egui::{self, Pos2, Rect, Vec2};
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use std::collections::HashMap;
 
@@ -125,7 +125,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
         .target
         .and_then(|n| rect_of(ctx, n))
         .map(|r| r.intersect(screen));
-    let acc = chrome.theme.accent;
+    let acc = chrome.theme.accent();
     // the dimming: one area over everything, taking the clicks, with the outlined part left clear
     egui::Area::new(egui::Id::new("tour_dim"))
         .order(egui::Order::Foreground)
@@ -133,7 +133,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
         .show(ctx, |ui| {
             ui.allocate_rect(screen, egui::Sense::click_and_drag());
             let p = ui.painter();
-            let dim = Color32::from_black_alpha(140);
+            let dim = crate::theme::tokens(ctx).scrim;
             match target {
                 Some(t) => {
                     let t = t.expand(6.0);
@@ -208,7 +208,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                                 } else {
                                     tr("  Next \u{2192}  ")
                                 })
-                                .color(Color32::WHITE)
+                                .color(ui.visuals().selection.stroke.color)
                                 .strong(),
                             )
                             .fill(acc)

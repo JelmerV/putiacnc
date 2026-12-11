@@ -624,9 +624,9 @@ fn button_impl(
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 6.0, bg);
+    ui.painter().rect_filled(rect, crate::theme::radius::M, bg);
     let mut fg = if selected {
-        Color32::WHITE
+        vis.selection.stroke.color
     } else {
         vis.widgets.inactive.fg_stroke.color
     };
@@ -676,12 +676,12 @@ pub fn row_toggle_button(
         Color32::TRANSPARENT
     };
     if bg != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, 5.0, bg);
+        ui.painter().rect_filled(rect, crate::theme::radius::M, bg);
     }
     let fg = if muted {
         vis.widgets.inactive.fg_stroke.color.gamma_multiply(0.32)
     } else if on {
-        Color32::WHITE
+        vis.selection.stroke.color
     } else if resp.hovered() {
         vis.text_color()
     } else {

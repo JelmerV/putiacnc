@@ -328,11 +328,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
             }
             // the `Export` tab has what the program will do; the `G-code` tab its lines
             if let (ExportTab::Export, Some((_, rows))) = (tab, &app.tp.state.summary) {
-                let warn_col = if ui.visuals().dark_mode {
-                    Color32::from_rgb(0xf8, 0xe4, 0x5c)
-                } else {
-                    Color32::from_rgb(0xb5, 0x83, 0x00)
-                };
+                let warn_col = crate::theme::status(ui.visuals().dark_mode).attention;
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
                 let cap = (ui.available_height() - 60.0).max(90.0);
                 egui::ScrollArea::vertical()
@@ -931,11 +927,7 @@ impl ExportChecks {
             return;
         }
         if self.rows.is_empty() {
-            let green = if ui.visuals().dark_mode {
-                Color32::from_rgb(0x8f, 0xd1, 0x7f)
-            } else {
-                Color32::from_rgb(0x2e, 0x7d, 0x32)
-            };
+            let green = crate::theme::status(ui.visuals().dark_mode).success;
             ui.label(
                 egui::RichText::new(tr(
                     "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.",

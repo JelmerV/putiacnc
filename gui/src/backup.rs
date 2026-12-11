@@ -360,6 +360,7 @@ impl App {
             self.tools.model3d.remember_stl = prefs.model_orient_stl;
             self.apply_settings(prefs);
             crate::theme::apply_style(&self.ctx, &self.ui.theme);
+            crate::theme::apply_fonts(&self.ctx, self.ui.prefs.desktop_fonts.unwrap_or(false));
         }
         if let Some(libs) = libs {
             let missing: std::collections::BTreeSet<_> = self

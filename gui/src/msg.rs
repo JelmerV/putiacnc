@@ -4,20 +4,21 @@ use crate::app::Level;
 use eframe::egui::{self, Color32, Pos2};
 
 /// The colour of a level's text and sign. Softer than pure red or orange on the dark theme, which is hard to read.
+/// The hues are the theme's status tokens (`theme::status`), the same with either colour choice.
 pub fn colour(level: Level, dark: bool) -> Color32 {
-    match (level, dark) {
-        (Level::Error, true) => Color32::from_rgb(0xff, 0x7b, 0x63),
-        (Level::Error, false) => Color32::from_rgb(0xa5, 0x1d, 0x2d),
-        (Level::Warning, true) => Color32::from_rgb(0xff, 0x95, 0x2e),
-        (Level::Warning, false) => Color32::from_rgb(0xd3, 0x54, 0x00),
-        (Level::Info, true) => Color32::from_rgb(0x7c, 0xb7, 0xff),
-        (Level::Info, false) => Color32::from_rgb(0x1f, 0x5f, 0xb5),
+    let s = crate::theme::status(dark);
+    match level {
+        Level::Error => s.error,
+        Level::Warning => s.warning,
+        Level::Info => s.info,
     }
 }
 
 /// Paints the sign of a level centred on `c`: a circle with "!" for an error, a triangle with "!" for a warning, a circle with "i" for news.
 pub fn paint_sign(p: &egui::Painter, c: Pos2, level: Level, col: Color32) {
-    let stroke = egui::Stroke::new(1.8_f32, Color32::WHITE);
+    // the sign's ink: white on the light theme's deep hues, dark on the dark theme's soft ones
+    let ink = crate::theme::ink_on(col);
+    let stroke = egui::Stroke::new(1.8_f32, ink);
     match level {
         Level::Error => {
             p.circle_filled(c, 8.0, col);
@@ -25,7 +26,7 @@ pub fn paint_sign(p: &egui::Painter, c: Pos2, level: Level, col: Color32) {
                 [c + egui::vec2(0.0, -3.5), c + egui::vec2(0.0, 1.0)],
                 stroke,
             );
-            p.circle_filled(c + egui::vec2(0.0, 4.0), 1.1, Color32::WHITE);
+            p.circle_filled(c + egui::vec2(0.0, 4.0), 1.1, ink);
         }
         Level::Warning => {
             let tri = vec![
@@ -42,11 +43,11 @@ pub fn paint_sign(p: &egui::Painter, c: Pos2, level: Level, col: Color32) {
                 [c + egui::vec2(0.0, -2.5), c + egui::vec2(0.0, 2.0)],
                 stroke,
             );
-            p.circle_filled(c + egui::vec2(0.0, 4.6), 1.0, Color32::WHITE);
+            p.circle_filled(c + egui::vec2(0.0, 4.6), 1.0, ink);
         }
         Level::Info => {
             p.circle_filled(c, 8.0, col);
-            p.circle_filled(c + egui::vec2(0.0, -3.8), 1.1, Color32::WHITE);
+            p.circle_filled(c + egui::vec2(0.0, -3.8), 1.1, ink);
             p.line_segment(
                 [c + egui::vec2(0.0, -0.8), c + egui::vec2(0.0, 4.5)],
                 stroke,

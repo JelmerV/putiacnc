@@ -6,26 +6,10 @@ use patiocnc_core::i18n::{tr, tr_f};
 const REPO_URL: &str = "https://github.com/JelmerV/patiocnc";
 /// The upstream project this is a fork of, credited in the window.
 const UPSTREAM_URL: &str = "https://github.com/tonyrh/putiacnc";
-const ICON_PNG: &[u8] = include_bytes!("../../assets/icons/patiocnc-256.png");
 
 /// What this build is: a fork, with the upstream's credit and the licence. Not translated: it names the project and the licence as the
 /// README and the metainfo do.
 pub const FORK_LINE: &str = "A fork of PutiaCNC by tonyrh (github.com/tonyrh/putiacnc), with machine-bound post processors and tool changer support. GPL-3.0-or-later.";
-
-fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    png_texture(ctx, "about-icon", ICON_PNG)
-}
-
-/// The app's icon (loaded once, kept in the context) for the places that show it besides the About window.
-pub fn app_icon(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let id = egui::Id::new("app_icon_texture");
-    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
-        return Some(t);
-    }
-    let t = icon_texture(ctx)?;
-    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
-    Some(t)
-}
 
 const MARK_WHITE: &[u8] = include_bytes!("../../assets/icons/github-mark-white.png");
 const MARK_DARK: &[u8] = include_bytes!("../../assets/icons/github-mark-dark.png");
@@ -227,14 +211,10 @@ pub fn gl_summary(gl: &eframe::glow::Context) -> String {
 pub fn window(
     ctx: &egui::Context,
     open: &mut bool,
-    icon: &mut Option<egui::TextureHandle>,
     gl_info: &str,
 ) {
     if !*open {
         return;
-    }
-    if icon.is_none() {
-        *icon = icon_texture(ctx);
     }
     let mut close = false;
     egui::Window::new("About PatioCNC").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -245,12 +225,12 @@ pub fn window(
         ui.add_space(10.0);
         let head = ui.horizontal(|ui| {
             ui.add_space(6.0);
-            if let Some(t) = icon.as_ref() { ui.image((t.id(), egui::vec2(64.0, 64.0))); }
-            ui.add_space(8.0);
+            crate::theme::mark(ui, 64.0, crate::theme::mark_ink(ui.visuals().dark_mode));
+            ui.add_space(12.0);
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("PatioCNC").size(22.0).strong());
+                ui.label(egui::RichText::new("PatioCNC").heading().size(22.0));
                 ui.label(tr_f("Version {v}", &[("v", &crate::update::CURRENT)]));
-                ui.weak(tr("A CNC toolpath studio for GRBL and Mach3 / LinuxCNC machines."));
+                ui.weak(tr("Design and CAM software for CNC routers. From design to machining."));
             });
         }).response;
         // the whole top block is a link to the repository (there is no project page yet)
@@ -275,7 +255,7 @@ pub fn window(
         egui::CollapsingHeader::new(egui::RichText::new(tr("Notices")).small().weak()).default_open(false).show(ui, |ui| {
             ui.add(egui::Label::new(egui::RichText::new(tr("Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owners. PatioCNC is not affiliated with or endorsed by them; the names only say which bits the ready-made libraries match. Dimensions come from the makers' published catalogs; feeds, speeds and notes are conservative starting values, not the makers' recommendations.")).small().weak()).wrap(true));
             ui.add_space(4.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Built with Rust and the egui toolkit; the fallback fonts are the ones bundled with egui. The single-line text fonts are the Hershey fonts (created by Dr. A. V. Hershey at the U.S. National Bureau of Standards; data format by James Hurt, Cognition, Inc.). The GitHub logo is from GitHub\u{2019}s Octicons (MIT licence, copyright GitHub Inc.).")).small().weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Built with Rust and the egui toolkit. The interface fonts are Inter (Rasmus Andersson) and IBM Plex Mono (IBM), under the SIL Open Font License 1.1; the fallback fonts are the ones bundled with egui. The single-line text fonts are the Hershey fonts (created by Dr. A. V. Hershey at the U.S. National Bureau of Standards; data format by James Hurt, Cognition, Inc.). The GitHub logo is from GitHub\u{2019}s Octicons (MIT licence, copyright GitHub Inc.).")).small().weak()).wrap(true));
         });
         ui.add_space(6.0);
         });

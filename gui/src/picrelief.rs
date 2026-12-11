@@ -200,7 +200,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         if let (None, Some((tool, spacing, depth))) = (&t.err, &t.info) {
             ui.weak(crate::widgets::localize(ui, &tr_f("Shown with {tool}: lines {s} apart, up to {d} deep. Change them in the operation.", &[("tool", tool), ("s", &crate::widgets::fmt_len(ui, *spacing)), ("d", &crate::widgets::fmt_len(ui, *depth))])));
         }
-        if let Some(e) = &t.err { ui.colored_label(Color32::from_rgb(0xe0, 0x30, 0x30), e.as_str()); }
+        if let Some(e) = &t.err { ui.colored_label(ui.visuals().error_fg_color, e.as_str()); }
         else { ui.weak(crate::widgets::localize(ui, &tr_f("{w} × {h} mm.", &[("w", &format!("{:.1}", t.p.width_mm)), ("h", &format!("{:.1}", t.p.width_mm * t.aspect))]))); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {

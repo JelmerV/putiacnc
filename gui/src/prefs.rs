@@ -41,6 +41,10 @@ pub struct Settings {
     pub language: Option<String>,
     /// The colour theme: "system" (the desktop's), "light" or "dark".
     pub theme: Option<String>,
+    /// Where the accent and surfaces come from: "patiocnc" (the default) or "desktop" (the desktop's accent on grey surfaces).
+    pub colours: Option<String>,
+    /// Use the desktop's UI and monospace fonts instead of the bundled Inter and IBM Plex Mono (default false).
+    pub desktop_fonts: Option<bool>,
     /// The setup assistant was finished or skipped (absent in settings saved by older versions).
     pub setup_done: Option<bool>,
     pub window: Option<Win>,

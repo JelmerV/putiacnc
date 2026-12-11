@@ -1,21 +1,65 @@
-//! GNOME / libadwaita look: system UI font and size, dark/light preference and accent colour
-//! are read from GNOME's settings (gsettings) and fontconfig. Everywhere else, or when a
-//! setting can't be read, sensible Adwaita-like defaults are used.
-use eframe::egui::{
-    self, Color32, FontData, FontDefinitions, FontFamily, FontId, Rounding, Stroke, TextStyle,
-    Vec2, Visuals,
-};
+//! The interface's styling system: one [`Theme`] (light or dark, the colour choice, the desktop's accent and font size), the
+//! colour tokens derived from it (`tokens.rs`), the fonts (`fonts.rs`), the viewport's functional colours (`viewport.rs`) and
+//! [`apply_style`] (`style.rs`), which hands all of it to egui once. Widgets ask the theme or egui's `Visuals` for a role, never
+//! for a literal colour (`crate::colour_lint` keeps it so).
+//!
+//! By default the interface wears the PatioCNC palette and the bundled Inter and IBM Plex Mono (decisions D6, D7). Preferences →
+//! Appearance gives back the desktop's look: *Colours: Desktop* (the desktop's accent on grey surfaces) and *Use desktop fonts*.
+//! The desktop's dark/light preference, accent colour and UI font size are read from GNOME's settings (gsettings), the
+//! freedesktop portal and fontconfig; everywhere else, or when a setting can't be read, sensible defaults are used.
+use eframe::egui::Color32;
 
-#[derive(Clone, Copy, PartialEq)]
+mod fonts;
+mod mark;
+mod style;
+mod tokens;
+mod viewport;
+
+pub use fonts::apply_fonts;
+pub use mark::{mark, mark_ink, mark_width, paint_mark};
+pub use style::{apply_style, icon, radius, space, tokens};
+pub use tokens::{best_ink, ink_on, palette, status, Colours, Tokens};
+pub use viewport::op_color;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Theme {
     pub dark: bool,
-    pub accent: Color32,
+    /// The desktop's accent colour; the interface uses it only with [`Colours::Desktop`] (see [`Theme::accent`]).
+    pub desktop_accent: Color32,
     /// UI font size in logical pixels.
     pub size: f32,
+    /// Where the accent and the surfaces come from.
+    pub colours: Colours,
+}
+
+impl Theme {
+    /// Every colour role of the interface for this theme.
+    pub fn tokens(&self) -> Tokens {
+        Tokens::new(self.dark, self.colours, self.desktop_accent)
+    }
+    /// The accent: Petrol (light) or Jade (dark), or the desktop's with *Colours: Desktop*.
+    pub fn accent(&self) -> Color32 {
+        self.tokens().accent
+    }
+    /// The header bar, the status bar and the side panels.
+    pub fn header(&self) -> Color32 {
+        self.tokens().surface_panel
+    }
+    /// The drawing view and text fields.
+    pub fn view(&self) -> Color32 {
+        self.tokens().surface_sunken
+    }
+    /// Dialogs, menus and popovers.
+    pub fn popover(&self) -> Color32 {
+        self.tokens().surface_raised
+    }
+    pub fn text(&self) -> Color32 {
+        self.tokens().text_primary
+    }
 }
 
 #[cfg(not(test))]
-fn run(cmd: &str, args: &[&str]) -> Option<String> {
+pub(super) fn run(cmd: &str, args: &[&str]) -> Option<String> {
     let out = std::process::Command::new(cmd).args(args).output().ok()?;
     if !out.status.success() {
         return None;
@@ -34,11 +78,11 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
 /// Tests never ask the desktop: they get the defaults, as on a computer without GNOME, so they look the same on every PC and on CI,
 /// and nothing is written to the real home folder (GLib's `gsettings` and `gdbus` create `~/.cache` there).
 #[cfg(test)]
-fn run(_cmd: &str, _args: &[&str]) -> Option<String> {
+pub(super) fn run(_cmd: &str, _args: &[&str]) -> Option<String> {
     None
 }
 
-fn gsetting(key: &str) -> Option<String> {
+pub(super) fn gsetting(key: &str) -> Option<String> {
     run("gsettings", &["get", "org.gnome.desktop.interface", key])
 }
 
@@ -111,7 +155,7 @@ fn decide(scheme: Option<&str>, portal: Option<&str>, themes: &[String]) -> Opti
 }
 
 /// "Cantarell 11" -> ("Cantarell", 11.0)
-fn parse_font(s: &str) -> (String, f32) {
+pub(super) fn parse_font(s: &str) -> (String, f32) {
     let mut parts: Vec<&str> = s.split_whitespace().collect();
     let size = parts.last().and_then(|p| p.parse::<f32>().ok());
     if size.is_some() {
@@ -167,17 +211,28 @@ pub fn read_desktop() -> Desktop {
     }
 }
 
-/// Pure theme calculation for the Preferences choice ("light", "dark", or "system") given the last
-/// read [`Desktop`] settings. Runs no subprocesses. `PATIOCNC_THEME=light|dark` overrides `mode`.
-pub fn for_mode(mode: &str, desktop: &Desktop) -> Theme {
+/// Pure theme calculation for the Preferences choices (theme "light", "dark" or "system", and the colour choice) given the last
+/// read [`Desktop`] settings. Runs no subprocesses. `PATIOCNC_THEME=light|dark` overrides `mode`, `PATIOCNC_COLOURS=patiocnc|desktop`
+/// the colour choice (for screenshots).
+pub fn for_mode(mode: &str, colours: Colours, desktop: &Desktop) -> Theme {
+    let colours = match std::env::var("PATIOCNC_COLOURS").ok().as_deref() {
+        Some(c) => Colours::parse(Some(c)),
+        None => colours,
+    };
     for_mode_with_override(
         mode,
+        colours,
         desktop,
         std::env::var("PATIOCNC_THEME").ok().as_deref(),
     )
 }
 
-fn for_mode_with_override(mode: &str, desktop: &Desktop, env_override: Option<&str>) -> Theme {
+fn for_mode_with_override(
+    mode: &str,
+    colours: Colours,
+    desktop: &Desktop,
+    env_override: Option<&str>,
+) -> Theme {
     let forced = env_override.or(match mode {
         "light" | "dark" => Some(mode),
         _ => None,
@@ -188,439 +243,22 @@ fn for_mode_with_override(mode: &str, desktop: &Desktop, env_override: Option<&s
     };
     Theme {
         dark,
-        accent: desktop.accent,
+        desktop_accent: desktop.accent,
         size: desktop.size,
+        colours,
     }
 }
 
 /// The theme the desktop asks for (convenience wrapper).
 #[allow(dead_code)]
 pub fn detect() -> Theme {
-    for_mode("system", &read_desktop())
+    for_mode("system", Colours::Brand, &read_desktop())
 }
 
 /// The theme for the Preferences choice, reading the desktop synchronously (convenience wrapper).
 #[allow(dead_code)]
 pub fn detect_mode(mode: &str) -> Theme {
-    for_mode(mode, &read_desktop())
-}
-
-fn load_font(name: &str) -> Option<Vec<u8>> {
-    let file = run("fc-match", &["-f", "%{file}", name])?;
-    std::fs::read(file).ok()
-}
-
-/// egui's bundled fonts, with Hack added as the last choice for the text too: the arrows (\u{2192}), the inch mark and the triangles are in
-/// Hack and in no other bundled font, so without it they come out as an empty box wherever the system font lacks them.
-pub fn default_fonts() -> FontDefinitions {
-    let mut fonts = FontDefinitions::default();
-    if let Some(p) = fonts.families.get_mut(&FontFamily::Proportional) {
-        if !p.iter().any(|n| n == "Hack") {
-            p.push("Hack".into());
-        }
-    }
-    fonts
-}
-
-/// Use the desktop's UI and monospace fonts, keeping egui's bundled fonts as a glyph fallback.
-pub fn apply_fonts(ctx: &egui::Context) {
-    let mut fonts = default_fonts();
-    let (ui_name, _) = parse_font(&gsetting("font-name").unwrap_or_else(|| "Cantarell 11".into()));
-    let (mono_name, _) =
-        parse_font(&gsetting("monospace-font-name").unwrap_or_else(|| "Monospace 11".into()));
-    if let Some(bytes) = load_font(&ui_name) {
-        fonts
-            .font_data
-            .insert("system-ui".into(), FontData::from_owned(bytes));
-        fonts
-            .families
-            .entry(FontFamily::Proportional)
-            .or_default()
-            .insert(0, "system-ui".into());
-    }
-    if let Some(bytes) = load_font(&mono_name) {
-        fonts
-            .font_data
-            .insert("system-mono".into(), FontData::from_owned(bytes));
-        fonts
-            .families
-            .entry(FontFamily::Monospace)
-            .or_default()
-            .insert(0, "system-mono".into());
-    }
-    ctx.set_fonts(fonts);
-}
-
-#[derive(Clone, Copy)]
-pub struct Material {
-    pub fill: Color32,
-    pub stroke: Color32,
-    pub top: Color32,
-    pub side: Color32,
-    /** speckle strength, 0 = smooth */
-    pub grain: f32,
-    /** wood grain strength in the 3D preview, 0 = none */
-    pub rings: f32,
-    /** brushed-metal streaks in the 3D preview, 0 = none */
-    pub brush: f32,
-}
-
-impl Theme {
-    pub fn window(&self) -> Color32 {
-        if self.dark {
-            rgb(0x24, 0x24, 0x24)
-        } else {
-            rgb(0xfa, 0xfa, 0xfa)
-        }
-    }
-    pub fn header(&self) -> Color32 {
-        if self.dark {
-            rgb(0x30, 0x30, 0x30)
-        } else {
-            rgb(0xeb, 0xeb, 0xeb)
-        }
-    }
-    pub fn view(&self) -> Color32 {
-        if self.dark {
-            rgb(0x1e, 0x1e, 0x1e)
-        } else {
-            rgb(0xff, 0xff, 0xff)
-        }
-    }
-    pub fn popover(&self) -> Color32 {
-        if self.dark {
-            rgb(0x38, 0x38, 0x38)
-        } else {
-            rgb(0xff, 0xff, 0xff)
-        }
-    }
-    pub fn border(&self) -> Color32 {
-        if self.dark {
-            rgb(0x44, 0x44, 0x44)
-        } else {
-            rgb(0xd5, 0xd5, 0xd5)
-        }
-    }
-    pub fn text(&self) -> Color32 {
-        if self.dark {
-            rgb(0xff, 0xff, 0xff)
-        } else {
-            rgb(0x2e, 0x2e, 0x32)
-        }
-    }
-    pub fn grid(&self) -> Color32 {
-        if self.dark {
-            rgb(0x2a, 0x2a, 0x2a)
-        } else {
-            rgb(0xec, 0xec, 0xec)
-        }
-    }
-    /// Colours of the stock for a material ("wood", "darkwood", "plywood", "mdf", "acrylic", "metal", "foam" or "paper"; anything else reads as wood):
-    /// 2D fill and outline, and the top and side faces in the 3D view.
-    pub fn material(&self, mat: &str) -> Material {
-        let c = |r, g, b| rgb(r, g, b);
-        match (mat, self.dark) {
-            ("metal", false) => Material {
-                fill: c(0xcf, 0xd4, 0xda),
-                stroke: c(0x8a, 0x92, 0x9c),
-                top: c(190, 196, 204),
-                side: c(150, 156, 166),
-                grain: 0.0,
-                rings: 0.0,
-                brush: 1.0,
-            },
-            ("metal", true) => Material {
-                fill: c(0x3a, 0x3e, 0x44),
-                stroke: c(0x8c, 0x93, 0x9c),
-                top: c(170, 176, 186),
-                side: c(120, 126, 136),
-                grain: 0.0,
-                rings: 0.0,
-                brush: 1.0,
-            },
-            ("foam", false) => Material {
-                fill: c(0x3a, 0x3b, 0x3f),
-                stroke: c(0x1c, 0x1c, 0x1e),
-                top: c(78, 79, 84),
-                side: c(54, 55, 59),
-                grain: 1.0,
-                rings: 0.0,
-                brush: 0.0,
-            },
-            ("foam", true) => Material {
-                fill: c(0x46, 0x47, 0x4b),
-                stroke: c(0x84, 0x85, 0x8a),
-                top: c(88, 89, 94),
-                side: c(62, 63, 68),
-                grain: 1.0,
-                rings: 0.0,
-                brush: 0.0,
-            },
-            ("plywood", false) => Material {
-                fill: c(0xf2, 0xe6, 0xc8),
-                stroke: c(0xb0, 0x94, 0x5a),
-                top: c(236, 214, 168),
-                side: c(200, 172, 120),
-                grain: 0.0,
-                rings: 0.35,
-                brush: 0.0,
-            },
-            ("plywood", true) => Material {
-                fill: c(0x66, 0x58, 0x3e),
-                stroke: c(0xc0, 0xa8, 0x78),
-                top: c(214, 188, 140),
-                side: c(166, 138, 96),
-                grain: 0.0,
-                rings: 0.35,
-                brush: 0.0,
-            },
-            ("mdf", false) => Material {
-                fill: c(0xcf, 0xb8, 0x98),
-                stroke: c(0x8a, 0x70, 0x4c),
-                top: c(176, 140, 104),
-                side: c(140, 108, 76),
-                grain: 0.45,
-                rings: 0.0,
-                brush: 0.0,
-            },
-            ("mdf", true) => Material {
-                fill: c(0x4e, 0x40, 0x30),
-                stroke: c(0xa8, 0x8c, 0x66),
-                top: c(166, 130, 96),
-                side: c(126, 96, 68),
-                grain: 0.45,
-                rings: 0.0,
-                brush: 0.0,
-            },
-            ("acrylic", false) => Material {
-                fill: c(0xd6, 0xec, 0xf2),
-                stroke: c(0x6a, 0xa0, 0xb0),
-                top: c(190, 226, 236),
-                side: c(120, 170, 186),
-                grain: 0.0,
-                rings: 0.0,
-                brush: 0.0,
-            },
-            ("acrylic", true) => Material {
-                fill: c(0x2c, 0x44, 0x4c),
-                stroke: c(0x6a, 0xa8, 0xb8),
-                top: c(170, 214, 226),
-                side: c(100, 150, 166),
-                grain: 0.0,
-                rings: 0.0,
-                brush: 0.0,
-            },
-            ("paper", false) => Material {
-                fill: c(0xfb, 0xfa, 0xf4),
-                stroke: c(0xb8, 0xb4, 0xa4),
-                top: c(250, 248, 240),
-                side: c(214, 210, 198),
-                grain: 0.0,
-                rings: 0.0,
-                brush: 0.0,
-            },
-            ("paper", true) => Material {
-                fill: c(0x4a, 0x4a, 0x46),
-                stroke: c(0xa8, 0xa6, 0x9a),
-                top: c(236, 234, 226),
-                side: c(200, 196, 186),
-                grain: 0.0,
-                rings: 0.0,
-                brush: 0.0,
-            },
-            ("darkwood", false) => Material {
-                fill: c(0xb9, 0x9a, 0x7e),
-                stroke: c(0x5e, 0x40, 0x2a),
-                top: c(112, 76, 52),
-                side: c(78, 52, 34),
-                grain: 0.0,
-                rings: 1.0,
-                brush: 0.0,
-            },
-            ("darkwood", true) => Material {
-                fill: c(0x2e, 0x21, 0x19),
-                stroke: c(0x9a, 0x76, 0x56),
-                top: c(112, 76, 52),
-                side: c(78, 52, 34),
-                grain: 0.0,
-                rings: 1.0,
-                brush: 0.0,
-            },
-            (_, false) => Material {
-                fill: c(0xe9, 0xdb, 0xc3),
-                stroke: c(0xa0, 0x7c, 0x45),
-                top: c(226, 190, 142),
-                side: c(190, 150, 104),
-                grain: 0.0,
-                rings: 1.0,
-                brush: 0.0,
-            },
-            (_, true) => Material {
-                fill: c(0x5c, 0x4b, 0x36),
-                stroke: c(0xb4, 0x96, 0x6c),
-                top: c(196, 158, 112),
-                side: c(150, 116, 78),
-                grain: 0.0,
-                rings: 1.0,
-                brush: 0.0,
-            },
-        }
-    }
-    pub fn shape_idle(&self) -> Color32 {
-        if self.dark {
-            Color32::from_gray(150)
-        } else {
-            Color32::from_gray(100)
-        }
-    }
-    pub fn shape_selected(&self) -> Color32 {
-        if self.dark {
-            Color32::WHITE
-        } else {
-            rgb(0x10, 0x10, 0x10)
-        }
-    }
-    pub fn rapid(&self) -> Color32 {
-        if self.dark {
-            Color32::from_gray(110)
-        } else {
-            Color32::from_gray(170)
-        }
-    }
-    pub fn hud(&self) -> Color32 {
-        self.text()
-    }
-}
-
-const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
-    Color32::from_rgb(r, g, b)
-}
-
-/// Per-operation colours (Adwaita palette; lighter tints on dark backgrounds).
-pub fn op_color(i: usize, dark: bool) -> Color32 {
-    const L: [Color32; 6] = [
-        rgb(0x1c, 0x71, 0xd8),
-        rgb(0xe6, 0x61, 0x00),
-        rgb(0x26, 0xa2, 0x69),
-        rgb(0x91, 0x41, 0xac),
-        rgb(0xc8, 0x88, 0x00),
-        rgb(0x21, 0x90, 0xa4),
-    ];
-    const D: [Color32; 6] = [
-        rgb(0x62, 0xa0, 0xea),
-        rgb(0xff, 0xa3, 0x48),
-        rgb(0x57, 0xe3, 0x89),
-        rgb(0xdc, 0x8a, 0xdd),
-        rgb(0xf8, 0xe4, 0x5c),
-        rgb(0x5b, 0xc8, 0xaf),
-    ];
-    if dark {
-        D[i % 6]
-    } else {
-        L[i % 6]
-    }
-}
-
-pub fn apply_style(ctx: &egui::Context, t: &Theme) {
-    let mut v = if t.dark {
-        Visuals::dark()
-    } else {
-        Visuals::light()
-    };
-    let (btn, btn_h, btn_a) = if t.dark {
-        (
-            rgb(0x3b, 0x3b, 0x3b),
-            rgb(0x45, 0x45, 0x45),
-            rgb(0x50, 0x50, 0x50),
-        )
-    } else {
-        (
-            rgb(0xe6, 0xe6, 0xe6),
-            rgb(0xdc, 0xdc, 0xdc),
-            rgb(0xd0, 0xd0, 0xd0),
-        )
-    };
-    let r = Rounding::same(6.0);
-    let edge = if t.dark {
-        rgb(0x4e, 0x4e, 0x4e)
-    } else {
-        rgb(0xc4, 0xc4, 0xc4)
-    };
-    let text = Stroke::new(1.0_f32, t.text());
-    v.panel_fill = t.window();
-    v.window_fill = t.popover();
-    v.extreme_bg_color = t.view();
-    v.faint_bg_color = if t.dark {
-        rgb(0x2a, 0x2a, 0x2a)
-    } else {
-        rgb(0xf2, 0xf2, 0xf2)
-    };
-    v.window_stroke = Stroke::new(1.0_f32, t.border());
-    v.window_rounding = Rounding::same(12.0);
-    v.menu_rounding = Rounding::same(9.0);
-    v.selection.bg_fill = t.accent;
-    v.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    v.hyperlink_color = t.accent;
-    v.widgets.noninteractive.bg_fill = t.window();
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, t.border());
-    v.widgets.noninteractive.fg_stroke = text;
-    v.widgets.noninteractive.rounding = r;
-    for (w, bg) in [
-        (&mut v.widgets.inactive, btn),
-        (&mut v.widgets.hovered, btn_h),
-        (&mut v.widgets.active, btn_a),
-        (&mut v.widgets.open, btn_a),
-    ] {
-        w.bg_fill = bg;
-        w.weak_bg_fill = bg;
-        w.bg_stroke = Stroke::new(1.0_f32, edge);
-        w.fg_stroke = text;
-        w.rounding = r;
-        w.expansion = 0.0;
-    }
-    v.widgets.hovered.fg_stroke = text;
-    v.widgets.active.fg_stroke = text;
-    ctx.set_visuals(v);
-
-    let mut s = (*ctx.style()).clone();
-    let size = t.size.clamp(10.0, 24.0);
-    s.text_styles = [
-        (
-            TextStyle::Small,
-            FontId::new(size * 0.85, FontFamily::Proportional),
-        ),
-        (TextStyle::Body, FontId::new(size, FontFamily::Proportional)),
-        (
-            TextStyle::Button,
-            FontId::new(size, FontFamily::Proportional),
-        ),
-        (
-            TextStyle::Heading,
-            FontId::new(size * 1.15, FontFamily::Proportional),
-        ),
-        (
-            TextStyle::Monospace,
-            FontId::new(size * 0.95, FontFamily::Monospace),
-        ),
-    ]
-    .into();
-    s.spacing.item_spacing = Vec2::new(8.0, 6.0);
-    s.spacing.button_padding = Vec2::new(10.0, 4.0);
-    s.spacing.interact_size = Vec2::new(36.0, 28.0);
-    s.spacing.window_margin = egui::Margin::same(14.0);
-    s.spacing.menu_margin = egui::Margin::same(6.0);
-    s.spacing.indent = 16.0;
-    s.spacing.icon_width = 16.0;
-    s.spacing.icon_width_inner = 10.0;
-    // scrollbars get their own lane beside the content instead of floating over it
-    s.spacing.scroll = egui::style::ScrollStyle {
-        bar_width: 6.0,
-        handle_min_length: 28.0,
-        bar_inner_margin: 3.0,
-        bar_outer_margin: 0.0,
-        ..egui::style::ScrollStyle::solid()
-    };
-    ctx.set_style(s);
+    for_mode(mode, Colours::Brand, &read_desktop())
 }
 
 #[cfg(test)]
@@ -674,6 +312,10 @@ mod tests {
         assert_eq!(decide(None, Some("garbage"), &[]), None);
     }
 
+    fn fmo(mode: &str, d: &Desktop, env: Option<&str>) -> Theme {
+        for_mode_with_override(mode, Colours::Desktop, d, env)
+    }
+
     #[test]
     fn for_mode_applies_mode_and_keeps_desktop_accent_and_size() {
         let d_light = Desktop {
@@ -686,66 +328,32 @@ mod tests {
             accent: Color32::from_rgb(0x3a, 0x94, 0x4a),
             size: 13.5,
         };
-        assert!(!for_mode_with_override("system", &d_light, None).dark);
-        assert!(for_mode_with_override("dark", &d_light, None).dark);
-        assert_eq!(
-            for_mode_with_override("dark", &d_light, None).accent,
-            d_light.accent
-        );
-        assert_eq!(for_mode_with_override("dark", &d_light, None).size, 16.0);
-        assert!(for_mode_with_override("system", &d_dark, None).dark);
-        assert!(!for_mode_with_override("light", &d_dark, None).dark);
-        assert_eq!(
-            for_mode_with_override("light", &d_dark, None).accent,
-            d_dark.accent
-        );
-        assert!(for_mode_with_override("light", &d_dark, Some("dark")).dark);
-        assert!(!for_mode_with_override("dark", &d_dark, Some("light")).dark);
+        assert!(!fmo("system", &d_light, None).dark);
+        assert!(fmo("dark", &d_light, None).dark);
+        assert_eq!(fmo("dark", &d_light, None).desktop_accent, d_light.accent);
+        assert_eq!(fmo("dark", &d_light, None).size, 16.0);
+        assert!(fmo("system", &d_dark, None).dark);
+        assert!(!fmo("light", &d_dark, None).dark);
+        assert_eq!(fmo("light", &d_dark, None).desktop_accent, d_dark.accent);
+        assert!(fmo("light", &d_dark, Some("dark")).dark);
+        assert!(!fmo("dark", &d_dark, Some("light")).dark);
     }
 
-    /// Every symbol the windows and menus write (arrows, triangles, quotes, the inch mark ...) can be drawn from the bundled fonts alone, so
-    /// it shows on a desktop whose own font lacks it too (the right-click menu once showed an empty box for a triangle).
+    /// The colour choice decides the accent: the desktop's with *Desktop*, Petrol or Jade with PatioCNC's palette.
     #[test]
-    fn every_symbol_in_the_interface_can_be_drawn() {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(default_fonts());
-        let _ = ctx.run(Default::default(), |_| {});
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut missing = std::collections::BTreeSet::new();
-        let mut stack = vec![root];
-        while let Some(dir) = stack.pop() {
-            for e in std::fs::read_dir(dir).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    stack.push(p);
-                    continue;
-                }
-                if p.extension().and_then(|x| x.to_str()) != Some("rs") {
-                    continue;
-                }
-                let text = std::fs::read_to_string(&p).unwrap();
-                let mut chars: Vec<char> = text.chars().filter(|c| (*c as u32) >= 0x2000).collect();
-                for part in text.split("\\u{").skip(1) {
-                    if let Some(h) = part.split('}').next() {
-                        if let Some(c) = u32::from_str_radix(h, 16).ok().and_then(char::from_u32) {
-                            chars.push(c);
-                        }
-                    }
-                }
-                for c in chars {
-                    if (c as u32) >= 0x2000
-                        && !ctx.fonts(|f| {
-                            f.has_glyphs(&egui::FontId::proportional(14.0), &c.to_string())
-                        })
-                    {
-                        missing.insert((c, p.file_name().unwrap().to_string_lossy().into_owned()));
-                    }
-                }
-            }
-        }
-        assert!(
-            missing.is_empty(),
-            "symbols no bundled font can draw: {missing:?}"
+    fn the_colour_choice_decides_the_accent() {
+        let d = Desktop {
+            dark: false,
+            accent: Color32::from_rgb(0x21, 0x90, 0xa4),
+            size: 14.0,
+        };
+        let brand = for_mode_with_override("light", Colours::Brand, &d, None);
+        let desk = for_mode_with_override("light", Colours::Desktop, &d, None);
+        assert_eq!(brand.accent(), tokens::palette::PETROL);
+        assert_eq!(desk.accent(), d.accent);
+        assert_eq!(
+            for_mode_with_override("dark", Colours::Brand, &d, None).accent(),
+            tokens::palette::JADE
         );
     }
 }

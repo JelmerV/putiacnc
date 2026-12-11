@@ -401,12 +401,12 @@ pub(super) fn paint(
         if pts.len() > 1 {
             painter.extend(egui::Shape::dashed_line(
                 &pts,
-                Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8)),
+                Stroke::new(1.5_f32, th.accent().gamma_multiply(0.8)),
                 6.0,
                 4.0,
             ));
         } else if let Some(p) = pts.first() {
-            painter.circle_stroke(*p, 5.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8)));
+            painter.circle_stroke(*p, 5.0, Stroke::new(1.5_f32, th.accent().gamma_multiply(0.8)));
         }
     }
     // a hidden object the pointer is over in the object list is suggested, dashed, so it can still be found
@@ -430,7 +430,7 @@ pub(super) fn paint(
             if pts.len() > 1 {
                 painter.extend(egui::Shape::dashed_line(
                     &pts,
-                    Stroke::new(1.5_f32, th.accent),
+                    Stroke::new(1.5_f32, th.accent()),
                     5.0,
                     4.0,
                 ));
@@ -636,7 +636,7 @@ pub(super) fn paint(
                 pts.push(f);
             }
         }
-        painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, th.accent)));
+        painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, th.accent())));
     }
     // a dashed box round each selected group, so it is plain which shapes belong together (when the group is the whole selection, the selection box says it)
     if editing_nodes.is_none() && !app.doc.selection().is_empty() && !app.group_is_whole_selection()
@@ -711,7 +711,7 @@ pub(super) fn paint(
             && app.canvas.rotate_mode
         {
             // rotate handles: a round handle with a turning arrow on each corner, and the centre of rotation
-            let acc = Stroke::new(1.5_f32, th.accent);
+            let acc = Stroke::new(1.5_f32, th.accent());
             for h in [0usize, 2, 4, 6] {
                 let c = handle_screen(&view, b, h);
                 painter.circle_filled(c, 6.5, th.view());
@@ -733,7 +733,7 @@ pub(super) fn paint(
                             e - dir * 0.6 + n * 2.2,
                             e - dir * 0.6 - n * 2.2,
                         ],
-                        th.accent,
+                        th.accent(),
                         Stroke::NONE,
                     ));
                 }
@@ -751,7 +751,7 @@ pub(super) fn paint(
             for h in 0..8 {
                 let hr = Rect::from_center_size(handle_screen(&view, b, h), Vec2::splat(9.0));
                 painter.rect_filled(hr, 2.0, th.view());
-                painter.rect_stroke(hr, 2.0, Stroke::new(1.5_f32, th.accent));
+                painter.rect_stroke(hr, 2.0, Stroke::new(1.5_f32, th.accent()));
             }
         }
     }
@@ -763,8 +763,8 @@ pub(super) fn paint(
         if let NodeDrag::Box { start } = &app.canvas.node_drag {
             if let Some(cur) = pointer_w {
                 let r = Rect::from_two_pos(to_s(*start), to_s(cur));
-                painter.rect_filled(r, 0.0, th.accent.gamma_multiply(0.12));
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, th.accent));
+                painter.rect_filled(r, 0.0, th.accent().gamma_multiply(0.12));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, th.accent()));
             }
         }
         // where a click would add a point
@@ -776,8 +776,8 @@ pub(super) fn paint(
                     painter.circle(
                         to_s(q),
                         4.5,
-                        th.accent.gamma_multiply(0.35),
-                        Stroke::new(1.0_f32, th.accent),
+                        th.accent().gamma_multiply(0.35),
+                        Stroke::new(1.0_f32, th.accent()),
                     );
                 }
             }
@@ -792,12 +792,12 @@ pub(super) fn paint(
             let s = to_s(*p);
             let (sel, hot) = (app.canvas.node_sel.contains(&k), hov == Some(k));
             if dense && !sel && !hot {
-                painter.circle_filled(s, 1.6, th.accent);
+                painter.circle_filled(s, 1.6, th.accent());
                 continue;
             }
             let r = Rect::from_center_size(s, Vec2::splat(if hot { 9.0 } else { 7.0 }));
-            painter.rect_filled(r, 1.5, if sel { th.accent } else { Color32::WHITE });
-            painter.rect_stroke(r, 1.5, Stroke::new(1.5_f32, th.accent));
+            painter.rect_filled(r, 1.5, if sel { th.accent() } else { Color32::WHITE });
+            painter.rect_stroke(r, 1.5, Stroke::new(1.5_f32, th.accent()));
         }
     }
 
@@ -865,7 +865,7 @@ pub(super) fn paint(
                     [a, b],
                     Stroke::new(
                         if editing { 6.0_f32 } else { 5.5 },
-                        if hot { th.accent } else { col },
+                        if hot { th.accent() } else { col },
                     ),
                 );
                 if editing {
@@ -873,7 +873,7 @@ pub(super) fn paint(
                         to_s(*t),
                         4.0,
                         Color32::WHITE,
-                        Stroke::new(1.5_f32, if hot { th.accent } else { col }),
+                        Stroke::new(1.5_f32, if hot { th.accent() } else { col }),
                     );
                 }
             }
@@ -895,7 +895,7 @@ pub(super) fn paint(
                         );
                         painter.line_segment(
                             [a, b],
-                            Stroke::new(6.0_f32, th.accent.gamma_multiply(0.45)),
+                            Stroke::new(6.0_f32, th.accent().gamma_multiply(0.45)),
                         );
                     }
                 }
@@ -1043,7 +1043,7 @@ pub(super) fn paint(
         crate::cutcues::draw(painter, &view, app);
     }
     if app.canvas.overlays.toolpath {
-        updating_badge(painter, &app.tp, prep.stale_ops.as_ref(), rect, th.accent);
+        updating_badge(painter, &app.tp, prep.stale_ops.as_ref(), rect, th.accent());
     }
     // Design's drawing warnings, marked where they are (a sign at the first shape concerned)
     if app.ui.step == crate::app::Step::Design {
@@ -1075,10 +1075,10 @@ pub(super) fn paint(
         }
     }
     // the start marker goes over the handles and the cutting cues: it is what the pointer grabs first there
-    crate::startpt::draw(painter, &view, app, th.accent, resp.hover_pos());
+    crate::startpt::draw(painter, &view, app, th.accent(), resp.hover_pos());
 
     // previews
-    let prev_col = act_idx.map(|k| op_color(k, dark)).unwrap_or(th.accent);
+    let prev_col = act_idx.map(|k| op_color(k, dark)).unwrap_or(th.accent());
     let mut hud: Option<String> = None;
     if let Drag::Rotate { total, .. } = &app.canvas.drag {
         hud = Some(format!("{:.1}°", total));
@@ -1168,7 +1168,7 @@ pub(super) fn paint(
             let color = if crossing {
                 Color32::from_rgb(40, 165, 95)
             } else {
-                th.accent
+                th.accent()
             };
             painter.rect_filled(r, 0.0, color.gamma_multiply(0.15));
             if crossing {
@@ -1394,7 +1394,7 @@ pub(super) fn paint(
             zero,
             hover_w,
             sel_bb,
-            th.accent,
+            th.accent(),
             ui,
         );
         orect = Rect::from_min_max(rect.min + Vec2::splat(RULER), rect.max);
@@ -1419,7 +1419,7 @@ pub(super) fn part_edit_bar(ctx: &egui::Context, app: &App, rect: Rect) -> bool 
         ))
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
-                .fill(th.accent.gamma_multiply(0.18))
+                .fill(th.accent().gamma_multiply(0.18))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(title).strong());
@@ -1521,7 +1521,7 @@ fn draw_shapes_mesh(
         scale_bits: view.scale.to_bits(),
         ppp_bits: ppp.to_bits(),
         dark,
-        accent: th.accent,
+        accent: th.accent(),
     };
     let cache_id = egui::Id::new("shapes_mesh_cache");
     let build = || {
@@ -1584,7 +1584,7 @@ fn draw_shapes_mesh(
             let col = if let Some(k) = hot_op {
                 op_color(k, dark)
             } else if hot {
-                th.accent
+                th.accent()
             } else if faded {
                 col.gamma_multiply(0.3 * solo_fade)
             } else {
@@ -1638,7 +1638,7 @@ fn draw_shapes_mesh(
                     1.8_f32
                 },
                 if editing_nodes == Some(l.id) {
-                    th.accent
+                    th.accent()
                 } else {
                     col
                 },

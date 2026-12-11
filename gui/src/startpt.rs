@@ -170,8 +170,9 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App, accent: Color32, ho
         entry_preview(painter, view, app, id, p, accent);
     }
     let started = placed(app, id).is_some_and(|l| l.start.is_some());
+    // a start point is drawn on the drawing (a light sheet in both modes): the accent and white, or white on the accent
     let fill = if started { accent } else { Color32::WHITE };
-    let ink = if started { Color32::WHITE } else { accent };
+    let ink = if started { crate::theme::ink_on(accent) } else { accent };
     painter.circle_filled(s, if hot { 9.0 } else { 7.5 }, fill);
     painter.circle_stroke(s, if hot { 9.0 } else { 7.5 }, Stroke::new(1.5_f32, accent));
     painter.text(
