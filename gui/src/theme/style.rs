@@ -149,7 +149,14 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
     v.widgets.noninteractive.rounding = control;
     v.widgets.noninteractive.expansion = 0.0;
     // Interactive states: rest, hover, pressed or keyboard-focused (egui draws a focused widget with `active`), and open.
-    let edge = Stroke::new(stroke::HAIRLINE, k.line_strong);
+    // With the PatioCNC colours buttons and combo boxes are quiet fills without an outline; inputs (text and number fields,
+    // check boxes, radio buttons) draw their own boundary in `line_strong` (`components::input_stroke`). *Colours: Desktop*
+    // keeps the outlined controls it always had.
+    let edge = if t.colours == super::Colours::Brand {
+        Stroke::NONE
+    } else {
+        Stroke::new(stroke::HAIRLINE, k.line_strong)
+    };
     let ring = Stroke::new(stroke::FOCUS, k.focus);
     for (w, fill, outline) in [
         (&mut v.widgets.inactive, k.control_rest, edge),
@@ -163,6 +170,22 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
         w.fg_stroke = text;
         w.rounding = control;
         w.expansion = 0.0;
+    }
+    if t.colours == super::Colours::Brand {
+        // one soft, close shadow lifts dialogs and menus; egui's own is large and dark
+        let alpha = if t.dark { 110 } else { 34 };
+        v.window_shadow = egui::epaint::Shadow {
+            offset: Vec2::new(0.0, 4.0),
+            blur: 16.0,
+            spread: 0.0,
+            color: egui::Color32::from_black_alpha(alpha),
+        };
+        v.popup_shadow = egui::epaint::Shadow {
+            offset: Vec2::new(0.0, 2.0),
+            blur: 8.0,
+            spread: 0.0,
+            color: egui::Color32::from_black_alpha(alpha),
+        };
     }
     ctx.set_visuals(v);
 
@@ -205,7 +228,19 @@ pub fn apply_style(ctx: &egui::Context, t: &Theme) {
     };
     super::fonts::ensure_fonts(ctx);
     ctx.set_style(s);
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(TOKENS_KEY), k));
+    ctx.data_mut(|d| {
+        d.insert_temp(egui::Id::new(TOKENS_KEY), k);
+        d.insert_temp(egui::Id::new(BRAND_KEY), t.colours == super::Colours::Brand);
+    });
+}
+
+const BRAND_KEY: &str = "patiocnc.theme.brand";
+
+/// Whether [`apply_style`] last applied the PatioCNC colours (the quiet controls) rather than *Colours: Desktop*; true before
+/// the first call.
+pub fn brand_look(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::new(BRAND_KEY)))
+        .unwrap_or(true)
 }
 
 const TOKENS_KEY: &str = "patiocnc.theme.tokens";
@@ -246,7 +281,12 @@ mod tests {
                 assert_eq!(v.selection.bg_fill, k.selection_bg);
                 assert_eq!(v.selection.stroke.color, k.text_on_accent);
                 assert_eq!(v.widgets.active.bg_stroke.color, k.focus);
-                assert_eq!(v.widgets.inactive.bg_stroke.color, k.line_strong);
+                // buttons are quiet fills with the PatioCNC colours, outlined with the desktop's
+                if colours == Colours::Brand {
+                    assert_eq!(v.widgets.inactive.bg_stroke, Stroke::NONE);
+                } else {
+                    assert_eq!(v.widgets.inactive.bg_stroke.color, k.line_strong);
+                }
                 assert_eq!(v.weak_text_color(), k.text_secondary());
                 assert_eq!(v.error_fg_color, k.error);
                 assert_eq!(v.warn_fg_color, k.warning);

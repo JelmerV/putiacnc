@@ -372,13 +372,13 @@ pub(super) fn show_advanced(
         if let Some(msg) = p.pause.as_mut() {
             ui.horizontal(|ui| {
                 ui.add_space(26.0);
-                changed |= ui
-                    .add(
-                        egui::TextEdit::singleline(msg)
-                            .hint_text(tr("Message, e.g. Flip the stock"))
-                            .desired_width((ui.available_width() - 22.0).max(60.0)),
-                    )
-                    .changed();
+                changed |= crate::theme::components::field(
+                    ui,
+                    egui::TextEdit::singleline(msg)
+                        .hint_text(tr("Message, e.g. Flip the stock"))
+                        .desired_width((ui.available_width() - 22.0).max(60.0)),
+                )
+                .changed();
             });
         }
     }

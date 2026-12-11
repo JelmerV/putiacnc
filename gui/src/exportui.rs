@@ -196,7 +196,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             ui.label(egui::RichText::new(tr("Split into")).strong());
             ui.add_space(4.0);
             for (mode, label, sub) in OPTIONS {
-                ui.radio_value(&mut app.ui.export_split, mode, tr(label));
+                crate::theme::components::input_scope(ui, |ui| ui.radio_value(&mut app.ui.export_split, mode, tr(label)));
                 ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(tr(sub)).color(ui.visuals().weak_text_color()).small())); });
                 ui.add_space(3.0);
             }

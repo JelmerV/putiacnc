@@ -509,7 +509,8 @@ pub(super) fn notes_panel(ui: &mut Ui, doc: &mut crate::app::Document) -> bool {
         .auto_shrink([false, false])
         .max_height(ui.available_height())
         .show(ui, |ui| {
-            ui.add(
+            crate::theme::components::field(
+                ui,
                 egui::TextEdit::multiline(&mut notes)
                     .desired_width(f32::INFINITY)
                     .desired_rows(rows)

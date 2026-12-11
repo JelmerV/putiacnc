@@ -10,14 +10,19 @@
 //! brand accent.
 use eframe::egui::Color32;
 
-/// The brand palette (decision D4, `assets/brand/README.md`). Petrol and Jade identify; Carbon, Canvas and the neutrals derived
-/// from them carry the surfaces. Jade is never small text on a light surface (2.3:1).
+/// The brand palette (decision D4, `assets/brand/README.md`): the logo, the promotional pictures and the website use it as it is.
+/// In the app Petrol and Jade identify (the selection, the focus ring, primary actions, the brand panel); the surfaces are neutral
+/// greys and charcoals of their own, without the palette's green tint. Jade is never small text on a light surface (2.3:1).
 pub mod palette {
     use eframe::egui::Color32;
 
     pub const CARBON: Color32 = Color32::from_rgb(0x18, 0x23, 0x21);
     pub const PETROL: Color32 = Color32::from_rgb(0x20, 0x5c, 0x4e);
     pub const JADE: Color32 = Color32::from_rgb(0x45, 0xb8, 0x92);
+    #[allow(
+        dead_code,
+        reason = "part of the canonical palette (logo, website); the app's surfaces are neutral"
+    )]
     pub const MIST: Color32 = Color32::from_rgb(0xdc, 0xe7, 0xe3);
     pub const CANVAS: Color32 = Color32::from_rgb(0xf6, 0xf8, 0xf7);
 }
@@ -25,7 +30,7 @@ pub mod palette {
 /// Where the accent and the neutral surfaces come from (Preferences → Appearance → Colours, decision D6).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Colours {
-    /// The PatioCNC palette: Petrol (light) or Jade (dark) accent on neutrals derived from Carbon and Canvas.
+    /// The PatioCNC palette: Petrol (light) or Jade (dark) accent on neutral grey (light) or charcoal (dark) surfaces.
     #[default]
     Brand,
     /// The look before the rebrand: the desktop's accent colour on neutral grey surfaces, like a GNOME app.
@@ -228,26 +233,28 @@ impl Tokens {
         let status = Status::for_mode(dark);
         let (fill, fill_ink) = accent_fill(desktop_accent);
         match (colours, dark) {
+            // Neutral greys carry the surfaces, so the drawing and the machining colours get the attention; Petrol marks only
+            // what is chosen, active or focused, and the brand itself.
             (Colours::Brand, false) => Tokens {
-                surface_window: palette::CANVAS,
-                surface_panel: rgb(0xeb, 0xf0, 0xee),
+                surface_window: rgb(0xf5, 0xf5, 0xf6),
+                surface_panel: rgb(0xec, 0xec, 0xee),
                 surface_raised: Color32::WHITE,
                 surface_sunken: Color32::WHITE,
-                surface_faint: rgb(0xf0, 0xf4, 0xf2),
+                surface_faint: rgb(0xf0, 0xf0, 0xf2),
                 scrim: Color32::from_black_alpha(110),
-                text_primary: palette::CARBON,
-                fade: rgb(0xb0, 0xbd, 0xb8),
+                text_primary: rgb(0x1d, 0x1d, 0x1f),
+                fade: rgb(0xab, 0xab, 0xaf),
                 text_on_accent: palette::CANVAS,
-                line_subtle: rgb(0xd3, 0xdd, 0xd9),
-                line_strong: rgb(0x76, 0x89, 0x83),
+                line_subtle: rgb(0xdd, 0xdd, 0xe0),
+                line_strong: rgb(0x7a, 0x7a, 0x80),
                 accent: palette::PETROL,
                 accent_text: palette::PETROL,
                 selection_bg: palette::PETROL,
                 focus: palette::PETROL,
-                // a visible step from rest to hover (Mist) to pressed: the rest fill before was 1.03:1 against Mist
-                control_rest: rgb(0xed, 0xf2, 0xf0),
-                control_hover: palette::MIST,
-                control_active: rgb(0xc9, 0xd6, 0xd1),
+                // quiet fills without outlines (buttons, combo boxes): a visible step from rest to hover to pressed
+                control_rest: rgb(0xe6, 0xe6, 0xe8),
+                control_hover: rgb(0xdb, 0xdb, 0xde),
+                control_active: rgb(0xce, 0xce, 0xd2),
                 error: status.error,
                 warning: status.warning,
                 success: status.success,
@@ -257,25 +264,25 @@ impl Tokens {
                 text_on_brand: palette::CANVAS,
             },
             (Colours::Brand, true) => Tokens {
-                surface_window: palette::CARBON,
-                surface_panel: rgb(0x1d, 0x2a, 0x27),
-                surface_raised: rgb(0x22, 0x31, 0x2e),
-                surface_sunken: rgb(0x12, 0x1b, 0x19),
-                surface_faint: rgb(0x1e, 0x2b, 0x28),
+                surface_window: rgb(0x1c, 0x1d, 0x1f),
+                surface_panel: rgb(0x22, 0x23, 0x25),
+                surface_raised: rgb(0x28, 0x29, 0x2c),
+                surface_sunken: rgb(0x16, 0x17, 0x18),
+                surface_faint: rgb(0x21, 0x22, 0x24),
                 scrim: Color32::from_black_alpha(140),
-                text_primary: palette::CANVAS,
-                fade: rgb(0x2a, 0x3a, 0x36),
+                text_primary: rgb(0xec, 0xec, 0xee),
+                fade: rgb(0x38, 0x39, 0x3c),
                 text_on_accent: palette::CARBON,
-                line_subtle: rgb(0x2e, 0x3e, 0x3a),
-                line_strong: rgb(0x6b, 0x85, 0x7f),
+                line_subtle: rgb(0x33, 0x34, 0x37),
+                line_strong: rgb(0x76, 0x78, 0x7e),
                 accent: palette::JADE,
                 accent_text: palette::JADE,
                 selection_bg: palette::JADE,
                 focus: palette::JADE,
-                // a step lighter than the raised surface, so a slider's rail and a field's fill show on a dialog
-                control_rest: rgb(0x2e, 0x40, 0x3b),
-                control_hover: rgb(0x3a, 0x4f, 0x4a),
-                control_active: rgb(0x46, 0x5c, 0x56),
+                // a step lighter than the raised surface, so a slider's rail and a button's fill show on a dialog
+                control_rest: rgb(0x31, 0x32, 0x36),
+                control_hover: rgb(0x3b, 0x3c, 0x41),
+                control_active: rgb(0x47, 0x48, 0x4e),
                 error: status.error,
                 warning: status.warning,
                 success: status.success,

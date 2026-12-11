@@ -287,8 +287,7 @@ fn panel(ui: &mut Ui, id: Id, rgb: &mut [u8; 3]) -> bool {
         if !valid {
             te = te.text_color(ui.visuals().error_fg_color);
         }
-        let r = ui
-            .add(te)
+        let r = crate::theme::components::field(ui, te)
             .on_hover_text(tr("The colour as #RRGGBB. Type or paste one here."));
         if r.changed() {
             if let Some(c) = parse_hex(&text) {

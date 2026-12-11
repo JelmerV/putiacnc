@@ -74,7 +74,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     if crate::csd::dialog_header(ui, tr("Command palette"), true) {
                         close = true;
                     }
-                    let r = ui.add(
+                    let r = crate::theme::components::field(
+                        ui,
                         egui::TextEdit::singleline(&mut app.ui.commands.query)
                             .hint_text(tr("Search commands…"))
                             .desired_width(f32::INFINITY),

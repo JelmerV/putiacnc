@@ -305,7 +305,8 @@ pub fn section(
             .horizontal(|ui| {
                 let clear_w = if query.is_empty() { 0.0 } else { 26.0 };
                 let w = (ui.available_width() - clear_w).max(60.0);
-                let r = ui.add(
+                let r = crate::theme::components::field(
+                    ui,
                     egui::TextEdit::singleline(&mut query)
                         .hint_text(tr("Find by name, kind, operation or layer"))
                         .desired_width(w),
@@ -759,7 +760,7 @@ impl TreeRows<'_> {
                         let w = ui.available_width().max(40.0);
                         match &mut self.rename {
                             Some(RenameTarget::Layer(id, buf)) if *id == layer_id => {
-                                let r = ui.add(egui::TextEdit::singleline(buf).desired_width(w));
+                                let r = crate::theme::components::field(ui, egui::TextEdit::singleline(buf).desired_width(w));
                                 if !r.has_focus() && !r.lost_focus() { r.request_focus(); }
                                 let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
                                 let away = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.rect.contains(p)));
@@ -1049,7 +1050,7 @@ impl TreeRows<'_> {
                         if is_renaming_part {
                             if let Some(RenameTarget::Part(part_id, buf)) = &mut self.rename {
                                 let part_id = *part_id;
-                                let r = ui.add(egui::TextEdit::singleline(buf).desired_width(w));
+                                let r = crate::theme::components::field(ui, egui::TextEdit::singleline(buf).desired_width(w));
                                 if !r.has_focus() && !r.lost_focus() { r.request_focus(); }
                                 let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
                                 let away = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.rect.contains(p)));
@@ -1063,7 +1064,7 @@ impl TreeRows<'_> {
                         } else if is_renaming_obj {
                             if let Some(RenameTarget::Object(_, buf)) = &mut self.rename {
                                 let text = buf.get_or_insert_with(|| if row.named { row.label.clone() } else { String::new() });
-                                let r = ui.add(egui::TextEdit::singleline(text).hint_text(row.label.as_str()).desired_width(w));
+                                let r = crate::theme::components::field(ui, egui::TextEdit::singleline(text).hint_text(row.label.as_str()).desired_width(w));
                                 if !r.has_focus() && !r.lost_focus() { r.request_focus(); }
                                 let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
                                 let away = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !r.rect.contains(p)));

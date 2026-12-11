@@ -1104,7 +1104,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if crate::csd::dialog_header_help(ui, if editing { tr("Edit text") } else { tr("Text") }, true, |ui| help_text(ui, editing, found)) { cancel = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
         let t = &mut app.tools.text;
-        let te = ui.add(egui::TextEdit::multiline(&mut t.content).desired_rows(3).desired_width(f32::INFINITY).hint_text(tr("Type your text")));
+        let te = crate::theme::components::field(ui, egui::TextEdit::multiline(&mut t.content).desired_rows(3).desired_width(f32::INFINITY).hint_text(tr("Type your text")));
         if t.focus { te.request_focus(); t.focus = false; }
         ui.add_space(6.0);
         let (zx, zy) = stock.work_zero_xy();
@@ -1122,7 +1122,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             egui::ComboBox::from_id_source("text_font").width(190.0).height(400.0).selected_text(cur).show_ui(ui, |ui| {
                 let mut picked = false;
                 ui.set_min_width(NAME_W as f32 + 40.0);
-                ui.add(egui::TextEdit::singleline(&mut t.filter).hint_text(tr("Search fonts")).desired_width(f32::INFINITY));
+                crate::theme::components::field(ui, egui::TextEdit::singleline(&mut t.filter).hint_text(tr("Search fonts")).desired_width(f32::INFINITY));
                 ui.add_space(2.0);
                 let q = t.filter.to_lowercase();
                 egui::ScrollArea::vertical().max_height(340.0).show_following(ui, |ui| {

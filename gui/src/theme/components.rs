@@ -91,6 +91,51 @@ pub fn badge(ui: &mut Ui, text: &str, tone: Tone) -> egui::Response {
         .response
 }
 
+/// The frame of a bar floating over the drawing (the tool palette, the selection bar, the zoom card): the raised surface with a
+/// close, light shadow and no outline, so the bars weigh less than the drawing under them. *Colours: Desktop* keeps egui's
+/// popup frame.
+pub fn floating_bar(ui: &Ui) -> egui::Frame {
+    let frame = egui::Frame::popup(ui.style());
+    if !super::style::brand_look(ui.ctx()) {
+        return frame;
+    }
+    let alpha = if ui.visuals().dark_mode { 90 } else { 22 };
+    frame
+        .stroke(egui::Stroke::NONE)
+        .shadow(egui::epaint::Shadow {
+            offset: Vec2::new(0.0, 1.0),
+            blur: 6.0,
+            spread: 0.0,
+            color: Color32::from_black_alpha(alpha),
+        })
+}
+
+/// The boundary of an input at rest and under the pointer: `line_strong`, 3:1 against every surface. Buttons and combo boxes
+/// have no outline with the PatioCNC colours (`apply_style`), so text and number fields, check boxes and radio buttons draw
+/// this one, and a field stays recognisable as a place to type.
+pub fn input_stroke(ui: &Ui) -> egui::Stroke {
+    egui::Stroke::new(super::stroke::HAIRLINE, tokens(ui.ctx()).line_strong)
+}
+
+/// Runs `add` with [`input_stroke`] as the outline of resting, hovered and open widgets: for egui's own inputs, which take their
+/// outline from the widget visuals (a pressed or focused one keeps the focus ring).
+pub fn input_scope<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let edge = input_stroke(ui);
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        w.inactive.bg_stroke = edge;
+        w.hovered.bg_stroke = edge;
+        w.open.bg_stroke = edge;
+        add(ui)
+    })
+    .inner
+}
+
+/// A text field (or another egui input) with its boundary: every `egui::TextEdit` goes through here (`crate::style_lint`).
+pub fn field(ui: &mut Ui, input: impl egui::Widget) -> egui::Response {
+    input_scope(ui, |ui| ui.add(input))
+}
+
 /// A slider whose rail can be seen on every surface: egui paints the rail in the control fill, which is meant to sit inside an
 /// outline and all but disappears on the panels. Here the rail is the controls' outline colour and the part before the handle the
 /// accent (the handle, when idle, takes the rail's colour; under the pointer and dragged it has the usual control fills).

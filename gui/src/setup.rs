@@ -699,7 +699,8 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
     ui.add_space(4.0);
     sub(ui, tr("Pick yours and the sizes, speeds and controller fill in. Not listed? Choose \u{201c}Other\u{201d}."));
     ui.add_space(10.0);
-    ui.add(
+    crate::theme::components::field(
+        ui,
         egui::TextEdit::singleline(&mut w.query)
             .hint_text(tr("Search: maker or model"))
             .desired_width(ui.available_width())
@@ -827,7 +828,7 @@ fn spec_card(ui: &mut egui::Ui, w: &mut Wizard) {
             ui.painter().circle_filled(r.left_bottom(), 3.5, acc);
             ui.add_space(8.0);
             ui.vertical(|ui| {
-                ui.horizontal(|ui| { ui.label(tr("Name")); ui.add(egui::TextEdit::singleline(&mut w.machine.name).desired_width(ui.available_width().min(300.0))); });
+                ui.horizontal(|ui| { ui.label(tr("Name")); crate::theme::components::field(ui, egui::TextEdit::singleline(&mut w.machine.name).desired_width(ui.available_width().min(300.0))); });
                 let m = &w.machine;
                 let area = if w.inches { format!("{:.1} \u{d7} {:.1} \u{d7} {:.1} in", m.x / 25.4, m.y / 25.4, m.z / 25.4) } else { format!("{:.0} \u{d7} {:.0} \u{d7} {:.0} mm", m.x, m.y, m.z) };
                 let spindle = m.rpm_max.map_or(tr("not set").to_string(), |r| tr_f("up to {rpm} rpm", &[("rpm", &format!("{:.0}", r))]));

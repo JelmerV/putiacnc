@@ -325,7 +325,7 @@ pub fn show(
         .pivot(egui::Align2::RIGHT_TOP)
         .fixed_pos(pos)
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
+            crate::theme::components::floating_bar(ui)
                 .inner_margin(4.0)
                 .show(ui, |ui| {
                     act = row(ui, id, frac, true, Vec2::splat(BTN), PCT_W, 5.0);

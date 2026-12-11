@@ -211,21 +211,35 @@ fn states(ui: &mut Ui) {
             });
             state_row(ui, "Check box", |ui, _, _| {
                 let mut on = true;
-                ui.checkbox(&mut on, "Ramp in");
+                crate::theme::components::field(ui, egui::Checkbox::new(&mut on, "Ramp in"));
             });
             state_row(ui, "Radio", |ui, _, sel| {
-                let _ = ui.radio(sel, "Climb");
+                let _ = crate::theme::components::field(ui, egui::RadioButton::new(sel, "Climb"));
             });
             state_row(ui, "Text field", |ui, s, _| {
                 let mut t = String::from("6 mm end mill");
-                let r = ui.add(egui::TextEdit::singleline(&mut t).desired_width(110.0));
+                let r = crate::theme::components::field(
+                    ui,
+                    egui::TextEdit::singleline(&mut t).desired_width(110.0),
+                );
                 if s == State::Pressed {
                     focus_ring(ui, r.rect);
                 }
             });
             state_row(ui, "Number", |ui, _, _| {
                 let mut v = 3.0_f64;
-                ui.add(egui::DragValue::new(&mut v).suffix(" mm").speed(0.1));
+                let h = ui.spacing().interact_size.y;
+                crate::widgets::num(
+                    ui,
+                    [crate::widgets::FIELD_W, h],
+                    &mut v,
+                    0.0,
+                    100.0,
+                    0.1,
+                    1,
+                    "",
+                );
+                ui.weak("mm");
             });
             state_row(ui, "Combo box", |ui, s, _| {
                 egui::ComboBox::from_id_source(("gallery-combo", s as u8))

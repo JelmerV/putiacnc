@@ -469,7 +469,8 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
         } else {
             56.0
         };
-        let r = ui.add(
+        let r = crate::theme::components::field(
+            ui,
             egui::TextEdit::singleline(&mut app.libs.tool_query)
                 .hint_text(tr("Search tools (name, type, size)"))
                 .desired_width(ui.available_width() - clear_w - 6.0),
@@ -964,7 +965,8 @@ fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct
                 act = Some(LibAct::New);
             }
             ui.add_space(6.0);
-            let r = ui.add(
+            let r = crate::theme::components::field(
+                ui,
                 egui::TextEdit::singleline(&mut libs.lib_name_buf)
                     .desired_width(180.0)
                     .hint_text(tr("Library name")),
@@ -1010,7 +1012,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             let gap = (aw - 2.0 * (lw + fw) - 4.0 * sp).max(8.0); // space between the two column pairs
             egui::Grid::new("tool_form_top").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                 rlabel(ui, lw, tr("Name"));
-                changed |= ui.add(egui::TextEdit::singleline(&mut t.name).desired_width(aw - lw - sp).char_limit(60)).changed(); ui.end_row();
+                changed |= crate::theme::components::field(ui, egui::TextEdit::singleline(&mut t.name).desired_width(aw - lw - sp).char_limit(60)).changed(); ui.end_row();
             });
             ui.add_space(2.0);
             // two columns of label + field pairs
@@ -1191,7 +1193,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             }
             egui::Grid::new("tool_form_notes").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                 rlabel(ui, lw, tr("Notes"));
-                changed |= ui.add(egui::TextEdit::multiline(&mut t.notes).desired_rows(3).desired_width(aw - lw - sp)).changed(); ui.end_row();
+                changed |= crate::theme::components::field(ui, egui::TextEdit::multiline(&mut t.notes).desired_rows(3).desired_width(aw - lw - sp)).changed(); ui.end_row();
             });
         });
     });

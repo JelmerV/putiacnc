@@ -721,7 +721,8 @@ pub fn num_with(
         let te_id = id.with("te");
         let mut child = ui.child_ui(text_rect, egui::Layout::left_to_right(Align::Center));
         let edit_font = egui::TextStyle::Small.resolve(ui.style());
-        let out = child.add(
+        let out = crate::theme::components::field(
+            &mut child,
             egui::TextEdit::singleline(&mut text)
                 .id(te_id)
                 .font(edit_font)
@@ -808,8 +809,14 @@ pub fn num_with(
         start_edit(ui, *v);
     }
     let vis = *ui.style().interact(&resp);
+    // an input: its boundary stays when buttons lose theirs (a pressed or focused field keeps the ring)
+    let edge = if vis.bg_stroke.width > crate::theme::stroke::HAIRLINE {
+        vis.bg_stroke
+    } else {
+        crate::theme::components::input_stroke(ui)
+    };
     ui.painter()
-        .rect(text_rect, vis.rounding, vis.weak_bg_fill, vis.bg_stroke);
+        .rect(text_rect, vis.rounding, vis.weak_bg_fill, edge);
     let font = egui::TextStyle::Button.resolve(ui.style());
     let col = ui
         .visuals()

@@ -22,8 +22,8 @@ impl Theme {
     /// The grid of the drawing view: a step off the view's own surface.
     pub fn grid(&self) -> Color32 {
         match (self.colours, self.dark) {
-            (Colours::Brand, false) => rgb(0xe6, 0xec, 0xea),
-            (Colours::Brand, true) => rgb(0x22, 0x30, 0x2d),
+            (Colours::Brand, false) => rgb(0xe8, 0xe8, 0xeb),
+            (Colours::Brand, true) => rgb(0x24, 0x25, 0x28),
             (Colours::Desktop, false) => rgb(0xec, 0xec, 0xec),
             (Colours::Desktop, true) => rgb(0x2a, 0x2a, 0x2a),
         }

@@ -15,7 +15,7 @@ pub(super) fn tool_options_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
         .order(egui::Order::Middle)
         .fixed_pos(rect.min + Vec2::new(10.0, 62.0 + app.canvas.palette_extra))
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
+            crate::theme::components::floating_bar(ui)
                 .inner_margin(egui::Margin::symmetric(8.0, 4.0))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -350,7 +350,7 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         .show(ctx, |ui| {
             // a narrow canvas wraps the palette onto a second row instead of running under the side panel
             ui.set_max_width((rect.width() - 28.0 - crate::zoomcard::CARD_W - 12.0).max(240.0));
-            egui::Frame::popup(ui.style())
+            crate::theme::components::floating_bar(ui)
                 .inner_margin(4.0)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);

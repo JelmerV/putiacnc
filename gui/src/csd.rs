@@ -1821,7 +1821,10 @@ mod tests {
         let mut run = || {
             ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut text).id(id));
+                    crate::theme::components::field(
+                        ui,
+                        egui::TextEdit::singleline(&mut text).id(id),
+                    );
                 });
                 ctx.memory_mut(|m| m.request_focus(id));
                 focus_ring(ctx);

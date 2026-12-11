@@ -8,6 +8,8 @@
 //!   shapes: [`ALLOWED`] lists them with how many and why.
 //! * a slider added on its own: egui paints the rail in the control fill, which cannot be seen on the panels, so every
 //!   `Slider::new(…)` goes through `crate::theme::components::slider`.
+//! * a text field without its boundary: buttons have no outline with the PatioCNC colours, so every `egui::TextEdit` goes through
+//!   `crate::theme::components::field`, which gives inputs theirs.
 
 /// The files that may hold corner radii as numbers: how many, and why.
 const ALLOWED: &[(&str, usize, &str)] = &[
@@ -230,6 +232,26 @@ fn sliders_use_the_component() {
             bad.push(format!(
                 "{rel}: {sliders} slider(s), {wrapped} through crate::theme::components::slider (test modules left out); \
                  a bare egui slider's rail cannot be seen on the panels"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn text_fields_have_their_boundary() {
+    let mut bad = Vec::new();
+    for (rel, text) in gui_sources() {
+        if rel.starts_with("theme/") || rel == "style_lint.rs" {
+            continue;
+        }
+        let fields = text.matches("TextEdit::singleline(").count()
+            + text.matches("TextEdit::multiline(").count();
+        let wrapped = text.matches("components::field(").count();
+        if fields > wrapped {
+            bad.push(format!(
+                "{rel}: {fields} text field(s), {wrapped} through crate::theme::components::field (test modules left out); \
+                 without it a field has no boundary"
             ));
         }
     }

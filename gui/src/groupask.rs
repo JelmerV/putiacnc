@@ -78,8 +78,7 @@ pub fn window(
                             tr_f("{name} (other layer)", &[("name", &l.name)])
                         };
                         let enabled = movable && objects::layer_accepts_objects(doc.data(), l.id);
-                        if ui.add_enabled(enabled, egui::RadioButton::new(current.target == l.id, label))
-                            .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
+                        if crate::theme::components::input_scope(ui, |ui| ui.add_enabled(enabled, egui::RadioButton::new(current.target == l.id, label)).on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE)))
                             .clicked()
                         {
                             current.target = l.id;
