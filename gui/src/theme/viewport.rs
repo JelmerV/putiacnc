@@ -159,9 +159,11 @@ impl Theme {
                 rings: 1.0,
                 brush: 0.0,
             },
+            // the default stock in the drawing: a light, desaturated sand (light) or warm grey (dark), so the shapes and
+            // toolpaths on it are what stands out; the 3D faces stay wood
             (_, false) => Material {
-                fill: c(0xe9, 0xdb, 0xc3),
-                stroke: c(0xa0, 0x7c, 0x45),
+                fill: c(0xe7, 0xdf, 0xd1),
+                stroke: c(0xa8, 0x97, 0x7a),
                 top: c(226, 190, 142),
                 side: c(190, 150, 104),
                 grain: 0.0,
@@ -169,8 +171,8 @@ impl Theme {
                 brush: 0.0,
             },
             (_, true) => Material {
-                fill: c(0x5c, 0x4b, 0x36),
-                stroke: c(0xb4, 0x96, 0x6c),
+                fill: c(0x3f, 0x3a, 0x33),
+                stroke: c(0x9c, 0x8c, 0x74),
                 top: c(196, 158, 112),
                 side: c(150, 116, 78),
                 grain: 0.0,
@@ -209,27 +211,64 @@ const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// Per-operation colours (Adwaita palette; lighter tints on dark backgrounds).
+/// Per-operation colours, also the layers' when they have none of their own: six restrained hues (blue, terracotta, green,
+/// violet, ochre, teal), at least 3:1 against the default stock and the drawing's background in their mode, lighter tints on
+/// dark. A colour the user gives a layer is used as it is. Stronger colours stay for the selection, warnings and collisions.
 pub fn op_color(i: usize, dark: bool) -> Color32 {
-    const L: [Color32; 6] = [
-        rgb(0x1c, 0x71, 0xd8),
-        rgb(0xe6, 0x61, 0x00),
-        rgb(0x26, 0xa2, 0x69),
-        rgb(0x91, 0x41, 0xac),
-        rgb(0xc8, 0x88, 0x00),
-        rgb(0x21, 0x90, 0xa4),
-    ];
-    const D: [Color32; 6] = [
-        rgb(0x62, 0xa0, 0xea),
-        rgb(0xff, 0xa3, 0x48),
-        rgb(0x57, 0xe3, 0x89),
-        rgb(0xdc, 0x8a, 0xdd),
-        rgb(0xf8, 0xe4, 0x5c),
-        rgb(0x5b, 0xc8, 0xaf),
-    ];
     if dark {
-        D[i % 6]
+        OP_DARK[i % 6]
     } else {
-        L[i % 6]
+        OP_LIGHT[i % 6]
+    }
+}
+
+const OP_LIGHT: [Color32; 6] = [
+    rgb(0x30, 0x66, 0xb8),
+    rgb(0xc2, 0x56, 0x2a),
+    rgb(0x3e, 0x8a, 0x3a),
+    rgb(0x7b, 0x55, 0xa8),
+    rgb(0x9a, 0x7a, 0x16),
+    rgb(0x1a, 0x85, 0x80),
+];
+const OP_DARK: [Color32; 6] = [
+    rgb(0x6a, 0xa8, 0xe8),
+    rgb(0xe5, 0x9a, 0x73),
+    rgb(0x8c, 0xc4, 0x7a),
+    rgb(0xb4, 0x9b, 0xdc),
+    rgb(0xda, 0xcf, 0x52),
+    rgb(0x5e, 0xcc, 0xb4),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::super::{for_mode, Colours, Desktop};
+    use super::*;
+
+    /// Every operation colour stands out from the default stock and from the drawing's background in its mode (3:1, as a
+    /// graphic), and the six stay apart from each other.
+    #[test]
+    fn operation_colours_show_on_the_stock_and_differ() {
+        for dark in [false, true] {
+            let th = super::super::Theme {
+                dark,
+                ..for_mode("light", Colours::Brand, &Desktop::default())
+            };
+            let stock = th.material("wood").fill;
+            let view = th.tokens().surface_sunken;
+            for i in 0..6 {
+                let c = op_color(i, dark);
+                for bg in [stock, view] {
+                    let r = super::super::contrast(c, bg);
+                    assert!(r >= 3.0, "op {i} dark={dark}: {r:.2}:1 on {bg:?}");
+                }
+                for j in 0..i {
+                    let o = op_color(j, dark);
+                    let d = (i32::from(c.r()) - i32::from(o.r())).abs()
+                        + (i32::from(c.g()) - i32::from(o.g())).abs()
+                        + (i32::from(c.b()) - i32::from(o.b())).abs();
+                    assert!(d > 90, "ops {j} and {i} dark={dark} are too alike");
+                }
+            }
+        }
     }
 }
