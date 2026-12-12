@@ -2806,6 +2806,35 @@ fn phase4_legal_links_and_obstacle_clamp_holder_safety() {
     assert!(rep_island.max_stepdown_excess_mm <= 0.015);
 }
 
+#[test]
+fn vcarve_generation_refuses_clamped_uninterrupted_cutting_paths() {
+    let mut vbit_cut = base_project(
+        100.0,
+        80.0,
+        18.0,
+        sharp_vbit("v90", 90.0, 8.0, 2.0),
+        8.0,
+        None,
+        None,
+    );
+    vbit_cut
+        .loops
+        .push(shapes::new_rect([20.0, 20.0], [60.0, 40.0], 0.0, 1));
+    vbit_cut.clamps.push(Clamp {
+        x: 39.0,
+        y: 29.5,
+        w: 4.0,
+        h: 1.0,
+        height: 0.1,
+    });
+
+    let result = generate(&vbit_cut, Units::Metric);
+    assert!(
+        matches!(&result, Err(message) if message.contains("clamp 1")),
+        "known collision on an uninterrupted cut must be a structured generation refusal; got {result:?}"
+    );
+}
+
 /// Phase 4: flat-end-mill clearance omits redundant V-bit roughing while preserving complete
 /// final engraving, wall stock, shallow-only clearance, and missing-tool fallback.
 #[test]

@@ -45,6 +45,7 @@ pub(in crate::toolpath::strategy::vcarve) enum RetractHazard {
     InvalidClamp {
         clamp: usize,
     },
+    OutsideZTravel {z:f64},
     /// A point of the retract lies outside the machine's X/Y travel.
     OutsideTravel {
         x: f64,
@@ -85,6 +86,7 @@ pub(in crate::toolpath::strategy::vcarve) struct ObstacleChecker<'a> {
     /// parameters are all finite and valid and no [`ConfigViolation`] holds. When false, all
     /// non-full-retract transitions refuse.
     pub(in crate::toolpath::strategy::vcarve) obstacles_known: bool,
+    travel_known: bool,
     knowledge: MachineKnowledge,
     violation: Option<ConfigViolation>,
     invalid_clamp: Option<usize>,
@@ -173,6 +175,7 @@ impl<'a> ObstacleChecker<'a> {
             z0,
             sz,
             obstacles_known: holder_ok && dims_ok && invalid_clamp.is_none(),
+            travel_known: travel_ok,
             knowledge: if !travel_ok || !(stock_t.is_finite() && stock_t > 0.0) {
                 MachineKnowledge::Unknown(UnknownMachineInfo::Travel)
             } else if !holder_ok {
@@ -187,10 +190,6 @@ impl<'a> ObstacleChecker<'a> {
 
     pub(in crate::toolpath::strategy::vcarve) fn invalid_clamp(&self) -> Option<usize> {
         self.invalid_clamp
-    }
-
-    pub(in crate::toolpath::strategy::vcarve) fn has_clamps(&self) -> bool {
-        !self.clamps.is_empty()
     }
 
     /// Check a planned segment in stock coordinates, allowing for the post's coordinate rounding.
@@ -211,7 +210,7 @@ impl<'a> ObstacleChecker<'a> {
         self.knowledge
     }
 
-    /// Check one full-retract move `a -> b` (vertical lift, horizontal traverse at safe Z, or the
+    /// Check an emitted segment or full-retract move `a -> b` (vertical lift, horizontal traverse at safe Z, or the
     /// rapid approach down to just above the stock), plus the depth the tool then plunges to.
     ///
     /// Always checked, because the data is known whatever the machine: finiteness, every
@@ -219,7 +218,7 @@ impl<'a> ObstacleChecker<'a> {
     /// holder's stick-out against `entry_depth`, the depth below the real stock top (Z = 0, not the
     /// air-cut lifted `z0`) the tool then plunges to (when the holder is known). Checked only with
     /// known machine travel: machine X/Y travel and the safe-Z-vs-Z-travel configuration.
-    pub(in crate::toolpath::strategy::vcarve) fn full_retract_move_hazard(
+    pub(in crate::toolpath::strategy::vcarve) fn movement_hazard(
         &self,
         a: [f64; 3],
         b: [f64; 3],
@@ -235,13 +234,17 @@ impl<'a> ObstacleChecker<'a> {
             if !(p[0].is_finite() && p[1].is_finite() && p[2].is_finite()) {
                 return Some(RetractHazard::NonFinite);
             }
-            if self.knowledge != MachineKnowledge::Unknown(UnknownMachineInfo::Travel)
+            if self.travel_known
                 && (p[0] < -0.01
                     || p[1] < -0.01
                     || p[0] > self.machine_x + 0.01
                     || p[1] > self.machine_y + 0.01)
             {
                 return Some(RetractHazard::OutsideTravel { x: p[0], y: p[1] });
+            }
+            if self.travel_known && self.stock_t.is_finite() && self.stock_t > 0.0 &&
+                (p[2] < self.z0 - self.stock_t - 0.5 || p[2] > self.machine_z - self.stock_t + 0.02 || self.z0 - p[2] > self.machine_z + 1e-6) {
+                return Some(RetractHazard::OutsideZTravel {z:p[2]});
             }
         }
         if let Some(h) = self.holder {
