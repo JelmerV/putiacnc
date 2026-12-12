@@ -2,9 +2,9 @@
 //! with the starter tools: the program's sample projects, and some more that are drawn here with the same functions the program's own
 //! buttons use. Every run gives the tools new ids, so a project that is already in the gallery is only written again with `--all`
 //! (or `--only` and its id).
-//! The name plate and the oval sign are the built-in samples made into PatioCNC demonstration projects ([`demo_text`]): the samples
-//! themselves keep their text, which the golden tests read.
-//! Usage: cargo run --release --example gallery -- docs/site/gallery [--all] [--only id]
+//! `--relay-oval-sample` instead re-lays the lettering of the built-in oval sign (`examples/projects/oval-sign.project.json`) from
+//! PutiaCNC's words and fonts to PatioCNC's in the bundled Inter ([`relay_oval`]); it does nothing once the sample says PatioCNC.
+//! Usage: cargo run --release --example gallery -- docs/site/gallery [--all] [--only id] | --relay-oval-sample
 use patiocnc_core::joints::{reliefs, Cut, Relief};
 use patiocnc_core::model::{
     LoopData, Operation, PlugPiece, ProjectData, ShapeGroup, TextSpec, Tool,
@@ -310,37 +310,40 @@ fn text_group(d: &ProjectData, content: &str) -> i64 {
 /// Sets a sample's lettering again as a PatioCNC demonstration: the name plate's word in the same single-line font, in its exact place;
 /// the oval sign's name in Inter SemiBold, centred where the old one was, and its two lines along the oval in Inter, along the same
 /// curve. The notes name the new words. The other samples have no lettering.
-fn demo_text(d: &mut ProjectData, kind: Kind) {
-    let relay =
-        |d: &mut ProjectData, old: &str, font: RelayFont, new: &str, was: Option<RelayFont>| {
-            let gid = text_group(d, old);
-            relay_group(d, gid, font, new, was).unwrap_or_else(|e| panic!("\"{old}\": {e}"));
-        };
-    match kind {
-        Kind::NamePlate => {
-            let futural = RelayFont::Line { id: "futural" };
-            relay(d, "PutiaCNC", futural, "PatioCNC", Some(futural));
-        }
-        Kind::Oval => {
-            relay(d, "PutiaCNC", INTER_SEMIBOLD, "PatioCNC", None);
-            relay(d, "toolpath studio", INTER_REGULAR, "design and CAM", None);
-            let foss = "free open source software";
-            relay(d, foss, INTER_REGULAR, foss, None);
-        }
-        _ => return,
+/// Re-lays the oval sign's lettering as PatioCNC's, in the bundled Inter, each line centred where the old one was. `false` when the
+/// sample has no PutiaCNC lettering left.
+fn relay_oval(d: &mut ProjectData) -> bool {
+    if !d
+        .groups
+        .iter()
+        .any(|g| g.text.as_ref().is_some_and(|t| t.content == "PutiaCNC"))
+    {
+        return false;
     }
-    d.notes = d
-        .notes
-        .replace("PutiaCNC", "PatioCNC")
-        .replace("toolpath studio", "design and CAM")
-        .replace(
-            " (the font it was made with may be missing from your computer: then pick another)",
-            " (it is set in Inter; when Inter is not on your computer, pick another font)",
-        );
+    let relay = |d: &mut ProjectData, old: &str, font: RelayFont, new: &str| {
+        let gid = text_group(d, old);
+        relay_group(d, gid, font, new, None).unwrap_or_else(|e| panic!("\"{old}\": {e}"));
+    };
+    relay(d, "PutiaCNC", INTER_SEMIBOLD, "PatioCNC");
+    relay(d, "toolpath studio", INTER_REGULAR, "design and CAM");
+    let foss = "free open source software";
+    relay(d, foss, INTER_REGULAR, foss);
+    true
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--relay-oval-sample") {
+        let path = "examples/projects/oval-sign.project.json";
+        let mut f = patiocnc_core::load_project(&std::fs::read_to_string(path).unwrap()).unwrap();
+        if relay_oval(&mut f.data) {
+            std::fs::write(path, save_project(&f).unwrap()).unwrap();
+            println!("{path}: re-laid as PatioCNC");
+        } else {
+            println!("{path}: already PatioCNC");
+        }
+        return;
+    }
     let out = args
         .iter()
         .find(|a| !a.starts_with("--"))
@@ -365,7 +368,6 @@ fn main() {
         }
         let mut f = shapes::blank_project();
         sample::fill_kind(&mut f.data, false, kind).unwrap();
-        demo_text(&mut f.data, kind);
         f.name = kind.title().into();
         write(&out, id, &f);
         let o = generate(&f.data, Units::Metric).unwrap_or_else(|e| panic!("{id}: {e}"));

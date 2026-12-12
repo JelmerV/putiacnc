@@ -3162,13 +3162,14 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
             .count()
     };
 
-    // 1. Real shipped dense curved lettering project (`examples/projects/oval-sign.project.json`):
-    //    was 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
+    // 1. Dense curved lettering: the oval sign as shipped until the rebrand (`tests/data/oval_sign_phase5.project.json`, the
+    //    PutiaCNC lettering in FreeSerif and Poppins; the built-in sample now says PatioCNC in Inter). The numbers below are
+    //    measured on this geometry: 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
     //    Note: `oval-sign.project.json` has `machine: None` (no machine selected), so missing-machine
     //    safety conservatively falls back to full safe-Z retracts on unconfigured projects while still
     //    cutting commands significantly; once a machine is configured, Phase 6 cuts >=22% (noarcs)
     //    and >=25% (arcs) with zero check hazards.
-    let oval_raw = std::fs::read_to_string("examples/projects/oval-sign.project.json").unwrap();
+    let oval_raw = std::fs::read_to_string("tests/data/oval_sign_phase5.project.json").unwrap();
     let oval_proj = patiocnc_core::load_project(&oval_raw).unwrap().data;
     assert!(
         oval_proj.machine.is_none(),
