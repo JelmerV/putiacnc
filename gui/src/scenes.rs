@@ -6,6 +6,7 @@
 
 use crate::app::{Action, App, ExportTab, Mode, Step, ToolWin};
 use crate::machmgr::MachTab;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
 
 /// Start-up overrides and screenshot scenes read from `PATIOCNC_*` environment variables.
@@ -38,7 +39,7 @@ pub struct Scenes {
 
     // --- Initial panel / tab / dialog flags applied before opening `arg` ---
     /// `PATIOCNC_OP_SEL=1,2`: pre-selected operation ids in the right panel.
-    pub op_sel: Vec<i64>,
+    pub op_sel: Vec<OperationId>,
     /// `PATIOCNC_SHOW_HISTORY[=demo]`: open the History window (`=demo` also records three demo edits).
     pub show_history: Option<String>,
     /// `PATIOCNC_SHOW_CHECKS`: open the Warnings / checks window.
@@ -253,7 +254,11 @@ impl Scenes {
             _ => MachTab::Machine,
         });
         let op_sel = var("PATIOCNC_OP_SEL")
-            .map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect())
+            .map(|v| {
+                v.split(',')
+                    .filter_map(|s| s.trim().parse().ok().and_then(OperationId::from_wire))
+                    .collect()
+            })
             .unwrap_or_default();
         let select =
             var("PATIOCNC_SELECT").map(|v| v.split(',').filter_map(|s| s.parse().ok()).collect());
@@ -515,13 +520,13 @@ impl App {
                     .as_ref()
                     .map_or(5.0, |r| (r.zmax * r.scale).round().max(1.0));
                 p.pass_depth = Some(2.0);
-                let id = d.new_operation_id().get();
+                let id = d.new_operation_id();
                 d.ops.push(patiocnc_core::model::Operation {
                     name: String::new(),
                     id,
                     p,
                 });
-                d.act = id;
+                d.act = Some(id);
             });
         }
         if (s.show_history.as_deref() == Some("demo") || s.demo_edits)
@@ -667,19 +672,19 @@ impl App {
                     a.tools.combine.open = true;
                     a.tools.combine.op = shapes::BoolOp::Intersect;
                     vec![
-                        shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0),
-                        shapes::new_rect([100.0, 20.0], [140.0, 60.0], 0.0, 0),
+                        shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, None),
+                        shapes::new_rect([100.0, 20.0], [140.0, 60.0], 0.0, None),
                     ]
                 }
                 "corners" => {
                     a.tools.corners.open = true;
-                    vec![shapes::new_circle([60.0, 60.0], 30.0, 0)]
+                    vec![shapes::new_circle([60.0, 60.0], 30.0, None)]
                 }
                 _ => {
                     a.tools.array.open = true;
                     a.tools.array.cols = 1.0;
                     a.tools.array.rows = 1.0;
-                    vec![shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, 0)]
+                    vec![shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, None)]
                 }
             };
             a.edit(None, |d| d.loops = loops);
@@ -714,14 +719,21 @@ impl App {
         if let Some(kind) = &s.polygon {
             a.canvas.shapes.poly_star = true;
             for l in [
-                shapes::new_polygon([50.0, 75.0], 25.0, std::f64::consts::FRAC_PI_2, 6, None, 0),
+                shapes::new_polygon(
+                    [50.0, 75.0],
+                    25.0,
+                    std::f64::consts::FRAC_PI_2,
+                    6,
+                    None,
+                    None,
+                ),
                 shapes::new_polygon(
                     [130.0, 75.0],
                     30.0,
                     std::f64::consts::FRAC_PI_2,
                     5,
                     Some(0.5),
-                    0,
+                    None,
                 ),
             ]
             .into_iter()
@@ -731,17 +743,23 @@ impl App {
             }
             if kind == "ring" {
                 a.edit(None, |d| {
+                    d.loops.extend(shapes::bolt_circle(
+                        [100.0, 60.0],
+                        30.0,
+                        0.0,
+                        5,
+                        240.0,
+                        None,
+                    ));
                     d.loops
-                        .extend(shapes::bolt_circle([100.0, 60.0], 30.0, 0.0, 5, 240.0, 0));
-                    d.loops
-                        .extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, 0));
+                        .extend(shapes::point_grid([40.0, 30.0], [120.0, 60.0], 5, 3, None));
                 });
                 a.canvas.mode = Mode::Point;
                 a.canvas.shapes.point_grid = true;
             } else if kind == "point" {
                 a.edit(None, |d| {
                     for x in [30.0, 60.0, 90.0] {
-                        d.loops.push(shapes::new_point([x, 30.0], 0));
+                        d.loops.push(shapes::new_point([x, 30.0], None));
                     }
                 });
                 a.canvas.mode = Mode::Point;
@@ -856,12 +874,12 @@ impl App {
             });
             if let Some(id) = first {
                 a.canvas.tab_edit = Some(id);
-                a.doc.set_active_op(id);
+                a.doc.set_active_op(Some(id));
             }
         }
         if let Some(n) = s.op {
             if let Some(id) = a.doc.data().ops.get(n.saturating_sub(1)).map(|o| o.id) {
-                a.doc.set_active_op(id);
+                a.doc.set_active_op(Some(id));
                 a.doc.set_selection(
                     a.doc
                         .data()
@@ -954,18 +972,18 @@ impl App {
                     d.stock.w = 100.0;
                     d.stock.h = 80.0;
                     d.stock.t = 10.0;
+                    let id = d.new_operation_id();
                     d.ops.push(patiocnc_core::model::Operation {
                         name: String::new(),
-                        id: 1,
+                        id,
                         p,
                     });
-                    d.oid = 1;
-                    d.act = 1;
+                    d.act = Some(id);
                     d.loops.push(shapes::new_rect(
                         [20.0, 20.0],
                         [80.0, if narrow { 24.0 } else { 60.0 }],
                         0.0,
-                        1,
+                        Some(id),
                     ));
                 });
                 s.apply_step(&mut a.ui);

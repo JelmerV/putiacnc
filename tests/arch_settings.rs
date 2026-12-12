@@ -7,6 +7,8 @@
 use patiocnc_core::document::Document;
 use patiocnc_core::flute::Flute;
 use patiocnc_core::history::Scope;
+use patiocnc_core::ids::LayerId;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{
     CustomFeeds, Hatch, OpParams, Operation, PartDef, PartInstance, PartTabPt, PlugPiece,
     ProjectData, ProjectFile, TabPt,
@@ -34,16 +36,16 @@ fn profile_project() -> ProjectFile {
         .unwrap()
         .id
         .clone();
-    let mut r = shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1);
+    let mut r = shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, OperationId::from_wire(1));
     r.id = 1;
     f.data.loops.push(r);
     f.data.ops.push(Operation {
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         name: String::new(),
         p: shapes::default_op_params(&tool),
     });
     f.data.oid = 1;
-    f.data.act = 1;
+    f.data.act = OperationId::from_wire(1);
     f.data.sid = 1;
     f
 }
@@ -212,7 +214,7 @@ fn settings_of_other_kinds_do_not_reach_a_profiles_gcode() {
 
 // ------------------------------------------------------------------------------------------------------------------- presets
 
-fn preset_project() -> (ProjectData, i64) {
+fn preset_project() -> (ProjectData, OperationId) {
     let mut d = fixture("two_ops_toolchange.project.json").data;
     let id = d.ops[0].id;
     let sid = d.loops[0].id;
@@ -226,7 +228,7 @@ fn preset_project() -> (ProjectData, i64) {
     }]);
     o.p.surf = true;
     o.p.pause = Some("Flip".into());
-    o.p.layers = vec![0];
+    o.p.layers = vec![LayerId::FIRST];
     o.p.preset = Some("Old".into());
     o.p.piece = Some(PlugPiece {
         x: 0.0,
@@ -318,7 +320,7 @@ fn applying_a_preset_makes_a_new_named_operation_on_the_selection() {
         o.p, want,
         "the preset's settings, and none of the project's own"
     );
-    assert_eq!((d.act, d.oid), (new, new));
+    assert_eq!((d.act, d.oid), (Some(new), new.get()));
     assert!(d.loops[1].uses_operation(new) && !d.loops[0].uses_operation(new));
     assert_eq!(d.tools.len(), tools, "equal cutters are reused");
     // nothing selected, or a selection of no shape: no operation
@@ -410,7 +412,10 @@ fn reapplying_a_preset_keeps_the_projects_settings_and_name_and_puts_the_kind_ba
         Some("Rough"),
         "the link moves to the reapplied preset"
     );
-    assert!(!pr.reapply(&mut d, 999), "an operation that does not exist");
+    assert!(
+        !pr.reapply(&mut d, OperationId::from_wire(999).unwrap()),
+        "an operation that does not exist"
+    );
 }
 
 #[test]
@@ -426,7 +431,7 @@ fn preset_status_ignores_the_projects_own_settings_and_names_the_rest() {
     let o = d.ops.iter_mut().find(|o| o.id == id).unwrap();
     o.p.preset = Some("Rough".into());
     o.p.tab_pts = None;
-    o.p.layers = vec![3];
+    o.p.layers = vec![LayerId::from_wire(3)];
     o.p.surf = false;
     o.p.piece = None;
     let o = o.clone();
@@ -485,17 +490,17 @@ fn a_new_operation_inherits_the_last_ones_settings_but_not_its_project_links() {
     shapes::repair_refs(&mut d);
     assert_eq!(d.ops.last().unwrap().p.tab_pts.as_deref(), Some(&[][..]));
     // the operations that already cut the selection are reported
-    let had: Vec<i64> = fixture("two_ops_toolchange.project.json").data.loops[1]
+    let had: Vec<OperationId> = fixture("two_ops_toolchange.project.json").data.loops[1]
         .ops
         .clone();
     assert_eq!(from, had);
-    assert_eq!(d.act, d.oid);
+    assert_eq!(d.act, OperationId::from_wire(d.oid));
 }
 
 #[test]
 fn removing_an_operation_directly_leaves_part_links_that_the_document_fix_up_removes() {
     let mut f = fixture("parts.project.json");
-    let op = 1;
+    let op = OperationId::from_wire(1).unwrap();
     assert!(f.data.parts[0].loops.iter().any(|l| l.uses_operation(op)));
     assert!(f.data.parts[0].tabs.iter().any(|t| t.op == op));
     let mut raw = f.data.clone();
@@ -504,7 +509,7 @@ fn removing_an_operation_directly_leaves_part_links_that_the_document_fix_up_rem
     // Part tabs keep the id of the removed operation until `shapes::repair_refs` runs (every `Document` edit runs it).
     assert!(raw.parts[0].loops.iter().any(|l| l.uses_operation(op)));
     assert!(raw.parts[0].tabs.iter().any(|t| t.op == op));
-    f.data.act = 2;
+    f.data.act = OperationId::from_wire(2);
     let mut doc = Document::new(f, String::new());
     let before = doc.data().clone();
     doc.edit(Some("Delete operation"), |d| {
@@ -527,6 +532,7 @@ fn the_active_operation_after_a_removal_is_the_previous_one_but_after_a_repair_t
     let mut f = profile_project();
     let tool = f.data.tools[0].id.clone();
     for id in [2, 3] {
+        let id = OperationId::from_wire(id).unwrap();
         f.data.ops.push(Operation {
             id,
             name: String::new(),
@@ -534,20 +540,28 @@ fn the_active_operation_after_a_removal_is_the_previous_one_but_after_a_repair_t
         });
     }
     let mut d = f.data.clone();
-    d.act = 3;
-    shapes::remove_operation(&mut d, 3);
-    assert_eq!(d.act, 2, "remove_operation picks the operation before it");
+    d.act = OperationId::from_wire(3);
+    shapes::remove_operation(&mut d, OperationId::from_wire(3).unwrap());
+    assert_eq!(
+        d.act,
+        OperationId::from_wire(2),
+        "remove_operation picks the operation before it"
+    );
     let mut d = f.data.clone();
-    d.act = 3;
-    d.ops.retain(|o| o.id != 3);
+    d.act = OperationId::from_wire(3);
+    d.ops.retain(|o| o.id != OperationId::from_wire(3).unwrap());
     shapes::repair_refs(&mut d);
-    assert_eq!(d.act, 1, "the repair picks the first operation");
+    assert_eq!(
+        d.act,
+        OperationId::from_wire(1),
+        "the repair picks the first operation"
+    );
 }
 
 #[test]
 fn deleting_a_shape_through_the_document_drops_its_tabs_and_undo_brings_both_back() {
     let mut f = profile_project();
-    let mut c = shapes::new_circle([150.0, 50.0], 10.0, 1);
+    let mut c = shapes::new_circle([150.0, 50.0], 10.0, OperationId::from_wire(1));
     c.id = 2;
     f.data.loops.push(c);
     f.data.sid = 2;
@@ -600,7 +614,7 @@ fn removing_a_layer_unlinks_operations_and_moves_shapes_and_undo_reverts_it_whol
     );
     let d = doc.data();
     assert!(d.ops[0].p.layers.is_empty());
-    assert_eq!((d.loops[0].lay, d.active_layer), (None, 0));
+    assert_eq!((d.loops[0].lay, d.active_layer), (None, LayerId::FIRST));
     doc.undo(Scope::Drawing).unwrap();
     assert_eq!(doc.data(), &before);
 }
@@ -608,18 +622,18 @@ fn removing_a_layer_unlinks_operations_and_moves_shapes_and_undo_reverts_it_whol
 #[test]
 fn a_layer_that_does_not_exist_is_forgotten_on_load_and_a_later_layer_of_that_id_is_not_cut() {
     let mut f = profile_project();
-    f.data.ops[0].p.layers = vec![0, 1];
-    f.data.loops[0].lay = Some(7);
-    f.data.active_layer = 7;
+    f.data.ops[0].p.layers = vec![LayerId::FIRST, LayerId::from_wire(1)];
+    f.data.loops[0].lay = Some(LayerId::from_wire(7));
+    f.data.active_layer = LayerId::from_wire(7);
     let mut d = load_project(&save_project(&f).unwrap()).unwrap().data;
     // fixed (phase-0 baseline F5, decision M3): `shapes::repair_refs` forgets references to layers that are not there; the
     // first layer (0) always is
-    assert_eq!(d.ops[0].p.layers, vec![0]);
-    assert_eq!((d.loops[0].lay, d.active_layer), (None, 0));
+    assert_eq!(d.ops[0].p.layers, vec![LayerId::FIRST]);
+    assert_eq!((d.loops[0].lay, d.active_layer), (None, LayerId::FIRST));
     // the next new layer takes id 1 and the operation does not cut it
-    let mut c = shapes::new_circle([150.0, 50.0], 5.0, 0);
+    let mut c = shapes::new_circle([150.0, 50.0], 5.0, None);
     let id = d.add_layer("New");
-    assert_eq!(id, 1);
+    assert_eq!(id, LayerId::from_wire(1));
     c.lay = Some(id);
     d.loops.push(c);
     let last = d.loops.last().unwrap();
@@ -629,14 +643,14 @@ fn a_layer_that_does_not_exist_is_forgotten_on_load_and_a_later_layer_of_that_id
 #[test]
 fn edit_operation_shapes_replace_unlinks_part_shapes_outside_the_selection() {
     let mut d = fixture("parts.project.json").data;
-    let op = 1;
+    let op = OperationId::from_wire(1).unwrap();
     let before: Vec<bool> = d.parts[0]
         .loops
         .iter()
         .map(|l| l.uses_operation(op))
         .collect();
     assert!(before.iter().any(|&b| b));
-    let mut c = shapes::new_circle([150.0, 140.0], 5.0, 0);
+    let mut c = shapes::new_circle([150.0, 140.0], 5.0, None);
     c.id = 9;
     d.loops.push(c);
     d.sid = 9;
@@ -656,20 +670,20 @@ fn edit_operation_shapes_replace_unlinks_part_shapes_outside_the_selection() {
         d.parts[0].tabs.iter().all(|t| t.op != op),
         "and the Part tabs of the operation go with it"
     );
-    assert_eq!(d.act, op);
+    assert_eq!(d.act, Some(op));
 }
 
 #[test]
 fn a_part_defined_by_hand_round_trips_its_tabs_and_links() {
     let mut f = profile_project();
-    let mut l = shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 1);
+    let mut l = shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, OperationId::from_wire(1));
     l.id = 2;
     f.data.parts.push(PartDef {
         id: 3,
         name: "P".into(),
         loops: vec![l],
         tabs: vec![PartTabPt {
-            op: 1,
+            op: OperationId::from_wire(1).unwrap(),
             s: 2,
             x: 5.0,
             y: 0.0,

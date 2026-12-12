@@ -4,6 +4,7 @@
 //!
 //! These tests assert what the code does now; a test that pins a surprising behaviour says so in a
 //! `// characterization: current behaviour, see ...` comment.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::ids::EXPANDED_ID;
 use patiocnc_core::model::{Operation, ProjectFile, TabPt};
 use patiocnc_core::{expand, legacy, load_project, sample, save_project, shapes};
@@ -273,7 +274,7 @@ fn a_minimal_file_loads_with_defaults() {
         ("wood", "ll", "top")
     );
     assert!(d.ops.is_empty() && d.tools.is_empty() && d.loops.is_empty() && d.machine.is_none());
-    assert_eq!((d.sid, d.oid, d.act, d.job.safe), (0, 0, 0, 0.0));
+    assert_eq!((d.sid, d.oid, d.act, d.job.safe), (0, 0, None, 0.0));
     // the defaults written back: the keys skipped when empty are absent, the others written
     let out = value(&save_project(&f).unwrap());
     let keys: Vec<&str> = out["data"]
@@ -304,7 +305,13 @@ fn operation_id_wire_forms_of_a_shape() {
         v["data"]["loops"][0][key] = op;
         load_project(&v.to_string()).unwrap()
     };
-    let ops = |f: &ProjectFile| f.data.loops[0].ops.clone();
+    let ops = |f: &ProjectFile| {
+        f.data.loops[0]
+            .ops
+            .iter()
+            .map(|id| id.get())
+            .collect::<Vec<_>>()
+    };
     let wire = |f: &ProjectFile| value(&save_project(f).unwrap())["data"]["loops"][0].clone();
     // read: a scalar, 0 = none, an array (zeros dropped, sorted, deduplicated) and the `ops` alias
     assert_eq!(ops(&with_loop(json!(0), "op")), Vec::<i64>::new());
@@ -343,9 +350,12 @@ fn load_repairs_dangling_references() {
     let d = &mut f.data;
     let tool = d.tools[0].id.clone();
     d.loops
-        .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0));
+        .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
     d.loops[0].id = 3;
-    d.loops[0].ops = vec![1, 4];
+    d.loops[0].ops = vec![
+        OperationId::from_wire(1).unwrap(),
+        OperationId::from_wire(4).unwrap(),
+    ];
     d.sid = 3;
     let mut p = shapes::default_op_params(&tool);
     p.tab_pts = Some(vec![
@@ -371,7 +381,7 @@ fn load_repairs_dangling_references() {
         },
     ]);
     d.ops.push(Operation {
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         name: String::new(),
         p: p.clone(),
     });
@@ -383,17 +393,20 @@ fn load_repairs_dangling_references() {
         v: 0.5,
     }]);
     d.ops.push(Operation {
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         name: String::new(),
         p: q,
     });
-    d.act = 7;
-    d.hidden_ops = vec![2, 8];
+    d.act = OperationId::from_wire(7);
+    d.hidden_ops = vec![
+        OperationId::from_wire(2).unwrap(),
+        OperationId::from_wire(8).unwrap(),
+    ];
     let back = load_project(&save_project(&f).unwrap()).unwrap();
     let d = &back.data;
     assert_eq!(
         d.loops[0].ops,
-        vec![1],
+        vec![OperationId::from_wire(1).unwrap()],
         "the link to the missing operation 4 is dropped"
     );
     assert_eq!(
@@ -411,9 +424,10 @@ fn load_repairs_dangling_references() {
         Some(&[][..]),
         "manual mode stays, with no tab"
     );
-    assert_eq!(d.hidden_ops, vec![2]);
+    assert_eq!(d.hidden_ops, vec![OperationId::from_wire(2).unwrap()]);
     assert_eq!(
-        d.act, 1,
+        d.act,
+        OperationId::from_wire(1),
         "an active operation that is gone becomes the first operation"
     );
 }
@@ -424,14 +438,14 @@ fn view_fields_and_counters_are_saved() {
     let tool = f.data.tools[0].id.clone();
     for id in [4, 9] {
         f.data.ops.push(Operation {
-            id,
+            id: OperationId::from_wire(id).unwrap(),
             name: String::new(),
             p: shapes::default_op_params(&tool),
         });
     }
-    f.data.act = 9;
+    f.data.act = OperationId::from_wire(9);
     f.data.oid = 12;
-    f.data.hidden_ops = vec![4];
+    f.data.hidden_ops = vec![OperationId::from_wire(4).unwrap()];
     f.data.sid = 40;
     let v = value(&save_project(&f).unwrap());
     assert_eq!(
@@ -452,7 +466,12 @@ fn view_fields_and_counters_are_saved() {
             back.data.hidden_ops.clone(),
             back.data.sid
         ),
-        (9, 12, vec![4], 40)
+        (
+            OperationId::from_wire(9),
+            12,
+            vec![OperationId::from_wire(4).unwrap()],
+            40
+        )
     );
 }
 
@@ -461,7 +480,7 @@ fn oid_is_not_raised_to_the_largest_operation_id_on_load() {
     let mut f = shapes::blank_project();
     let tool = f.data.tools[0].id.clone();
     f.data.ops.push(Operation {
-        id: 30,
+        id: OperationId::from_wire(30).unwrap(),
         name: String::new(),
         p: shapes::default_op_params(&tool),
     });
@@ -477,7 +496,10 @@ fn oid_is_not_raised_to_the_largest_operation_id_on_load() {
         &Default::default(),
         patiocnc_core::opkind::OpKind::Pocket,
     );
-    assert_eq!(d.ops.last().unwrap().id, 31);
+    assert_eq!(
+        d.ops.last().unwrap().id,
+        OperationId::from_wire(31).unwrap()
+    );
     assert_eq!(d.oid, 31);
 }
 
@@ -572,7 +594,7 @@ fn save_writes_no_id_for_an_unnumbered_shape_and_load_numbers_it() {
     let mut f = shapes::blank_project();
     f.data
         .loops
-        .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0));
+        .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
     assert_eq!(f.data.loops[0].id, 0);
     let v = value(&save_project(&f).unwrap());
     assert!(

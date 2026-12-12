@@ -663,7 +663,7 @@ mod tests {
     fn op(id: i64, tool: &str) -> Operation {
         Operation {
             name: String::new(),
-            id,
+            id: crate::ids::OperationId::from_wire(id).unwrap(),
             p: OpParams {
                 kind: crate::opkind::OpKind::Outside,
                 dir: "climb".into(),

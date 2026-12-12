@@ -5,6 +5,7 @@ use crate::toolmgr::rlabel;
 use crate::widgets::Tip;
 use eframe::egui::{self, Ui};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::OpParams;
 use patiocnc_core::opkind::{self, Setting};
 
@@ -40,7 +41,7 @@ fn relief_custom(
 
 pub(super) fn show_picture(
     ui: &mut Ui,
-    id: i64,
+    id: OperationId,
     p: &mut OpParams,
     layout: CardLayout,
     ctx: &CardCtx<'_>,
@@ -144,7 +145,7 @@ pub(super) fn show_picture(
 
 pub(super) fn show_relief(
     ui: &mut Ui,
-    id: i64,
+    id: OperationId,
     p: &mut OpParams,
     layout: CardLayout,
     tw_of: &dyn Fn(&Ui, &str) -> f32,
@@ -199,7 +200,7 @@ pub(super) fn show_relief(
     let tools_ref: &[patiocnc_core::model::Tool] = tools;
     // one pick list for both steps; `flat_only` limits it to flat end mills
     let pick = |ui: &mut Ui,
-                src: (&str, i64),
+                src: (&str, OperationId),
                 w: f32,
                 cur: &str,
                 flat_only: bool,

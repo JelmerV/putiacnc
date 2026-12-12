@@ -1,5 +1,6 @@
 //! Selection-side links to every operation that uses the geometry.
 use eframe::egui;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::{
     i18n::{tr, tr_f},
     model::ProjectData,
@@ -9,12 +10,12 @@ use std::collections::BTreeSet;
 #[derive(Default)]
 pub struct Outcome {
     /// Attach the selected shapes to an operation or detach them from it: the caller applies it as an edit ([`apply`]).
-    pub action: Option<(i64, Membership)>,
-    pub navigate: Option<i64>,
+    pub action: Option<(OperationId, Membership)>,
+    pub navigate: Option<OperationId>,
 }
 
 /// Applies a chip's attach or detach to the project; true when it changed anything.
-pub fn apply(d: &mut ProjectData, sel: &BTreeSet<u64>, action: (i64, Membership)) -> bool {
+pub fn apply(d: &mut ProjectData, sel: &BTreeSet<u64>, action: (OperationId, Membership)) -> bool {
     shapes::edit_operation_shapes(d, sel, action.0, action.1)
 }
 pub fn row(ui: &mut egui::Ui, d: &ProjectData, sel: &BTreeSet<u64>) -> Outcome {
@@ -120,9 +121,15 @@ mod tests {
         };
         click("+ Add operation", &mut p.data);
         click("Profile outside", &mut p.data);
-        assert_eq!(p.data.loops[0].ops, vec![1, 2]);
+        assert_eq!(
+            p.data.loops[0].ops,
+            [1, 2].map(|n| OperationId::from_wire(n).unwrap())
+        );
         assert_eq!(p.data.loops.len(), 1);
         click("×", &mut p.data);
-        assert_eq!(p.data.loops[0].ops, vec![2]);
+        assert_eq!(
+            p.data.loops[0].ops,
+            [2].map(|n| OperationId::from_wire(n).unwrap())
+        );
     }
 }

@@ -1,5 +1,6 @@
 //! Pure render-only 2D canvas painting phase (takes immutable `&App`, enforcing no Document mutation).
 
+use patiocnc_core::ids::OperationId;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -363,7 +364,7 @@ pub(super) fn paint(
         Stroke::new(2.0_f32, Color32::GREEN),
     );
 
-    let act_idx = d.ops.iter().position(|o| o.id == d.act);
+    let act_idx = d.ops.iter().position(|o| Some(o.id) == d.act);
     // the rows of the object list the pointer is over
     let hovered: std::collections::BTreeSet<usize> =
         crate::hoverlink::hovered_loops(&ctx).into_iter().collect();
@@ -537,11 +538,11 @@ pub(super) fn paint(
             if previewing && r.cell.is_some_and(|c| app.tools.array.editing == Some(c.0)) {
                 continue;
             }
-            let preferred = app.canvas.solo_op.unwrap_or(d.act);
+            let preferred = app.canvas.solo_op.or(d.act);
             let opi = d
                 .ops
                 .iter()
-                .position(|o| o.id == preferred && d.op_cuts(o, shape))
+                .position(|o| Some(o.id) == preferred && d.op_cuts(o, shape))
                 .or_else(|| d.ops.iter().position(|o| d.op_cuts(o, shape)));
             let layer_col = if opi.is_none() {
                 d.layers
@@ -1450,9 +1451,9 @@ struct ShapesMeshKey {
     edit_ver: u64,
     sel_hash: u64,
     sel_len: usize,
-    solo_op: Option<i64>,
-    act_op: i64,
-    hover_op: Option<i64>,
+    solo_op: Option<OperationId>,
+    act_op: Option<OperationId>,
+    hover_op: Option<OperationId>,
     hover_ops_hash: u64,
     listed_hash: u64,
     editing_nodes: Option<u64>,
@@ -1497,8 +1498,8 @@ fn draw_shapes_mesh(
     d: &patiocnc_core::model::ProjectData,
     th: &crate::theme::Theme,
     dark: bool,
-    hover_op: Option<i64>,
-    hover_ops: &[i64],
+    hover_op: Option<OperationId>,
+    hover_ops: &[OperationId],
     listed: &[u64],
     editing_nodes: Option<u64>,
 ) {
@@ -1539,7 +1540,7 @@ fn draw_shapes_mesh(
             vec![],
         );
         let mut mesh = egui::Mesh::default();
-        let preferred = app.canvas.solo_op.unwrap_or(d.act);
+        let preferred = app.canvas.solo_op.or(d.act);
         let to_s = |p: [f64; 2]| view.w2s(p);
         for (i, l) in d.loops.iter().enumerate() {
             if d.shape_hidden(l) {
@@ -1548,7 +1549,7 @@ fn draw_shapes_mesh(
             let opi = d
                 .ops
                 .iter()
-                .position(|o| o.id == preferred && d.op_cuts(o, l))
+                .position(|o| Some(o.id) == preferred && d.op_cuts(o, l))
                 .or_else(|| d.ops.iter().position(|o| d.op_cuts(o, l)));
             let selected = app.doc.selection().contains(&l.id);
             let layer_col = if opi.is_none() {

@@ -223,8 +223,8 @@ mod tests {
         let mut a = App::new(None);
         a.set_up(|d| {
             d.loops = vec![
-                shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 0),
-                shapes::new_circle([60.0, 10.0], 5.0, 0),
+                shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, None),
+                shapes::new_circle([60.0, 10.0], 5.0, None),
             ]
         });
         let (rect, circle) = (a.doc.data().loops[0].id, a.doc.data().loops[1].id);
@@ -232,7 +232,7 @@ mod tests {
             shapes::translate(&mut d.loops[1], 10.0, 0.0);
         });
         a.edit(None, |d| {
-            d.loops.push(shapes::new_point([5.0, 5.0], 0));
+            d.loops.push(shapes::new_point([5.0, 5.0], None));
         });
         let point = a.doc.data().loops[2].id;
         assert_eq!(a.doc.history().undo_label(0, a.doc.data()), "Move circle");

@@ -1,12 +1,13 @@
 //! What deleting shapes does to the operations that cut them, so the window can say so before it happens: "Pocket loses 2 of its 3
 //! shapes", "Profile outside loses its only shape". Detaching the shapes from one operation instead keeps them for the others.
+use crate::ids::OperationId;
 use crate::model::ProjectData;
 use std::collections::BTreeSet;
 
 /// One operation that uses some of the shapes about to be deleted.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Impact {
-    pub op: i64,
+    pub op: OperationId,
     /// Its name as the Operations panel shows it.
     pub name: String,
     /// How many of its objects (a placed text or a group counts once) are among the shapes, and how many it has in all.
@@ -108,7 +109,7 @@ pub fn instance_impact(d: &ProjectData, insts: &BTreeSet<u64>) -> Vec<String> {
 
 /// Takes the shapes of `sel` out of operation `op` only: the shapes stay, and so do the other operations' links to them. True when
 /// something changed.
-pub fn detach(d: &mut ProjectData, sel: &BTreeSet<u64>, op: i64) -> bool {
+pub fn detach(d: &mut ProjectData, sel: &BTreeSet<u64>, op: OperationId) -> bool {
     crate::shapes::edit_operation_shapes(d, sel, op, crate::shapes::Membership::Remove)
 }
 
@@ -121,9 +122,9 @@ mod tests {
     fn deleting_names_the_operations_that_lose_shapes_and_detaching_spares_the_rest() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
-            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
-            shapes::new_circle([10.0, 10.0], 2.0, 0),
-            shapes::new_circle([90.0, 10.0], 2.0, 0),
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, None),
+            shapes::new_circle([10.0, 10.0], 2.0, None),
+            shapes::new_circle([90.0, 10.0], 2.0, None),
         ];
         crate::ids::normalize(&mut d);
         let ids: Vec<u64> = d.loops.iter().map(|l| l.id).collect();
@@ -132,13 +133,13 @@ mod tests {
             &[ids[0]].into_iter().collect(),
             crate::opkind::OpKind::Outside,
         );
-        let profile = d.act;
+        let profile = d.act.unwrap();
         shapes::add_operation(
             &mut d,
             &[ids[1], ids[2]].into_iter().collect(),
             crate::opkind::OpKind::Drill,
         );
-        let drill = d.act;
+        let drill = d.act.unwrap();
         // the first circle is shared with the profile too
         shapes::edit_operation_shapes(
             &mut d,

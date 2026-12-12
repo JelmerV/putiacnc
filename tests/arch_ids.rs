@@ -7,6 +7,7 @@
 use patiocnc_core::document::Document;
 use patiocnc_core::expand::{self, ShapeRef};
 use patiocnc_core::history::Scope;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::ids::{self, EXPANDED_ID};
 use patiocnc_core::model::{
     GridArray, LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ProjectFile, TabPt,
@@ -27,7 +28,7 @@ fn round_trip(f: &ProjectFile) -> ProjectFile {
 }
 
 fn rect_at(x: f64) -> LoopData {
-    shapes::new_rect([x, 0.0], [x + 10.0, 10.0], 0.0, 0)
+    shapes::new_rect([x, 0.0], [x + 10.0, 10.0], 0.0, None)
 }
 
 #[test]
@@ -154,8 +155,8 @@ fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
     let mut b = rect_at(20.0);
     a.id = 7;
     b.id = 7;
-    a.ops = vec![1];
-    b.ops = vec![1];
+    a.ops = vec![OperationId::from_wire(1).unwrap()];
+    b.ops = vec![OperationId::from_wire(1).unwrap()];
     f.data.loops = vec![a, b];
     let mut p = shapes::default_op_params(&tool);
     p.tab_pts = Some(vec![TabPt {
@@ -164,7 +165,7 @@ fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
         v: 0.0,
     }]);
     f.data.ops.push(patiocnc_core::model::Operation {
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         name: String::new(),
         p,
     });
@@ -188,7 +189,7 @@ fn a_part_tab_follows_its_renumbered_part_shape() {
     let mut f = shapes::blank_project();
     let tool = f.data.tools[0].id.clone();
     f.data.ops.push(patiocnc_core::model::Operation {
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         name: String::new(),
         p: shapes::default_op_params(&tool),
     });
@@ -196,14 +197,14 @@ fn a_part_tab_follows_its_renumbered_part_shape() {
     let mut b = rect_at(20.0);
     a.id = 2;
     b.id = 2;
-    b.ops = vec![1];
+    b.ops = vec![OperationId::from_wire(1).unwrap()];
     f.data.loops.push(a);
     f.data.parts.push(PartDef {
         id: 3,
         name: "P".into(),
         loops: vec![b],
         tabs: vec![PartTabPt {
-            op: 1,
+            op: OperationId::from_wire(1).unwrap(),
             s: 2,
             x: 0.0,
             y: 0.0,
@@ -225,7 +226,7 @@ fn a_part_tab_follows_its_renumbered_part_shape() {
         d.parts[0]
             .tabs
             .iter()
-            .map(|t| (t.op, t.s))
+            .map(|t| (t.op.get(), t.s))
             .collect::<Vec<_>>(),
         vec![(1, 5)]
     );
@@ -274,8 +275,8 @@ fn expanded_ids_are_a_fixed_hash_of_where_the_shape_came_from() {
 /// array) plus a top-level shape that is an original of a second live array.
 fn busy_project() -> ProjectData {
     let mut d = fixture("parts.project.json").data;
-    let mut l = shapes::new_circle([20.0, 120.0], 4.0, 0);
-    l.ops = vec![1];
+    let mut l = shapes::new_circle([20.0, 120.0], 4.0, None);
+    l.ops = vec![OperationId::from_wire(1).unwrap()];
     l.arr = Some(2);
     d.loops.push(l);
     d.arrays.push(GridArray {
@@ -456,7 +457,7 @@ fn add_operation_on_a_part_shape_links_the_part_shape_not_a_synthetic_one() {
     let shape = d.parts[0].loops[1].id;
     let sel: BTreeSet<u64> = [shape].into_iter().collect();
     shapes::add_operation(&mut d, &sel, OpKind::Pocket);
-    let id = d.oid;
+    let id = OperationId::from_wire(d.oid).unwrap();
     assert!(d.parts[0].loops[1].uses_operation(id));
     let e = expand::for_cutting(&d);
     let cut: Vec<&ShapeRef> = e

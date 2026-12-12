@@ -25,7 +25,7 @@ fn project_with(n: usize) -> Document {
     file.data.loops = (0..n)
         .map(|i| {
             let (x, y) = ((i % cols) as f64 * 12.0, (i / cols) as f64 * 12.0);
-            shapes::new_rect([x, y], [x + 10.0, y + 10.0], 0.0, 0)
+            shapes::new_rect([x, y], [x + 10.0, y + 10.0], 0.0, None)
         })
         .collect();
     Document::new(file, String::new())

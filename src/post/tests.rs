@@ -1834,12 +1834,21 @@ mod generated {
     fn drill_project(depth: f64, pass: Option<f64>) -> ProjectData {
         let mut d = crate::shapes::blank_project().data;
         d.loops.clear();
-        d.loops
-            .push(crate::shapes::new_circle([100.0, 20.0], 1.5, 1));
-        d.loops
-            .push(crate::shapes::new_circle([10.0, 10.0], 1.5, 1));
-        d.loops
-            .push(crate::shapes::new_circle([12.0, 30.0], 1.5, 1));
+        d.loops.push(crate::shapes::new_circle(
+            [100.0, 20.0],
+            1.5,
+            crate::ids::OperationId::from_wire(1),
+        ));
+        d.loops.push(crate::shapes::new_circle(
+            [10.0, 10.0],
+            1.5,
+            crate::ids::OperationId::from_wire(1),
+        ));
+        d.loops.push(crate::shapes::new_circle(
+            [12.0, 30.0],
+            1.5,
+            crate::ids::OperationId::from_wire(1),
+        ));
         d.ops.clear();
         let mut p = crate::shapes::default_op_params(&d.tools[0].id);
         p.kind = crate::opkind::OpKind::Drill;
@@ -1847,7 +1856,7 @@ mod generated {
         p.pass_depth = pass;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
         d
@@ -1947,11 +1956,14 @@ mod generated {
         p.depth = 3.0;
         d.ops.push(Operation {
             name: String::new(),
-            id: 2,
+            id: crate::ids::OperationId::from_wire(2).unwrap(),
             p,
         });
-        d.loops
-            .push(crate::shapes::new_circle([80.0, 40.0], 1.0, 2));
+        d.loops.push(crate::shapes::new_circle(
+            [80.0, 40.0],
+            1.0,
+            crate::ids::OperationId::from_wire(2),
+        ));
         let grbl = generate(&d, Units::Metric).unwrap();
         assert!(
             grbl.gcode().contains("M0 ; Change tool")
@@ -1994,11 +2006,14 @@ mod generated {
         p.depth = 3.0;
         d.ops.push(Operation {
             name: String::new(),
-            id: 2,
+            id: crate::ids::OperationId::from_wire(2).unwrap(),
             p,
         });
-        d.loops
-            .push(crate::shapes::new_circle([80.0, 40.0], 1.0, 2));
+        d.loops.push(crate::shapes::new_circle(
+            [80.0, 40.0],
+            1.0,
+            crate::ids::OperationId::from_wire(2),
+        ));
         let grbl = generate(&d, Units::Metric).unwrap();
         on(&mut d, Dialect::Marlin);
         let o = generate(&d, Units::Metric).unwrap();

@@ -883,7 +883,7 @@ pub fn settings(kind: OpKind) -> Vec<Setting> {
     p.adaptive = true;
     p.troch = true;
     p.rest = Some(String::new());
-    p.layers = vec![0];
+    p.layers = vec![crate::ids::LayerId::FIRST];
     Setting::ROWS
         .into_iter()
         .filter(|s| *s != S::Preset && shows(kind, *s, &p))

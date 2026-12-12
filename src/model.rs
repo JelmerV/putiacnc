@@ -1,6 +1,7 @@
 //! Data model. The structs mirror the JSON that the browser app exports, so existing
 //! project files (`"app": "patio-cnc"`) load unchanged. All lengths are millimetres,
 //! feeds are mm/min, and loop points are integers in 1/1000 mm.
+use crate::ids::{LayerId, OperationId};
 use crate::opkind::OpKind;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -69,21 +70,21 @@ pub struct ProjectData {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
     /// Active operation id and last-used operation id (browser app bookkeeping).
-    #[serde(default)]
-    pub act: i64,
+    #[serde(default, with = "active_operation")]
+    pub act: Option<OperationId>,
     #[serde(default)]
     pub oid: i64,
     /// Operations (by id) left out of the 3D preview; the G-code still has them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub hidden_ops: Vec<i64>,
+    pub hidden_ops: Vec<OperationId>,
     /// Layers of the drawing. The first layer (id 0) always exists even when it is not in the list; the list holds
     /// it once it has been renamed, hidden, locked or recoloured. A hidden layer is only hidden from the drawing:
     /// operations still cut its shapes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<Layer>,
     /// The layer new shapes go on.
-    #[serde(default, skip_serializing_if = "is_zero_i64")]
-    pub active_layer: i64,
+    #[serde(default, skip_serializing_if = "is_first_layer")]
+    pub active_layer: LayerId,
     /// Live grid arrays: their originals are the shapes with `arr` set to the array's id; the copies are made from them when needed
     /// (`expand::for_cutting`), never stored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -159,7 +160,7 @@ impl Default for GridArray {
 /// A layer of the drawing: a name, a colour, and whether it is shown and whether its shapes can be changed.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Layer {
-    pub id: i64,
+    pub id: LayerId,
     pub name: String,
     /// "#rrggbb"; empty = the drawing's usual colours.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -182,8 +183,8 @@ impl Layer {
     }
 }
 
-fn is_zero_i64(v: &i64) -> bool {
-    *v == 0
+fn is_first_layer(v: &LayerId) -> bool {
+    *v == LayerId::FIRST
 }
 
 impl ProjectData {
@@ -232,11 +233,11 @@ impl ProjectData {
     /// Every layer, the first one included, in order.
     pub fn all_layers(&self) -> Vec<Layer> {
         let mut v = self.layers.clone();
-        if !v.iter().any(|l| l.id == 0) {
+        if !v.iter().any(|l| l.id == LayerId::FIRST) {
             v.insert(
                 0,
                 Layer {
-                    id: 0,
+                    id: LayerId::FIRST,
                     name: "Layer 1".into(),
                     color: String::new(),
                     hidden: false,
@@ -247,12 +248,12 @@ impl ProjectData {
         v
     }
     /// The layer a shape is on: a number that is no longer in the list counts as the first layer.
-    pub fn layer_of(&self, l: &LoopData) -> i64 {
-        let id = l.lay.unwrap_or(0);
-        if id == 0 || self.layers.iter().any(|x| x.id == id) {
+    pub fn layer_of(&self, l: &LoopData) -> LayerId {
+        let id = l.lay.unwrap_or(LayerId::FIRST);
+        if id == LayerId::FIRST || self.layers.iter().any(|x| x.id == id) {
             id
         } else {
-            0
+            LayerId::FIRST
         }
     }
     /// Whether operation `o` cuts shape `l`: linked to it, or on one of its layers (`OpParams.layers`).
@@ -260,7 +261,7 @@ impl ProjectData {
         l.uses_operation(o.id) || (!o.p.layers.is_empty() && o.p.layers.contains(&self.layer_of(l)))
     }
     /// The operations that cut shape `l` (a top-level or a Part shape), linked or by layer, in the order of the operation list.
-    pub fn cut_by(&self, l: &LoopData) -> Vec<i64> {
+    pub fn cut_by(&self, l: &LoopData) -> Vec<OperationId> {
         self.ops
             .iter()
             .filter(|o| self.op_cuts(o, l))
@@ -268,17 +269,17 @@ impl ProjectData {
             .collect()
     }
     /// The layers operation `id` cuts by (empty when it has none, or is not there).
-    pub fn op_layers(&self, id: i64) -> &[i64] {
+    pub fn op_layers(&self, id: OperationId) -> &[LayerId] {
         self.ops
             .iter()
             .find(|o| o.id == id)
             .map(|o| o.p.layers.as_slice())
             .unwrap_or(&[])
     }
-    pub fn layer_hidden(&self, id: i64) -> bool {
+    pub fn layer_hidden(&self, id: LayerId) -> bool {
         self.layers.iter().any(|l| l.id == id && l.hidden)
     }
-    pub fn layer_locked(&self, id: i64) -> bool {
+    pub fn layer_locked(&self, id: LayerId) -> bool {
         self.layers.iter().any(|l| l.id == id && l.locked)
     }
     /// Hidden by its own eye in the object list or by its layer's.
@@ -290,20 +291,20 @@ impl ProjectData {
         l.lock || (!self.layers.is_empty() && self.layer_locked(self.layer_of(l)))
     }
     /// The layer to change, put in the list first if it is the first layer and not there yet.
-    pub fn layer_mut(&mut self, id: i64) -> Option<&mut Layer> {
-        if id == 0 && !self.layers.iter().any(|l| l.id == 0) {
+    pub fn layer_mut(&mut self, id: LayerId) -> Option<&mut Layer> {
+        if id == LayerId::FIRST && !self.layers.iter().any(|l| l.id == LayerId::FIRST) {
             let first = self.all_layers().remove(0);
             self.layers.insert(0, first);
         }
         self.layers.iter_mut().find(|l| l.id == id)
     }
     /// A new layer called `name`, returned by id.
-    pub fn add_layer(&mut self, name: &str) -> i64 {
-        if !self.layers.iter().any(|l| l.id == 0) {
+    pub fn add_layer(&mut self, name: &str) -> LayerId {
+        if !self.layers.iter().any(|l| l.id == LayerId::FIRST) {
             let first = self.all_layers().remove(0);
             self.layers.insert(0, first);
         }
-        let id = self.layers.iter().map(|l| l.id).max().unwrap_or(0) + 1;
+        let id = LayerId::from_wire(self.layers.iter().map(|l| l.id.get()).max().unwrap_or(0) + 1);
         self.layers.push(Layer {
             id,
             name: name.to_string(),
@@ -315,8 +316,8 @@ impl ProjectData {
     }
     /// Deletes layer `id` (never the first): its shapes, Part shapes included, move to the first layer, and the operations that cut
     /// it stop cutting it (a later layer that gets the same id is not cut by them). True when it was there.
-    pub fn remove_layer(&mut self, id: i64) -> bool {
-        if id == 0 || !self.layers.iter().any(|x| x.id == id) {
+    pub fn remove_layer(&mut self, id: LayerId) -> bool {
+        if id == LayerId::FIRST || !self.layers.iter().any(|x| x.id == id) {
             return false;
         }
         for l in self
@@ -332,12 +333,12 @@ impl ProjectData {
         }
         self.layers.retain(|x| x.id != id);
         if self.active_layer == id {
-            self.active_layer = 0;
+            self.active_layer = LayerId::FIRST;
         }
         true
     }
     /// The operations that cut layer `id` as a whole, in the order of the operation list.
-    pub fn ops_cutting_layer(&self, id: i64) -> Vec<&Operation> {
+    pub fn ops_cutting_layer(&self, id: LayerId) -> Vec<&Operation> {
         self.ops
             .iter()
             .filter(|o| o.p.layers.contains(&id))
@@ -384,7 +385,7 @@ pub struct PartDef {
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct PartTabPt {
     /// The operation the tab belongs to.
-    pub op: i64,
+    pub op: OperationId,
     /// The shape, by id.
     pub s: u64,
     /// Local position in mm, projected onto the transformed outline when expanded.
@@ -938,7 +939,7 @@ pub fn hex_rgb(c: [u8; 3]) -> String {
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Operation {
-    pub id: i64,
+    pub id: OperationId,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     pub p: OpParams,
@@ -1157,7 +1158,7 @@ pub struct OpParams {
     /// Layers (ids) whose shapes the operation also cuts, besides the shapes linked to it (`LoopData.ops`): Part shapes on them
     /// included, hidden layers too. `expand::for_cutting` adds the operation to those shapes, each once; empty = none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub layers: Vec<i64>,
+    pub layers: Vec<LayerId>,
     /// Flute: how the depth changes along the path and the pattern woven over it (`crate::flute`); `None` = the default flute
     /// (a smooth taper in and out). Kept when the kind changes, so switching back restores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1329,7 +1330,7 @@ pub struct LoopData {
     /// Operations using this one geometry: a single id (0 = none) for a shape used by at most one operation, as every project file
     /// of earlier versions has it too, or an array for an outline that several operations share, in the same `op` field.
     #[serde(default, rename = "op", alias = "ops", with = "operation_ids")]
-    pub ops: Vec<i64>,
+    pub ops: Vec<OperationId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rc: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1347,7 +1348,7 @@ pub struct LoopData {
     pub ug: Option<i64>,
     /// The layer this shape is on (`ProjectData::layers`); none = the first layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lay: Option<i64>,
+    pub lay: Option<LayerId>,
     /// How the fingers of this shape were cut, so they can be cut again when the stock thickness changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fj: Option<FingerSpec>,
@@ -1373,6 +1374,7 @@ pub struct LoopData {
 
 /// Keep single-operation files byte-compatible while allowing several operation references.
 mod operation_ids {
+    use crate::ids::OperationId;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -1380,18 +1382,18 @@ mod operation_ids {
         One(i64),
         Many(Vec<i64>),
     }
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<i64>, D::Error> {
-        let mut ids = match Ids::deserialize(d)? {
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<OperationId>, D::Error> {
+        let ids = match Ids::deserialize(d)? {
             Ids::One(0) => vec![],
             Ids::One(id) => vec![id],
             Ids::Many(ids) => ids,
         };
-        ids.retain(|id| *id != 0);
+        let mut ids: Vec<_> = ids.into_iter().filter_map(OperationId::from_wire).collect();
         ids.sort_unstable();
         ids.dedup();
         Ok(ids)
     }
-    pub fn serialize<S: Serializer>(ids: &[i64], s: S) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(ids: &[OperationId], s: S) -> Result<S::Ok, S::Error> {
         match ids {
             [] => 0i64.serialize(s),
             [id] => id.serialize(s),
@@ -1400,30 +1402,45 @@ mod operation_ids {
     }
 }
 
-impl LoopData {
-    pub fn uses_operation(&self, id: i64) -> bool {
-        id != 0 && self.ops.contains(&id)
+mod active_operation {
+    use crate::ids::OperationId;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<OperationId>, D::Error> {
+        Ok(OperationId::from_wire(i64::deserialize(d)?))
     }
-    pub fn first_operation(&self) -> i64 {
-        self.ops.first().copied().unwrap_or(0)
+
+    pub fn serialize<S: Serializer>(id: &Option<OperationId>, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_i64(id.map_or(0, OperationId::get))
+    }
+}
+
+impl LoopData {
+    pub fn uses_operation(&self, id: OperationId) -> bool {
+        id.get() != 0 && self.ops.contains(&id)
+    }
+    pub fn first_operation(&self) -> Option<OperationId> {
+        self.ops.first().copied()
     }
     /// Add a reference without moving geometry out of any other operation.
-    pub fn add_operation(&mut self, id: i64) -> bool {
-        if id == 0 || self.uses_operation(id) {
+    pub fn add_operation(&mut self, id: OperationId) -> bool {
+        if id.get() == 0 || self.uses_operation(id) {
             return false;
         }
         self.ops.push(id);
         self.ops.sort_unstable();
         true
     }
-    pub fn remove_operation(&mut self, id: i64) -> bool {
+    pub fn remove_operation(&mut self, id: OperationId) -> bool {
         let n = self.ops.len();
         self.ops.retain(|&o| o != id);
         n != self.ops.len()
     }
-    pub fn set_operation(&mut self, id: i64) {
+    pub fn set_operation(&mut self, id: Option<OperationId>) {
         self.ops.clear();
-        self.add_operation(id);
+        if let Some(id) = id {
+            self.add_operation(id);
+        }
     }
 
     pub fn path(&self) -> Vec<[i64; 2]> {

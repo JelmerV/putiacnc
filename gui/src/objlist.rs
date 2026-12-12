@@ -11,6 +11,7 @@
 use crate::icons::{paint_icon, row_kind_icon, row_toggle_button, small_icon_button, Icon};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::ids::LayerId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::objects::{
     self, LayerRef, Row, RowKind, Tree, TreeItem, MIXED_LAYER_ID, PARTS_SECTION_ID,
@@ -51,14 +52,14 @@ fn drag_id() -> egui::Id {
 pub enum PanelAction {
     Group,
     Ungroup,
-    Move(Vec<u64>, i64),
-    DeleteLayer(i64),
+    Move(Vec<u64>, LayerId),
+    DeleteLayer(LayerId),
 }
 
 #[derive(Clone)]
 struct CollapsedState {
     ver: u64,
-    set: HashSet<i64>,
+    set: HashSet<LayerId>,
 }
 
 #[derive(Clone)]
@@ -71,7 +72,7 @@ struct ObjTreeMemo {
 
 #[derive(Clone)]
 enum RenameTarget {
-    Layer(i64, String),
+    Layer(LayerId, String),
     Part(u64, String),
     Object(u64, Option<String>),
 }
@@ -105,7 +106,12 @@ fn object_item(tree: &Tree, matches: impl Fn(&Row) -> bool) -> Option<usize> {
     })
 }
 
-fn set_layer_hidden(d: &mut ProjectData, sel: &mut BTreeSet<u64>, id: i64, hidden: bool) -> bool {
+fn set_layer_hidden(
+    d: &mut ProjectData,
+    sel: &mut BTreeSet<u64>,
+    id: LayerId,
+    hidden: bool,
+) -> bool {
     let Some(layer) = d.layer_mut(id) else {
         return false;
     };
@@ -128,7 +134,7 @@ fn set_layer_hidden(d: &mut ProjectData, sel: &mut BTreeSet<u64>, id: i64, hidde
 struct DragPayload {
     shapes: Vec<u64>,
     label: String,
-    source_layer: Option<i64>,
+    source_layer: Option<LayerId>,
 }
 
 /// Sets the search query programmatically (used by screenshot scenes and tests).
@@ -539,11 +545,11 @@ struct TreeRows<'a> {
     action: Option<PanelAction>,
     drag: Option<DragPayload>,
     pointer_pos: Option<Pos2>,
-    drop_target_layer: Option<i64>,
+    drop_target_layer: Option<LayerId>,
     hovered_shapes: Vec<u64>,
-    delete_layer_id: Option<i64>,
-    select_layer_id: Option<i64>,
-    move_request: Option<(Vec<u64>, i64)>,
+    delete_layer_id: Option<LayerId>,
+    select_layer_id: Option<LayerId>,
+    move_request: Option<(Vec<u64>, LayerId)>,
     anchor: Option<RowIdentity>,
     all_layers_snapshot: Vec<patiocnc_core::model::Layer>,
     multi_layers: bool,
@@ -849,7 +855,7 @@ impl TreeRows<'_> {
                                     }
                                     ui.separator();
                                     if ui.add_enabled(objects::can_delete_layer(d, layer_id), egui::Button::new(tr("Delete layer")))
-                                        .on_disabled_hover_text(if layer_id == 0 { tr("The first layer cannot be deleted: every drawing has one") } else { tr("Unlock the layers and their objects before deleting this layer") })
+                                        .on_disabled_hover_text(if layer_id == LayerId::FIRST { tr("The first layer cannot be deleted: every drawing has one") } else { tr("Unlock the layers and their objects before deleting this layer") })
                                         .clicked()
                                     {
                                         self.delete_layer_id = Some(layer_id);
@@ -1276,7 +1282,10 @@ impl TreeRows<'_> {
     }
 }
 
-fn format_ops(row: &Row, op_names: &std::collections::HashMap<i64, String>) -> String {
+fn format_ops(
+    row: &Row,
+    op_names: &std::collections::HashMap<patiocnc_core::ids::OperationId, String>,
+) -> String {
     let names: Vec<&str> = row
         .ops
         .iter()
@@ -1309,7 +1318,7 @@ fn compact_detail(row: &Row, ops_text: &str) -> String {
 fn object_tooltip(
     row: &Row,
     ops_text: &str,
-    layer_names: &std::collections::HashMap<i64, String>,
+    layer_names: &std::collections::HashMap<LayerId, String>,
 ) -> String {
     let is_part_row = row.part.is_some() || row.instance;
     let mut meta = if is_part_row {
@@ -1429,8 +1438,8 @@ mod tests {
     fn hiding_a_layer_deselects_the_whole_mixed_group() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
-            shapes::new_circle([10.0, 10.0], 2.0, 0),
-            shapes::new_circle([30.0, 10.0], 2.0, 0),
+            shapes::new_circle([10.0, 10.0], 2.0, None),
+            shapes::new_circle([30.0, 10.0], 2.0, None),
         ];
         patiocnc_core::ids::normalize(&mut d);
         let id = d.add_layer("Guides");
@@ -1476,7 +1485,7 @@ mod tests {
     fn dragging_to_a_locked_layer_produces_no_move_request() {
         for locked in [true, false] {
             let mut d = shapes::blank_project().data;
-            d.loops = vec![shapes::new_circle([10.0, 10.0], 2.0, 0)];
+            d.loops = vec![shapes::new_circle([10.0, 10.0], 2.0, None)];
             patiocnc_core::ids::normalize(&mut d);
             let target = d.add_layer("Guides");
             d.layer_mut(target).unwrap().locked = locked;
@@ -1539,9 +1548,9 @@ mod tests {
     fn shift_range_tracks_the_clicked_object_after_filtering() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
-            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
-            shapes::new_circle([10.0, 10.0], 2.0, 0),
-            shapes::new_circle([90.0, 10.0], 2.0, 0),
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, None),
+            shapes::new_circle([10.0, 10.0], 2.0, None),
+            shapes::new_circle([90.0, 10.0], 2.0, None),
         ];
         patiocnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
@@ -1575,7 +1584,7 @@ mod tests {
     fn external_rename_reveals_a_filtered_offscreen_row() {
         let mut d = shapes::blank_project().data;
         d.loops = (0..60)
-            .map(|i| shapes::new_circle([i as f64, 10.0], 2.0, 0))
+            .map(|i| shapes::new_circle([i as f64, 10.0], 2.0, None))
             .collect();
         patiocnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
@@ -1585,7 +1594,7 @@ mod tests {
                 collapsed_id(),
                 CollapsedState {
                     ver: 1,
-                    set: [0].into(),
+                    set: [LayerId::FIRST].into(),
                 },
             )
         });
@@ -1622,9 +1631,9 @@ mod tests {
     fn rows_select_and_rename_their_shapes() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
-            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
-            shapes::new_circle([10.0, 10.0], 2.0, 0),
-            shapes::new_circle([90.0, 10.0], 2.0, 0),
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, None),
+            shapes::new_circle([10.0, 10.0], 2.0, None),
+            shapes::new_circle([90.0, 10.0], 2.0, None),
         ];
         patiocnc_core::ids::normalize(&mut d);
         let ctx = egui::Context::default();
@@ -1701,9 +1710,9 @@ mod tests {
     fn the_search_box_narrows_the_rows_and_restores_collapse_state_when_cleared() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
-            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
-            shapes::new_circle([10.0, 10.0], 2.0, 0),
-            shapes::new_circle([90.0, 10.0], 2.0, 0),
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, None),
+            shapes::new_circle([10.0, 10.0], 2.0, None),
+            shapes::new_circle([90.0, 10.0], 2.0, None),
         ];
         patiocnc_core::ids::normalize(&mut d);
         objects::set_name(&mut d, &[1], "Mounting hole A");
@@ -1715,7 +1724,7 @@ mod tests {
                 collapsed_id(),
                 CollapsedState {
                     ver: 1,
-                    set: [0].into_iter().collect(),
+                    set: [LayerId::FIRST].into_iter().collect(),
                 },
             )
         });
@@ -1751,7 +1760,7 @@ mod tests {
     #[test]
     fn clicking_layer_changes_active_layer_without_changing_object_selection() {
         let mut d = shapes::blank_project().data;
-        d.loops = vec![shapes::new_circle([10.0, 10.0], 3.0, 0)];
+        d.loops = vec![shapes::new_circle([10.0, 10.0], 3.0, None)];
         patiocnc_core::ids::normalize(&mut d);
         let lay2 = d.add_layer("Guides");
         let ctx = egui::Context::default();
@@ -1783,8 +1792,8 @@ mod tests {
     fn parts_show_with_their_instances_and_the_scissors_skip_one() {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
-            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
-            shapes::new_circle([10.0, 10.0], 2.0, 0),
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, None),
+            shapes::new_circle([10.0, 10.0], 2.0, None),
         ];
         patiocnc_core::ids::normalize(&mut d);
         let all: BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();

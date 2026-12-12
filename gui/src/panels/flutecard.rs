@@ -6,6 +6,7 @@ use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Ui};
 use patiocnc_core::flute::{self, Curve, Flute, Pattern, Profile, Shape, Wave};
 use patiocnc_core::i18n::{tr, tr_dyn};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{OpParams, Tool};
 
 /// The groove's colour in the previews, and the colour of the stock above it.
@@ -63,7 +64,7 @@ fn pick<T: Copy + PartialEq>(
 /// preview shows (the operation's longest path), `pass` the depth per pass in effect. Returns true when something changed.
 pub(super) fn profile(
     ui: &mut Ui,
-    id: i64,
+    id: OperationId,
     p: &mut OpParams,
     len: f64,
     pass: f64,
@@ -192,7 +193,7 @@ fn side_view(ui: &mut Ui, pts: &[[f64; 3]], deepest: f64, pass: f64, len: f64) {
 /// Returns true when something changed.
 pub(super) fn pattern(
     ui: &mut Ui,
-    id: i64,
+    id: OperationId,
     p: &mut OpParams,
     tool: Option<&Tool>,
     len: f64,
@@ -248,7 +249,7 @@ pub(super) fn pattern(
 #[allow(clippy::too_many_arguments)]
 fn wave_row(
     ui: &mut Ui,
-    id: (&str, i64),
+    id: (&str, OperationId),
     w: &mut Option<Wave>,
     title: &str,
     size: &str,

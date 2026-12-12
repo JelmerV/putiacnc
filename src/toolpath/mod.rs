@@ -710,8 +710,12 @@ mod tests {
     fn a_profile_finishing_pass_follows_its_depth_setting() {
         let mut d = crate::shapes::blank_project().data;
         d.loops.clear();
-        d.loops
-            .push(crate::shapes::new_rect([20.0, 20.0], [60.0, 50.0], 0.0, 1));
+        d.loops.push(crate::shapes::new_rect(
+            [20.0, 20.0],
+            [60.0, 50.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         d.ops.clear();
         let tool = d
             .tools
@@ -728,7 +732,7 @@ mod tests {
         p.tabs = false;
         d.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
         d.stock.t = 12.0;
@@ -784,12 +788,21 @@ mod tests {
     fn drill_project(depth: f64, pass: Option<f64>) -> ProjectData {
         let mut d = crate::shapes::blank_project().data;
         d.loops.clear();
-        d.loops
-            .push(crate::shapes::new_circle([100.0, 20.0], 1.5, 1));
-        d.loops
-            .push(crate::shapes::new_circle([10.0, 10.0], 1.5, 1));
-        d.loops
-            .push(crate::shapes::new_circle([12.0, 30.0], 1.5, 1));
+        d.loops.push(crate::shapes::new_circle(
+            [100.0, 20.0],
+            1.5,
+            crate::ids::OperationId::from_wire(1),
+        ));
+        d.loops.push(crate::shapes::new_circle(
+            [10.0, 10.0],
+            1.5,
+            crate::ids::OperationId::from_wire(1),
+        ));
+        d.loops.push(crate::shapes::new_circle(
+            [12.0, 30.0],
+            1.5,
+            crate::ids::OperationId::from_wire(1),
+        ));
         d.ops.clear();
         let mut p = crate::shapes::default_op_params(&d.tools[0].id);
         p.kind = crate::opkind::OpKind::Drill;
@@ -797,7 +810,7 @@ mod tests {
         p.pass_depth = pass;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
         d
@@ -837,8 +850,14 @@ mod tests {
     fn drill_points_are_drilled_where_they_are_and_other_operations_skip_them() {
         let mut d = drill_project(3.0, None);
         d.loops.clear();
-        d.loops.push(crate::shapes::new_point([20.0, 20.0], 1));
-        d.loops.push(crate::shapes::new_point([40.0, 25.0], 1));
+        d.loops.push(crate::shapes::new_point(
+            [20.0, 20.0],
+            crate::ids::OperationId::from_wire(1),
+        ));
+        d.loops.push(crate::shapes::new_point(
+            [40.0, 25.0],
+            crate::ids::OperationId::from_wire(1),
+        ));
         let o = generate(&d, Units::Metric).unwrap();
         let mut plunges: Vec<[f64; 2]> = o
             .moves
@@ -876,8 +895,11 @@ mod tests {
     #[test]
     fn drill_warns_about_holes_wider_than_the_tool() {
         let mut d = drill_project(3.0, None);
-        d.loops
-            .push(crate::shapes::new_circle([50.0, 50.0], 10.0, 1));
+        d.loops.push(crate::shapes::new_circle(
+            [50.0, 50.0],
+            10.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         let o = generate(&d, Units::Metric).unwrap();
         assert!(o.notes.iter().any(|n| n.contains("wider than the tool")));
     }
@@ -957,14 +979,17 @@ mod tests {
     fn unknown_operation_kind_is_refused_with_its_name() {
         // an unknown kind never reaches the generator: the project is refused as it loads, naming the operation and the kind
         let mut f = crate::shapes::blank_project();
-        f.data
-            .loops
-            .push(crate::shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, 1));
+        f.data.loops.push(crate::shapes::new_rect(
+            [10.0, 10.0],
+            [40.0, 30.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         let tool = f.data.tools[0].id.clone();
         for id in 1..=3 {
             f.data.ops.push(crate::model::Operation {
                 name: String::new(),
-                id,
+                id: crate::ids::OperationId::from_wire(id).unwrap(),
                 p: crate::shapes::default_op_params(&tool),
             });
         }

@@ -1,9 +1,10 @@
 //! Dragging changes the operation order only on drop, so one drop is one undo step.
 use eframe::egui::{self, Rect, Ui};
+use patiocnc_core::ids::OperationId;
 fn key() -> egui::Id {
     egui::Id::new("operation_drag")
 }
-pub fn handle(ui: &Ui, rect: Rect, id: i64) {
+pub fn handle(ui: &Ui, rect: Rect, id: OperationId) {
     let r = ui
         .interact(
             rect,
@@ -19,10 +20,10 @@ pub fn handle(ui: &Ui, rect: Rect, id: i64) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
 }
-pub fn finish(ui: &mut Ui, rows: &[(i64, Rect)]) -> Option<(i64, usize)> {
-    let id = ui.data(|d| d.get_temp::<i64>(key()))?;
+pub fn finish(ui: &mut Ui, rows: &[(OperationId, Rect)]) -> Option<(OperationId, usize)> {
+    let id = ui.data(|d| d.get_temp::<OperationId>(key()))?;
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        ui.data_mut(|d| d.remove::<i64>(key()));
+        ui.data_mut(|d| d.remove::<OperationId>(key()));
         return None;
     }
     let pointer = ui.input(|i| i.pointer.interact_pos());
@@ -59,11 +60,11 @@ pub fn finish(ui: &mut Ui, rows: &[(i64, Rect)]) -> Option<(i64, usize)> {
         }
     }
     if ui.input(|i| i.pointer.any_released()) {
-        ui.data_mut(|d| d.remove::<i64>(key()));
+        ui.data_mut(|d| d.remove::<OperationId>(key()));
         return destination.map(|slot| (id, slot));
     }
     if !ui.input(|i| i.pointer.any_down()) {
-        ui.data_mut(|d| d.remove::<i64>(key()));
+        ui.data_mut(|d| d.remove::<OperationId>(key()));
     }
     None
 }

@@ -2637,8 +2637,8 @@ mod toolpath_mesh_tests {
             let mut app = App::new(None);
             app.edit(None, |d| {
                 d.loops
-                    .push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 0));
-                d.loops.push(shapes::new_circle([120.0, 60.0], 20.0, 0));
+                    .push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, None));
+                d.loops.push(shapes::new_circle([120.0, 60.0], 20.0, None));
             });
             for k in 0..2 {
                 let shape = app.doc.data().loops[k].id;
@@ -3270,7 +3270,7 @@ mod toolpath_mesh_tests {
             p.depth = 6.0;
             d.ops.push(patiocnc_core::model::Operation {
                 name: String::new(),
-                id: 1,
+                id: patiocnc_core::ids::OperationId::from_wire(1).unwrap(),
                 p,
             });
             d.loops.clear();
@@ -3278,7 +3278,7 @@ mod toolpath_mesh_tests {
                 d.loops.push(patiocnc_core::shapes::new_circle(
                     [14.0 + (i % 18) as f64 * 16.0, 14.0 + (i / 18) as f64 * 16.0],
                     7.0,
-                    1,
+                    patiocnc_core::ids::OperationId::from_wire(1),
                 ));
             }
         });

@@ -322,9 +322,9 @@ mod tests {
         });
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([70.0, 40.0], [90.0, 55.0], 0.0, 0),
-                shapes::new_rect([10.0, 10.0], [40.0, 20.0], 0.0, 0),
-                shapes::new_rect([50.0, 5.0], [60.0, 50.0], 0.0, 0),
+                shapes::new_rect([70.0, 40.0], [90.0, 55.0], 0.0, None),
+                shapes::new_rect([10.0, 10.0], [40.0, 20.0], 0.0, None),
+                shapes::new_rect([50.0, 5.0], [60.0, 50.0], 0.0, None),
             ]
         });
         a.edit(None, |d| {
@@ -379,7 +379,7 @@ mod tests {
         let mut a = app_with_parts();
         a.edit(None, |d| {
             d.loops
-                .push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, 0));
+                .push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, None));
         });
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);
@@ -402,7 +402,7 @@ mod tests {
             d.stock.h = 30.0;
         });
         a.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([0.0, 0.0], [10.0, 80.0], 0.0, 0)];
+            d.loops = vec![shapes::new_rect([0.0, 0.0], [10.0, 80.0], 0.0, None)];
         });
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);
@@ -478,7 +478,7 @@ mod tests {
                     [ox, 60.0],
                 ],
                 true,
-                0,
+                None,
             )
             .unwrap()
         };
@@ -528,9 +528,9 @@ mod tests {
         // a plate with a hole (grouped as one part), and a small square far away
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([200.0, 200.0], [290.0, 290.0], 0.0, 0),
-                shapes::new_rect([220.0, 220.0], [270.0, 270.0], 0.0, 0),
-                shapes::new_rect([400.0, 400.0], [430.0, 430.0], 0.0, 0),
+                shapes::new_rect([200.0, 200.0], [290.0, 290.0], 0.0, None),
+                shapes::new_rect([220.0, 220.0], [270.0, 270.0], 0.0, None),
+                shapes::new_rect([400.0, 400.0], [430.0, 430.0], 0.0, None),
             ]
         });
         a.edit(None, |d| {
@@ -552,7 +552,7 @@ mod tests {
             op.id
         });
         a.edit(None, |d| {
-            d.loops[1].set_operation(id);
+            d.loops[1].set_operation(Some(id));
         });
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);
@@ -593,7 +593,7 @@ mod tests {
         let mut a = app_with_parts();
         a.edit(None, |d| {
             d.loops
-                .push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, 0))
+                .push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, None))
         });
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());

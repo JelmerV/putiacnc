@@ -226,7 +226,7 @@ mod tests {
                 .number = Some(number);
         }
         let mut repeated = d.ops[0].clone();
-        repeated.id = 4;
+        repeated.id = crate::ids::OperationId::from_wire(4).unwrap();
         for shape in d.loops.iter_mut().filter(|l| l.uses_operation(d.ops[0].id)) {
             shape.add_operation(repeated.id);
         }

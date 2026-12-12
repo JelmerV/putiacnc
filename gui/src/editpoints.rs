@@ -138,7 +138,12 @@ mod tests {
 
     fn polygon_app() -> App {
         let mut a = App::new(None);
-        let mut l = shapes::new_rect([0.0, 0.0], [40.0, 30.0], 0.0, 1);
+        let mut l = shapes::new_rect(
+            [0.0, 0.0],
+            [40.0, 30.0],
+            0.0,
+            patiocnc_core::ids::OperationId::from_wire(1),
+        );
         l.rc = None;
         a.edit(None, |d| {
             d.loops = vec![l];

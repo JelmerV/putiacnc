@@ -11,6 +11,7 @@
 //! [`sample`] turns one path into the points the tool follows (x, y and the depth); the strategy (`toolpath/strategy/flute.rs`) cuts
 //! them in passes, and the card's preview draws [`preview`] of the same numbers.
 use crate::i18n::n_;
+use crate::ids::OperationId;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
 
@@ -667,7 +668,7 @@ pub fn preview(f: &Flute, len: f64, depth: f64, n: usize) -> Vec<[f64; 3]> {
 }
 
 /// The length of the longest path of operation `op` (mm), for the card's preview; 100 mm when it has none.
-pub fn longest_path(d: &crate::model::ProjectData, op: i64) -> f64 {
+pub fn longest_path(d: &crate::model::ProjectData, op: OperationId) -> f64 {
     let len = d
         .loops
         .iter()
@@ -1094,21 +1095,27 @@ mod tests {
     #[test]
     fn the_preview_length_is_the_longest_path_of_the_operation() {
         let mut d = crate::shapes::blank_project().data;
-        assert_eq!(longest_path(&d, 1), 100.0, "no shapes: 100 mm");
-        let line = |x1: i64, ops: Vec<i64>, c: u8| crate::model::LoopData {
+        assert_eq!(
+            longest_path(&d, OperationId::from_wire(1).unwrap()),
+            100.0,
+            "no shapes: 100 mm"
+        );
+        let line = |x1: i64, ops: Vec<OperationId>, c: u8| crate::model::LoopData {
             pts: vec![0, 0, x1, 0],
             ops,
             c,
             ..serde_json::from_str("{\"pts\":[]}").unwrap()
         };
-        d.loops.push(line(30_000, vec![1], 0));
-        d.loops.push(line(80_000, vec![2], 0));
-        assert!((longest_path(&d, 1) - 30.0).abs() < 1e-9);
-        let mut sq = line(10_000, vec![1], 1);
+        d.loops
+            .push(line(30_000, vec![OperationId::from_wire(1).unwrap()], 0));
+        d.loops
+            .push(line(80_000, vec![OperationId::from_wire(2).unwrap()], 0));
+        assert!((longest_path(&d, OperationId::from_wire(1).unwrap()) - 30.0).abs() < 1e-9);
+        let mut sq = line(10_000, vec![OperationId::from_wire(1).unwrap()], 1);
         sq.pts = vec![0, 0, 40_000, 0, 40_000, 40_000, 0, 40_000];
         d.loops.push(sq);
         assert!(
-            (longest_path(&d, 1) - 160.0).abs() < 1e-9,
+            (longest_path(&d, OperationId::from_wire(1).unwrap()) - 160.0).abs() < 1e-9,
             "a closed path counts its closing edge"
         );
     }

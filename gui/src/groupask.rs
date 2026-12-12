@@ -3,6 +3,7 @@
 //! and commits the grouping and layer placement as one undo step.
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::ids::LayerId;
 use patiocnc_core::{objects, selection};
 use std::collections::BTreeSet;
 
@@ -10,7 +11,7 @@ use std::collections::BTreeSet;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupAsk {
     pub shapes: BTreeSet<u64>,
-    pub target: i64,
+    pub target: LayerId,
 }
 
 /// Shows the cross-layer group dialog when open. Returns the new group selection when confirmed.
@@ -31,7 +32,7 @@ pub fn window(
     }
     let all_layers = doc.data().all_layers();
     if !all_layers.iter().any(|l| l.id == current.target) {
-        current.target = involved.first().copied().unwrap_or(0);
+        current.target = involved.first().copied().unwrap_or(LayerId::FIRST);
     }
     let involved_names: Vec<String> = all_layers
         .iter()
@@ -140,8 +141,8 @@ mod tests {
         let mut a = App::new(None);
         let target = a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_circle([10.0, 10.0], 4.0, 0),
-                shapes::new_circle([30.0, 10.0], 4.0, 0),
+                shapes::new_circle([10.0, 10.0], 4.0, None),
+                shapes::new_circle([30.0, 10.0], 4.0, None),
             ];
             patiocnc_core::ids::normalize(d);
             let target = d.add_layer("Cut");
@@ -221,8 +222,8 @@ mod tests {
         let mut a = App::new(None);
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_circle([10.0, 10.0], 4.0, 0),
-                shapes::new_circle([30.0, 10.0], 4.0, 0),
+                shapes::new_circle([10.0, 10.0], 4.0, None),
+                shapes::new_circle([30.0, 10.0], 4.0, None),
             ];
             patiocnc_core::ids::normalize(d);
         });
@@ -240,7 +241,10 @@ mod tests {
             "cross-layer group opens destination-layer prompt"
         );
         assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
-        assert_eq!(a.doc.data().layer_of(&a.doc.data().loops[0]), 0);
+        assert_eq!(
+            a.doc.data().layer_of(&a.doc.data().loops[0]),
+            LayerId::FIRST
+        );
         assert_eq!(a.doc.data().layer_of(&a.doc.data().loops[1]), lay2);
 
         // Choose Layer 2 and press Enter
@@ -280,7 +284,10 @@ mod tests {
         // Single undo restores both ungrouped state and original layers
         a.do_undo();
         assert!(a.doc.data().loops.iter().all(|l| l.ug.is_none()));
-        assert_eq!(a.doc.data().layer_of(&a.doc.data().loops[0]), 0);
+        assert_eq!(
+            a.doc.data().layer_of(&a.doc.data().loops[0]),
+            LayerId::FIRST
+        );
         assert_eq!(a.doc.data().layer_of(&a.doc.data().loops[1]), lay2);
     }
 }

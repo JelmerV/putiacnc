@@ -37,10 +37,14 @@ pub(super) fn to_i(v: f64) -> i64 {
     (v * S).round() as i64
 }
 
-pub(super) fn loop_from(pts: &[[f64; 2]], closed: bool, op: i64) -> LoopData {
+pub(super) fn loop_from(
+    pts: &[[f64; 2]],
+    closed: bool,
+    op: Option<crate::ids::OperationId>,
+) -> LoopData {
     LoopData {
         c: closed as u8,
-        ops: if op == 0 { vec![] } else { vec![op] },
+        ops: op.into_iter().collect(),
         rc: None,
         cr: None,
         el: None,

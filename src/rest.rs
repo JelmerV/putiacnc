@@ -124,14 +124,17 @@ mod tests {
         }
         f.data.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
         f.data.oid = 1;
-        f.data.act = 1;
-        f.data
-            .loops
-            .push(crate::shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
+        f.data.act = crate::ids::OperationId::from_wire(1);
+        f.data.loops.push(crate::shapes::new_rect(
+            [20.0, 20.0],
+            [80.0, 60.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         crate::ids::normalize(&mut f.data);
         f.data
     }
@@ -244,7 +247,12 @@ mod tests {
     fn a_pocket_narrower_than_its_tool_says_so_and_names_a_tool_that_fits() {
         use crate::{generate, Units};
         let mut d = pocket_project(false);
-        d.loops = vec![crate::shapes::new_rect([20.0, 20.0], [80.0, 24.0], 0.0, 1)]; // 4 mm wide
+        d.loops = vec![crate::shapes::new_rect(
+            [20.0, 20.0],
+            [80.0, 24.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        )]; // 4 mm wide
         let e = generate(&d, Units::Metric).unwrap_err();
         assert!(
             e.starts_with("No toolpath. Op 1: Pocket: the 6 mm flat end mill is 6 mm wide"),
@@ -265,11 +273,12 @@ mod tests {
     fn open_lines_in_a_pocket_are_named() {
         use crate::{generate, Units};
         let mut d = pocket_project(false);
-        d.loops =
-            vec![
-                crate::shapes::new_poly(&[[20.0, 20.0], [80.0, 20.0], [80.0, 40.0]], false, 1)
-                    .unwrap(),
-            ];
+        d.loops = vec![crate::shapes::new_poly(
+            &[[20.0, 20.0], [80.0, 20.0], [80.0, 40.0]],
+            false,
+            crate::ids::OperationId::from_wire(1),
+        )
+        .unwrap()];
         let e = generate(&d, Units::Metric).unwrap_err();
         assert!(e.contains("Pocket needs closed shapes"), "{e}");
     }
@@ -278,7 +287,12 @@ mod tests {
     fn a_pocket_too_narrow_for_the_main_tool_is_cut_by_the_corners_tool() {
         use crate::{generate, Units};
         let mut d = pocket_project(true);
-        d.loops = vec![crate::shapes::new_rect([20.0, 20.0], [80.0, 24.0], 0.0, 1)]; // 4 mm wide: the 6 mm cannot enter, the 2 mm can
+        d.loops = vec![crate::shapes::new_rect(
+            [20.0, 20.0],
+            [80.0, 24.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        )]; // 4 mm wide: the 6 mm cannot enter, the 2 mm can
         let o = generate(&d, Units::Metric).unwrap();
         let tools: Vec<&String> = o.lines.iter().filter(|l| l.starts_with("(Tool:")).collect();
         assert_eq!(tools.len(), 1, "{tools:?}");
@@ -313,7 +327,12 @@ mod tests {
             "{ys:?}"
         );
         // too wide for the Corners tool as well: the specific message, no toolpath
-        d.loops = vec![crate::shapes::new_rect([20.0, 20.0], [80.0, 21.0], 0.0, 1)];
+        d.loops = vec![crate::shapes::new_rect(
+            [20.0, 20.0],
+            [80.0, 21.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        )];
         let e = generate(&d, Units::Metric).unwrap_err();
         assert!(e.contains("No toolpath") && e.contains("too narrow"), "{e}");
     }

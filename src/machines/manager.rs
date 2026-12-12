@@ -516,7 +516,7 @@ mod tests_4c {
         let before = {
             let mut d = crate::shapes::blank_project().data;
             d.loops
-                .push(crate::shapes::new_rect([5.0, 5.0], [20.0, 15.0], 0.0, 0));
+                .push(crate::shapes::new_rect([5.0, 5.0], [20.0, 15.0], 0.0, None));
             crate::ids::normalize(&mut d);
             let sel = [d.loops[0].id].into_iter().collect();
             crate::shapes::add_operation(&mut d, &sel, crate::opkind::OpKind::Outside);

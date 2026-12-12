@@ -158,8 +158,8 @@ mod cases {
         r.app.canvas.snap.osnap_on = true;
         r.app.edit(None, |d| {
             d.loops = vec![
-                shapes::new_point([80.33, 90.27], 0),
-                shapes::new_point([95.61, 97.12], 0),
+                shapes::new_point([80.33, 90.27], None),
+                shapes::new_point([95.61, 97.12], None),
             ]
         });
         r.bolt_circle(4.0);
@@ -444,7 +444,7 @@ mod cases {
         r.app.canvas.snap.osnap_on = true;
         r.app.canvas.snap.tol_mm = 1.0;
         r.app.edit(None, |d| {
-            d.loops = vec![shapes::new_point([120.3, 110.2], 0)]
+            d.loops = vec![shapes::new_point([120.3, 110.2], None)]
         });
         r.app.canvas.mode = Mode::Rect;
         let e = draw::evaluate(
@@ -623,7 +623,7 @@ mod cases {
         r.bolt_circle(3.0);
         r.app.canvas.snap.osnap_on = true;
         r.app.edit(None, |d| {
-            d.loops = vec![shapes::new_point([110.2, 100.3], 0)]
+            d.loops = vec![shapes::new_point([110.2, 100.3], None)]
         });
         r.press(at(100.0, 100.0), NONE);
         r.moved(at(105.0, 100.0), NONE);
@@ -649,8 +649,9 @@ mod cases {
     fn the_marker_shows_only_the_snap_point_that_was_used() {
         let mut r = Rig::new();
         r.app.canvas.snap.osnap_on = true;
-        r.app
-            .edit(None, |d| d.loops = vec![shapes::new_point([50.3, 60.2], 0)]);
+        r.app.edit(None, |d| {
+            d.loops = vec![shapes::new_point([50.3, 60.2], None)]
+        });
         r.app.canvas.mode = Mode::Point;
         r.app.canvas.shapes.point_ring = false;
         r.app.canvas.shapes.point_grid = false;
@@ -676,7 +677,7 @@ mod cases {
         r.app.canvas.snap.osnap_on = true;
         r.app.canvas.snap.tol_mm = 1.0;
         r.app.edit(None, |d| {
-            let mut p = shapes::new_point([50.3, 60.2], 0);
+            let mut p = shapes::new_point([50.3, 60.2], None);
             p.hide = true;
             d.loops = vec![p];
         });
@@ -684,8 +685,9 @@ mod cases {
         r.app.edit(None, |d| d.loops[0].hide = false);
         assert!(r.app.object_snap([50.0, 60.0]).is_some(), "shown");
         // a Part placed at (100, 100): its drill point is a snap target in the drawing's coordinates
-        r.app
-            .edit(None, |d| d.loops = vec![shapes::new_point([5.3, 4.2], 0)]);
+        r.app.edit(None, |d| {
+            d.loops = vec![shapes::new_point([5.3, 4.2], None)]
+        });
         let sel = r.app.doc.data().loops.iter().map(|l| l.id).collect();
         r.app.edit(None, |d| {
             patiocnc_core::parts::make_part(d, &sel, "P");
@@ -787,7 +789,7 @@ mod cases {
         r.app.edit(None, |d| {
             d.loops =
                 vec![
-                    shapes::new_poly(&[[50.0, 50.0], [100.0, 50.0], [100.0, 90.0]], false, 0)
+                    shapes::new_poly(&[[50.0, 50.0], [100.0, 50.0], [100.0, 90.0]], false, None)
                         .unwrap(),
                 ]
         });
@@ -813,7 +815,7 @@ mod cases {
     fn the_rotation_centre_keeps_its_grab_offset() {
         let mut r = Rig::new();
         r.app.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, 0)]
+            d.loops = vec![shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, None)]
         });
         let id = r.app.doc.data().loops[0].id;
         r.app.doc.set_selection([id].into_iter().collect());
@@ -842,8 +844,8 @@ mod cases {
         r.app.canvas.snap.osnap_on = true;
         r.app.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, 0),
-                shapes::new_rect([300.0, 150.0], [320.0, 170.0], 0.0, 0),
+                shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, None),
+                shapes::new_rect([300.0, 150.0], [320.0, 170.0], 0.0, None),
             ]
         });
         r.press(at(150.0, 180.0), NONE);

@@ -143,7 +143,7 @@ mod tests {
         let mut a = App::new(None);
         a.edit(None, |d| {
             d.loops
-                .push(patiocnc_core::shapes::new_circle([50.0, 50.0], 20.0, 0));
+                .push(patiocnc_core::shapes::new_circle([50.0, 50.0], 20.0, None));
         });
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);

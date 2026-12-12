@@ -1,12 +1,13 @@
 //! Layers: a layer organizes the drawing; hiding one does not take its shapes out of the G-code.
+use patiocnc_core::ids::LayerId;
 use patiocnc_core::model::*;
 use patiocnc_core::shapes;
 
 fn project() -> patiocnc_core::model::ProjectData {
     let mut d = shapes::blank_project().data;
     d.loops = vec![
-        shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
-        shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, 0),
+        shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None),
+        shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, None),
     ];
     d
 }
@@ -17,7 +18,10 @@ fn the_first_layer_always_exists_and_old_files_have_no_layers() {
     assert!(d.layers.is_empty());
     let all = d.all_layers();
     assert_eq!(all.len(), 1);
-    assert_eq!((all[0].id, all[0].name.as_str()), (0, "Layer 1"));
+    assert_eq!(
+        (all[0].id, all[0].name.as_str()),
+        (LayerId::FIRST, "Layer 1")
+    );
     assert!(!d.shape_hidden(&d.loops[0]));
     let json = serde_json::to_string(&d).unwrap();
     assert!(
@@ -34,11 +38,11 @@ fn hiding_and_locking_follow_the_layer() {
     d.layer_mut(b).unwrap().hidden = true;
     assert!(!d.shape_hidden(&d.loops[0]) && d.shape_hidden(&d.loops[1]));
     d.layer_mut(b).unwrap().hidden = false;
-    d.layer_mut(0).unwrap().locked = true;
+    d.layer_mut(LayerId::FIRST).unwrap().locked = true;
     assert!(d.shape_locked(&d.loops[0]) && !d.shape_locked(&d.loops[1]));
     // a shape on a layer that no longer exists counts as the first layer
-    d.loops[1].lay = Some(99);
-    assert_eq!(d.layer_of(&d.loops[1]), 0);
+    d.loops[1].lay = Some(LayerId::from_wire(99));
+    assert_eq!(d.layer_of(&d.loops[1]), LayerId::FIRST);
 }
 
 #[test]

@@ -50,7 +50,8 @@ fn the_inlay_pocket_ramps_its_flat_mill_with_ramp_in() {
     use patiocnc_core::shapes::{add_operation, blank_project, new_rect};
     let mut f = blank_project();
     let d = &mut f.data;
-    d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+    d.loops
+        .push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
     assert!(add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());

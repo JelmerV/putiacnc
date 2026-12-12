@@ -787,7 +787,7 @@ mod tests {
         assert_eq!(a.ui.step, Step::Export);
         press(&mut a, Key::R, Modifiers::NONE);
         assert_eq!((a.ui.step, a.canvas.mode), (Step::Design, Mode::Rect));
-        a.canvas.tab_edit = Some(1);
+        a.canvas.tab_edit = Some(patiocnc_core::ids::OperationId::from_wire(1).unwrap());
         press(&mut a, Key::E, Modifiers::NONE);
         assert_eq!(
             a.canvas.mode,

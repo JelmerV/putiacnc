@@ -121,7 +121,7 @@ pub(super) fn custom_accent(ui: &Ui) -> Color32 {
 
 pub(super) fn show_advanced(
     ui: &mut Ui,
-    id: i64,
+    id: patiocnc_core::ids::OperationId,
     p: &mut OpParams,
     layout: CardLayout,
     tw_of: &dyn Fn(&Ui, &str) -> f32,

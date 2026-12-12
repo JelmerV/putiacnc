@@ -203,7 +203,7 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
     if l.pt.is_some() {
         if let Some(b) = bbox(&l.clone()) {
             let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
-            let point = new_point([cx, cy], 0);
+            let point = new_point([cx, cy], None);
             l.pts = point.pts;
         }
     }
@@ -637,7 +637,7 @@ mod mirror_copy_tests {
 
     /// An L-shaped outline (so a mirror is not the shape itself) and a circle beside it, in one group, both in a profile operation
     /// with two manual tabs on the L, and a start point on the L.
-    fn project() -> (ProjectData, BTreeSet<u64>, i64) {
+    fn project() -> (ProjectData, BTreeSet<u64>, crate::ids::OperationId) {
         let mut d = blank_project().data;
         d.loops.clear();
         d.loops.push(
@@ -651,13 +651,13 @@ mod mirror_copy_tests {
                     [10.0, 40.0],
                 ],
                 true,
-                0,
+                None,
             )
             .unwrap(),
         );
-        d.loops.push(new_circle([30.0, 32.0], 4.0, 0));
+        d.loops.push(new_circle([30.0, 32.0], 4.0, None));
         d.loops
-            .push(new_rect([100.0, 100.0], [110.0, 110.0], 0.0, 0));
+            .push(new_rect([100.0, 100.0], [110.0, 110.0], 0.0, None));
         crate::ids::normalize(&mut d);
         for l in &mut d.loops[..2] {
             l.ug = Some(1);
@@ -665,7 +665,7 @@ mod mirror_copy_tests {
         d.loops[0].start = Some(0.3);
         let sel: BTreeSet<u64> = [d.loops[0].id, d.loops[1].id].into_iter().collect();
         add_operation(&mut d, &sel, crate::opkind::OpKind::Outside).unwrap();
-        let op = d.oid;
+        let op = crate::ids::OperationId::from_wire(d.oid).unwrap();
         let s = d.loops[0].id;
         let o = d.ops.iter_mut().find(|o| o.id == op).unwrap();
         o.p.tabs = true;
@@ -815,7 +815,12 @@ mod combine_tests {
     use crate::clip;
     use crate::shapes::*;
     fn rect(x0: f64, y0: f64, x1: f64, y1: f64, op: i64) -> LoopData {
-        new_rect([x0, y0], [x1, y1], 0.0, op)
+        new_rect(
+            [x0, y0],
+            [x1, y1],
+            0.0,
+            crate::ids::OperationId::from_wire(op),
+        )
     }
     fn net_area(v: &[LoopData]) -> f64 {
         v.iter().map(|l| clip::area(&l.path())).sum::<f64>().abs() / (S * S)
@@ -827,7 +832,10 @@ mod combine_tests {
         let u = combine(&l, BoolOp::Union, false);
         assert_eq!(u.len(), 1);
         assert!((net_area(&u) - 150.0).abs() < 0.01);
-        assert_eq!(u[0].first_operation(), 3);
+        assert_eq!(
+            u[0].first_operation(),
+            crate::ids::OperationId::from_wire(3)
+        );
         assert!((net_area(&combine(&l, BoolOp::Intersect, false)) - 50.0).abs() < 0.01);
         let s = combine(&l, BoolOp::Subtract, false);
         assert!((net_area(&s) - 50.0).abs() < 0.01 && shapes_bbox(&s)[2] < 5.01);
@@ -835,7 +843,7 @@ mod combine_tests {
         assert!((net_area(&sw) - 50.0).abs() < 0.01 && shapes_bbox(&sw)[0] > 9.99);
         assert_eq!(
             sw[0].first_operation(),
-            4,
+            crate::ids::OperationId::from_wire(4),
             "the result belongs to the base shape's operation"
         );
         let x = combine(&l, BoolOp::Exclude, false);
@@ -875,10 +883,18 @@ mod offset_tests {
 
     #[test]
     fn grow_and_shrink_a_rectangle() {
-        let r = new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 3);
+        let r = new_rect(
+            [0.0, 0.0],
+            [20.0, 10.0],
+            0.0,
+            crate::ids::OperationId::from_wire(3),
+        );
         let g = offset_loop(&r, 2.0);
         assert_eq!(g.len(), 1);
-        assert_eq!(g[0].first_operation(), 3);
+        assert_eq!(
+            g[0].first_operation(),
+            crate::ids::OperationId::from_wire(3)
+        );
         let b = bbox(&g[0]).unwrap();
         assert!(
             (b[0] + 2.0).abs() < 0.02
@@ -916,7 +932,12 @@ mod offset_tests {
         p.tabs = true;
         d.oid = 1;
         with_fresh_ids(&mut d, |d| {
-            d.loops.push(new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 1))
+            d.loops.push(new_rect(
+                [0.0, 0.0],
+                [40.0, 20.0],
+                0.0,
+                crate::ids::OperationId::from_wire(1),
+            ))
         });
         let id = d.loops[0].id;
         // one tab on the right edge of the rectangle
@@ -924,7 +945,7 @@ mod offset_tests {
         p.tab_pts = Some(vec![tab]);
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
         let sel: BTreeSet<u64> = [id].into_iter().collect();
@@ -946,13 +967,18 @@ mod offset_tests {
 
     #[test]
     fn circles_and_open_shapes() {
-        let c = new_circle([0.0, 0.0], 10.0, 1);
+        let c = new_circle([0.0, 0.0], 10.0, crate::ids::OperationId::from_wire(1));
         let g = offset_loop(&c, 1.5);
         assert_eq!(g.len(), 1);
         for p in points(&g[0]) {
             assert!(((p[0] * p[0] + p[1] * p[1]).sqrt() - 11.5).abs() < 0.03);
         }
-        let open = new_poly(&[[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]], false, 1).unwrap();
+        let open = new_poly(
+            &[[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]],
+            false,
+            crate::ids::OperationId::from_wire(1),
+        )
+        .unwrap();
         assert!(offset_loop(&open, 1.0).is_empty());
     }
 }
@@ -963,7 +989,7 @@ mod start_tests {
     use crate::shapes::*;
     #[test]
     fn a_start_point_is_a_fraction_of_the_way_round_and_survives_moving() {
-        let mut l = new_rect([0.0, 0.0], [40.0, 10.0], 0.0, 0);
+        let mut l = new_rect([0.0, 0.0], [40.0, 10.0], 0.0, None);
         let first = points(&l)[0];
         assert_eq!(
             point_at_fraction(&l, 0.0).map(|p| [p[0].round(), p[1].round()]),
@@ -989,9 +1015,9 @@ mod start_tests {
             (moved[0] - 120.0).abs() < 1e-6 && (moved[1] - 50.0).abs() < 1e-6,
             "it moved with the shape: {moved:?}"
         );
-        assert!(point_at_fraction(&new_point([0.0, 0.0], 0), 0.3).is_none());
+        assert!(point_at_fraction(&new_point([0.0, 0.0], None), 0.3).is_none());
         assert!(point_at_fraction(
-            &new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap(),
+            &new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, None).unwrap(),
             0.3
         )
         .is_none());
@@ -1020,7 +1046,7 @@ mod start_tests {
     #[test]
     fn a_square_start_mirrors_in_both_directions() {
         let mk = || {
-            let mut l = new_rect([0.0, 0.0], [40.0, 30.0], 0.0, 0);
+            let mut l = new_rect([0.0, 0.0], [40.0, 30.0], 0.0, None);
             l.start = Some(0.17);
             l
         };
@@ -1036,7 +1062,7 @@ mod start_tests {
     #[test]
     fn a_rounded_rectangle_start_mirrors_in_both_directions() {
         let mk = || {
-            let mut l = new_rect([0.0, 0.0], [60.0, 40.0], 8.0, 0);
+            let mut l = new_rect([0.0, 0.0], [60.0, 40.0], 8.0, None);
             l.start = Some(0.31);
             l
         };
@@ -1062,7 +1088,7 @@ mod start_tests {
                     [-4.0, 10.0],
                 ],
                 true,
-                0,
+                None,
             )
             .unwrap();
             l.start = Some(0.42);

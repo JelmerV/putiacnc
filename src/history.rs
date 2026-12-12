@@ -1,6 +1,7 @@
 //! Undo and redo: snapshots of the project, each tagged with the part of it the edit touched, so the toolbar can step
 //! back through drawing changes only while the Edit menu steps back through everything.
 use crate::backdrop::Backdrop;
+use crate::ids::LayerId;
 use crate::model::{
     Clamp, GridArray, Job, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
     Relief, ShapeGroup, Stock, Tool,
@@ -44,7 +45,7 @@ type Drawing<'a> = (
     &'a Vec<LoopData>,
     &'a Vec<ShapeGroup>,
     &'a Vec<Layer>,
-    &'a i64,
+    &'a LayerId,
     &'a Vec<GridArray>,
     &'a Vec<PartDef>,
     &'a Vec<PartInstance>,
@@ -452,7 +453,7 @@ mod tests {
     fn project_with_a_circle() -> ProjectData {
         let mut d = shapes::blank_project().data;
         d.loops.clear();
-        d.loops.push(shapes::new_circle([20.0, 20.0], 5.0, 0));
+        d.loops.push(shapes::new_circle([20.0, 20.0], 5.0, None));
         d
     }
 
@@ -462,7 +463,7 @@ mod tests {
     fn one_field_edits() -> Vec<FieldEdit> {
         vec![
             ("loops", Kind::Drawing, |d| {
-                d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, 0))
+                d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, None))
             }),
             ("groups", Kind::Drawing, |d| {
                 d.groups.push(ShapeGroup {
@@ -475,7 +476,9 @@ mod tests {
             ("layers", Kind::Drawing, |d| {
                 d.add_layer("Cut");
             }),
-            ("active_layer", Kind::Drawing, |d| d.active_layer = 1),
+            ("active_layer", Kind::Drawing, |d| {
+                d.active_layer = LayerId::from_wire(1)
+            }),
             ("arrays", Kind::Drawing, |d| {
                 d.arrays.push(GridArray {
                     id: 1,
@@ -517,7 +520,7 @@ mod tests {
             ("ops", Kind::Project, |d| {
                 let p = shapes::default_op_params(&d.tools[0].id);
                 d.ops.push(Operation {
-                    id: 1,
+                    id: crate::ids::OperationId::from_wire(1).unwrap(),
                     name: String::new(),
                     p,
                 });
@@ -544,8 +547,10 @@ mod tests {
     /// never lowers them, so they are not part of either scope.
     fn view_edits() -> Vec<ViewEdit> {
         vec![
-            ("act", |d| d.act = 7),
-            ("hidden_ops", |d| d.hidden_ops = vec![1]),
+            ("act", |d| d.act = crate::ids::OperationId::from_wire(7)),
+            ("hidden_ops", |d| {
+                d.hidden_ops = vec![crate::ids::OperationId::from_wire(1).unwrap()]
+            }),
             ("sid", |d| d.sid += 1),
             ("oid", |d| d.oid += 1),
         ]
@@ -647,7 +652,7 @@ mod tests {
             let mut e = project_with_a_circle();
             let mut h = History::default();
             h.record(&e);
-            e.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0));
+            e.loops.push(shapes::new_circle([60.0, 20.0], 3.0, None));
             h.classify(&e);
             edit(&mut e);
             let view = (e.act, e.hidden_ops.clone(), e.sid);
@@ -677,7 +682,7 @@ mod tests {
         d.active_layer = id;
         d.loops.push(LoopData {
             lay: Some(id),
-            ..shapes::new_circle([50.0, 20.0], 5.0, 0)
+            ..shapes::new_circle([50.0, 20.0], 5.0, None)
         });
         arrays::create(&mut d, &[1], GridArray::default());
         h.classify(&d);
@@ -769,14 +774,22 @@ mod tests {
         d.loops.clear();
         let p = shapes::default_op_params(&d.tools[0].id);
         d.ops.push(Operation {
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             name: String::new(),
             p,
         });
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1));
-        d.loops
-            .push(shapes::new_rect([60.0, 10.0], [100.0, 40.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [50.0, 40.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_rect(
+            [60.0, 10.0],
+            [100.0, 40.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         crate::ids::normalize(&mut d);
         let mut tabs = vec![];
         for (i, along) in [(0usize, 0.25), (1, 0.75)] {
@@ -798,7 +811,11 @@ mod tests {
             .as_ref()
             .unwrap()
             .iter()
-            .map(|t| shapes::tab_resolve(&d.loops, 1, t).unwrap().0)
+            .map(|t| {
+                shapes::tab_resolve(&d.loops, crate::ids::OperationId::from_wire(1).unwrap(), t)
+                    .unwrap()
+                    .0
+            })
             .collect()
     }
 
@@ -908,7 +925,7 @@ mod tests {
         let mut d = project_with_a_circle();
         let mut h = History::default();
         h.record(&d);
-        d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, 0)); // a drawing edit
+        d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, None)); // a drawing edit
         h.record(&d);
         d.stock.w += 10.0; // then a project edit
         let w = d.stock.w;
@@ -928,7 +945,7 @@ mod tests {
         let mut d = project_with_a_circle();
         let mut h = History::default();
         h.record(&d);
-        d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, 0));
+        d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, None));
         assert!(h.step(&mut d, Scope::All, true));
         assert_eq!(d.loops.len(), 1);
         assert!(h.can_redo(Scope::All));
@@ -998,7 +1015,7 @@ mod tests {
         d.stock.w += 5.0; // project edit
         assert!(h.step(&mut d, Scope::All, true)); // undone: a project redo exists
         h.record(&d);
-        d.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0)); // a new drawing edit
+        d.loops.push(shapes::new_circle([60.0, 20.0], 3.0, None)); // a new drawing edit
         h.classify(&d);
         assert!(
             h.can_redo(Scope::All),

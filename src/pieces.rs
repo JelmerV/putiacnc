@@ -6,6 +6,7 @@
 //!
 //! The parts are made by splitting the project into ordinary projects and running the ordinary generator on each, so
 //! everything the generator checks and writes (zero, safe height, tool limits, notes) works the same for a piece.
+use crate::ids::OperationId;
 use crate::model::{LoopData, Operation, PlugPiece, ProjectData, Units};
 use crate::opkind::OpKind;
 use crate::toolpath::Output;
@@ -19,7 +20,7 @@ pub fn is_piece_op(o: &Operation) -> bool {
 #[derive(Debug, Clone)]
 pub struct PieceJob {
     /// Id of the plug operation that uses the piece.
-    pub op_id: i64,
+    pub op_id: OperationId,
     /// Position of that operation in the project's list (0-based).
     pub op_index: usize,
     /// The project to generate: the piece as the stock, only the plug's shapes, moved so the piece's corner is at (0, 0).
@@ -32,7 +33,7 @@ pub struct PieceJob {
 pub fn split(data: &ProjectData) -> (ProjectData, Vec<PieceJob>) {
     let expanded = crate::expand::cutting(data);
     let data = expanded.as_ref();
-    let ids: Vec<i64> = data
+    let ids: Vec<OperationId> = data
         .ops
         .iter()
         .filter(|o| is_piece_op(o))
@@ -42,7 +43,7 @@ pub fn split(data: &ProjectData) -> (ProjectData, Vec<PieceJob>) {
         return (data.clone(), vec![]);
     }
     let mut main = data.clone();
-    let keep: Vec<i64> = data
+    let keep: Vec<OperationId> = data
         .ops
         .iter()
         .filter(|o| !ids.contains(&o.id))
@@ -68,7 +69,7 @@ pub fn split(data: &ProjectData) -> (ProjectData, Vec<PieceJob>) {
             .filter(|l| l.uses_operation(o.id))
             .cloned()
             .map(|mut l| {
-                l.set_operation(o.id);
+                l.set_operation(Some(o.id));
                 crate::shapes::translate(&mut l, -pc.x, -pc.y);
                 l
             })
@@ -234,7 +235,8 @@ mod tests {
     fn inlay_with_piece() -> ProjectData {
         let mut f = blank_project();
         let d = &mut f.data;
-        d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+        d.loops
+            .push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
         crate::ids::normalize(d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         assert!(add_operation(d, &sel, OpKind::Inlay).is_none());
@@ -252,7 +254,8 @@ mod tests {
     fn a_project_without_a_piece_is_one_part_like_before() {
         let mut f = blank_project();
         let d = &mut f.data;
-        d.loops.push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+        d.loops
+            .push(new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
         crate::ids::normalize(d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         add_operation(d, &sel, OpKind::Inlay);

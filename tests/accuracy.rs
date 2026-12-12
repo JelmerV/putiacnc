@@ -20,7 +20,7 @@ fn an_outside_profile_of_a_big_ellipse_stays_one_radius_from_it_along_every_chor
         ([62.26, 42.51], [147.64, 119.25]),
     ] {
         let mut d = shapes::blank_project().data;
-        d.loops.push(shapes::new_ellipse(a, b, 0));
+        d.loops.push(shapes::new_ellipse(a, b, None));
         patiocnc_core::ids::normalize(&mut d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         shapes::add_operation(&mut d, &sel, patiocnc_core::opkind::OpKind::Outside);

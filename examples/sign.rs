@@ -1,4 +1,5 @@
 //! Builds a sample sign (rounded plate, carved name, four holes), saves it and times toolpath generation.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::Operation;
 use patiocnc_core::{generate, save_project, shapes, text, Units};
 
@@ -39,29 +40,34 @@ fn main() {
         p.depth = depth;
         d.ops.push(Operation {
             name: String::new(),
-            id,
+            id: OperationId::from_wire(id).unwrap(),
             p,
         });
         d.oid = id;
-        d.act = id;
+        d.act = OperationId::from_wire(id);
     };
     op(d, 1, "outside", 12.0, &big);
     op(d, 2, "pocket", 6.0, &small);
     op(d, 3, "inside", 12.0, &big);
-    d.loops
-        .push(shapes::new_rect([20.0, 10.0], [140.0, 90.0], 10.0, 1));
+    d.loops.push(shapes::new_rect(
+        [20.0, 10.0],
+        [140.0, 90.0],
+        10.0,
+        OperationId::from_wire(1),
+    ));
     let mut t = text::text_loops(
         &font,
         0,
         "PutiaCNC",
         text::TextStyle::plain(17.0, 1.0, text::Align::Center),
         [80.0, 44.0],
-        2,
+        OperationId::from_wire(2),
     )
     .unwrap();
     d.loops.append(&mut t);
     for [x, y] in [[30.0, 20.0], [130.0, 20.0], [30.0, 80.0], [130.0, 80.0]] {
-        d.loops.push(shapes::new_circle([x, y], 3.0, 3));
+        d.loops
+            .push(shapes::new_circle([x, y], 3.0, OperationId::from_wire(3)));
     }
     std::fs::write("/tmp/sign.project.json", save_project(&f).unwrap()).unwrap();
     for i in 0..3 {

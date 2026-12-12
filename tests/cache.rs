@@ -1,5 +1,6 @@
 //! Phase 4 verification tests: per-operation cache byte-equivalence, prepare/plan reuse counters,
 //! `stale_ops` agreement with `OpKey` across random edits, bounded LRU budgets, and cancellation.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, ProjectData, Tool, Units};
 use patiocnc_core::pieces::{default_piece, generate_parts, generate_parts_cached};
 use patiocnc_core::sample::{fill_kind, Kind};
@@ -155,7 +156,7 @@ fn cached_matches_uncached_across_samples_and_projects() {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.loops
-        .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+        .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(d);
     let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
@@ -269,7 +270,7 @@ fn only_the_edited_operation_is_prepared_again() {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.loops
-        .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+        .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(d);
     let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
@@ -328,15 +329,29 @@ fn random_shape(r: &mut Rng, w: f64, h: f64, op: i64, open_ok: bool, max_size: f
     let ox = r.f(4.0, (w - sw - 4.0).max(4.0));
     let oy = r.f(4.0, (h - sh - 4.0).max(4.0));
     match r.i(0, 3) {
-        0 => shapes::new_rect([ox, oy], [ox + sw, oy + sh], r.f(0.0, 2.0), op),
-        1 => shapes::new_circle([ox + sw / 2.0, oy + sh / 2.0], sw.min(sh) / 2.0, op),
+        0 => shapes::new_rect(
+            [ox, oy],
+            [ox + sw, oy + sh],
+            r.f(0.0, 2.0),
+            OperationId::from_wire(op),
+        ),
+        1 => shapes::new_circle(
+            [ox + sw / 2.0, oy + sh / 2.0],
+            sw.min(sh) / 2.0,
+            OperationId::from_wire(op),
+        ),
         2 if open_ok => shapes::new_poly(
             &[[ox, oy], [ox + sw, oy + sh * 0.4], [ox + sw * 0.5, oy + sh]],
             false,
-            op,
+            OperationId::from_wire(op),
         )
         .unwrap(),
-        _ => shapes::new_rect([ox, oy], [ox + sw, oy + sh], 0.0, op),
+        _ => shapes::new_rect(
+            [ox, oy],
+            [ox + sw, oy + sh],
+            0.0,
+            OperationId::from_wire(op),
+        ),
     }
 }
 
@@ -415,7 +430,7 @@ fn random_multi_op_project(r: &mut Rng) -> ProjectData {
             None
         };
         d.ops.push(Operation {
-            id,
+            id: OperationId::from_wire(id).unwrap(),
             name: format!("Op {}", idx + 1),
             p,
         });
@@ -430,7 +445,10 @@ fn random_multi_op_project(r: &mut Rng) -> ProjectData {
         let n_shapes = r.i(1, 2);
         for _ in 0..n_shapes {
             let l = if kind == patiocnc_core::opkind::OpKind::Drill {
-                shapes::new_point([r.f(15.0, 160.0), r.f(15.0, 120.0)], id)
+                shapes::new_point(
+                    [r.f(15.0, 160.0), r.f(15.0, 120.0)],
+                    OperationId::from_wire(id),
+                )
             } else {
                 random_shape(
                     r,
@@ -732,7 +750,7 @@ fn resolved_inputs_project() -> ProjectData {
     v.tool2 = Some(flat.clone());
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p: v,
     });
     let mut p = shapes::default_op_params(&flat);
@@ -740,7 +758,7 @@ fn resolved_inputs_project() -> ProjectData {
     p.depth = 2.0;
     d.ops.push(Operation {
         name: String::new(),
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         p,
     });
     let mut o = shapes::default_op_params(&flat);
@@ -761,7 +779,7 @@ fn resolved_inputs_project() -> ProjectData {
     ]);
     d.ops.push(Operation {
         name: String::new(),
-        id: 3,
+        id: OperationId::from_wire(3).unwrap(),
         p: o,
     });
     for (id, op, a, b) in [
@@ -769,7 +787,7 @@ fn resolved_inputs_project() -> ProjectData {
         (2, 2, [60.0, 10.0], [61.5, 40.0]),
         (3, 3, [80.0, 10.0], [120.0, 40.0]),
     ] {
-        let mut l = shapes::new_rect(a, b, 0.0, op);
+        let mut l = shapes::new_rect(a, b, 0.0, OperationId::from_wire(op));
         l.id = id;
         d.loops.push(l);
     }
@@ -898,7 +916,7 @@ fn cached_matches_uncached_when_each_resolved_input_changes() {
             Box::new(|d| {
                 d.loops[2].name = "Frame".into();
                 d.loops[2].lock = true;
-                d.loops[2].lay = Some(7);
+                d.loops[2].lay = Some(patiocnc_core::ids::LayerId::from_wire(7));
             }),
         ),
         (

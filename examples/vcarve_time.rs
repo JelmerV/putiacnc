@@ -1,4 +1,5 @@
 //! Times V-carve generation on a big text sign (a profiling aid, not a test).
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::{generate, shapes, text, Units};
 fn main() {
     let font =
@@ -37,18 +38,18 @@ fn main() {
         }
         d.ops.push(patiocnc_core::model::Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
         d.oid = 2;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         let mut t = text::text_loops(
             &font,
             0,
             word,
             text::TextStyle::plain(size, 1.0, text::Align::Left),
             [20.0, 100.0],
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         d.loops.append(&mut t);

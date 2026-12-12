@@ -369,15 +369,28 @@ mod offset_tests {
             d.loops.clear();
         });
         a.edit(None, |d| {
-            d.loops
-                .push(shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1));
+            d.loops.push(shapes::new_rect(
+                [0.0, 0.0],
+                [20.0, 10.0],
+                0.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ));
         });
         a.edit(None, |d| {
-            d.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
+            d.loops.push(shapes::new_circle(
+                [50.0, 5.0],
+                4.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ));
         });
         a.edit(None, |d| {
             d.loops.push(
-                shapes::new_poly(&[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]], false, 1).unwrap(),
+                shapes::new_poly(
+                    &[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]],
+                    false,
+                    patiocnc_core::ids::OperationId::from_wire(1),
+                )
+                .unwrap(),
             );
         });
         a.edit(None, |d| {
@@ -391,12 +404,21 @@ mod offset_tests {
         let mut a = App::new(None);
         a.set_up(|d| {
             d.loops = vec![
-                shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1),
-                shapes::new_circle([50.0, 5.0], 4.0, 1),
+                shapes::new_rect(
+                    [0.0, 0.0],
+                    [20.0, 10.0],
+                    0.0,
+                    patiocnc_core::ids::OperationId::from_wire(1),
+                ),
+                shapes::new_circle(
+                    [50.0, 5.0],
+                    4.0,
+                    patiocnc_core::ids::OperationId::from_wire(1),
+                ),
             ];
             d.ops = vec![patiocnc_core::model::Operation {
                 name: String::new(),
-                id: 1,
+                id: patiocnc_core::ids::OperationId::from_wire(1).unwrap(),
                 p: shapes::default_op_params(""),
             }];
             d.oid = 1;
@@ -480,19 +502,36 @@ mod combine_app_tests {
             d.loops.clear();
         });
         a.edit(None, |d| {
-            d.loops
-                .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 1));
+            d.loops.push(shapes::new_rect(
+                [0.0, 0.0],
+                [10.0, 10.0],
+                0.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ));
         });
         a.edit(None, |d| {
-            d.loops
-                .push(shapes::new_rect([5.0, 0.0], [15.0, 10.0], 0.0, 1));
+            d.loops.push(shapes::new_rect(
+                [5.0, 0.0],
+                [15.0, 10.0],
+                0.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ));
         });
         a.edit(None, |d| {
-            d.loops.push(shapes::new_circle([50.0, 5.0], 4.0, 1));
+            d.loops.push(shapes::new_circle(
+                [50.0, 5.0],
+                4.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ));
         });
         a.edit(None, |d| {
             d.loops.push(
-                shapes::new_poly(&[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]], false, 1).unwrap(),
+                shapes::new_poly(
+                    &[[0.0, 30.0], [10.0, 30.0], [10.0, 40.0]],
+                    false,
+                    patiocnc_core::ids::OperationId::from_wire(1),
+                )
+                .unwrap(),
             );
         });
         a.edit(None, |d| {
@@ -563,13 +602,21 @@ mod history_tests {
         let w0 = a.doc.data().stock.w;
         // 1: draw a shape, 2: change the stock, 3: draw another shape
         a.edit(None, |d| {
-            d.loops.push(shapes::new_circle([20.0, 20.0], 4.0, 1));
+            d.loops.push(shapes::new_circle(
+                [20.0, 20.0],
+                4.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ));
         });
         a.edit(None, |d| {
             d.stock.w = w0 + 50.0;
         });
         a.edit(None, |d| {
-            d.loops.push(shapes::new_circle([60.0, 20.0], 4.0, 1));
+            d.loops.push(shapes::new_circle(
+                [60.0, 20.0],
+                4.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ));
         });
 
         assert!(a.doc.history().can_undo(Scope::Drawing) && a.doc.history().can_undo(Scope::All));
@@ -607,7 +654,7 @@ mod history_tests {
     #[test]
     fn the_toolbar_takes_back_a_step_that_changed_both_atomically() {
         let mut a = App::new(None);
-        a.set_up(|d| d.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0)]);
+        a.set_up(|d| d.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None)]);
         let w0 = a.doc.data().stock.w;
         let id = a.doc.data().loops[0].id;
         a.edit(None, |d| d.stock.w = w0 + 20.0); // pure project step
@@ -630,7 +677,7 @@ mod history_tests {
         );
         assert_eq!(
             a.doc.data().loops[0].first_operation(),
-            0,
+            None,
             "the shape is out of the operation"
         );
         assert!(
@@ -642,7 +689,7 @@ mod history_tests {
         assert_eq!(a.doc.data().ops.len(), 1);
         assert_eq!(
             a.doc.data().loops[0].first_operation(),
-            a.doc.data().ops[0].id
+            Some(a.doc.data().ops[0].id)
         );
         // undoing everything from the menu reaches the initial state cleanly with no residual split entry
         while a.doc.history().can_undo(Scope::All) {
@@ -656,14 +703,18 @@ mod history_tests {
     fn redo_after_the_operation_was_removed_leaves_no_shape_in_a_missing_operation() {
         let mut d = patiocnc_core::shapes::blank_project().data;
         d.loops.clear();
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 7));
-        d.hidden_ops = vec![7];
-        d.act = 7;
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [30.0, 30.0],
+            0.0,
+            patiocnc_core::ids::OperationId::from_wire(7),
+        ));
+        d.hidden_ops = vec![patiocnc_core::ids::OperationId::from_wire(7).unwrap()];
+        d.act = patiocnc_core::ids::OperationId::from_wire(7);
         shapes::repair_refs(&mut d);
         assert_eq!(
             (d.loops[0].first_operation(), d.hidden_ops.len(), d.act),
-            (0, 0, 0)
+            (None, 0, None)
         );
     }
 
@@ -693,7 +744,11 @@ mod history_tests {
         a.do_undo();
         assert!(a.doc.history().can_redo(Scope::All));
         a.edit(None, |d| {
-            d.loops.push(shapes::new_circle([20.0, 20.0], 4.0, 1));
+            d.loops.push(shapes::new_circle(
+                [20.0, 20.0],
+                4.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ));
         });
         // the stock redo survives for the menu; the toolbar redo has nothing
         assert!(a.doc.history().can_redo(Scope::All) && !a.doc.history().can_redo(Scope::Drawing));
@@ -721,11 +776,15 @@ mod gen_tests {
             p.depth = 3.0;
             d.ops.push(patiocnc_core::model::Operation {
                 name: String::new(),
-                id: 1,
+                id: patiocnc_core::ids::OperationId::from_wire(1).unwrap(),
                 p,
             });
-            d.loops
-                .push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 1));
+            d.loops.push(shapes::new_rect(
+                [10.0, 10.0],
+                [60.0, 40.0],
+                0.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ));
         });
         a.after_doc_edit();
         a
@@ -756,13 +815,17 @@ mod gen_tests {
         a.edit(None, |d| {
             d.ops.push(patiocnc_core::model::Operation {
                 name: String::new(),
-                id: 2,
+                id: patiocnc_core::ids::OperationId::from_wire(2).unwrap(),
                 p,
             });
         });
         a.edit(None, |d| {
-            d.loops
-                .push(shapes::new_rect([80.0, 10.0], [120.0, 40.0], 0.0, 2));
+            d.loops.push(shapes::new_rect(
+                [80.0, 10.0],
+                [120.0, 40.0],
+                0.0,
+                patiocnc_core::ids::OperationId::from_wire(2),
+            ));
         });
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);
@@ -815,7 +878,7 @@ mod gen_tests {
         // draw the shape again and put it back into the operation
         a.edit(None, |d| {
             d.loops
-                .push(shapes::new_rect([20.0, 20.0], [70.0, 50.0], 0.0, 0));
+                .push(shapes::new_rect([20.0, 20.0], [70.0, 50.0], 0.0, None));
         });
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);
@@ -826,7 +889,7 @@ mod gen_tests {
             a.edit(None, |d| shapes::assign_to_op(
                 &mut d.loops,
                 &[redrawn].into_iter().collect(),
-                id
+                Some(id)
             )),
             1
         );

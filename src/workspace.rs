@@ -2,6 +2,7 @@
 //! `Operations` and its orientation, which operation cards were folded, what was shown (toolpaths, rapids, rulers...), the folded side-panel sections and the
 //! tab of `Export`'s panel. It is the user's own arrangement, so it is kept in the settings folder (`workspaces.json`, keyed by the project's
 //! path), never in the project file that is shared with others. The 40 projects used last are kept.
+use crate::ids::OperationId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -50,7 +51,7 @@ pub struct Workspace {
     pub ops_split: bool,
     pub split_vertical: bool,
     /// The operation cards folded away (operation ids).
-    pub collapsed: Vec<i64>,
+    pub collapsed: Vec<OperationId>,
     pub shown: Shown,
     /// The folded sections of the side panels.
     pub sidebar_collapsed: Vec<String>,
@@ -144,7 +145,10 @@ mod tests {
             step: "operations".into(),
             ops_split: true,
             split_vertical: true,
-            collapsed: vec![3, 5],
+            collapsed: vec![
+                OperationId::from_wire(3).unwrap(),
+                OperationId::from_wire(5).unwrap(),
+            ],
             shown: Shown {
                 rapids: true,
                 rulers: false,

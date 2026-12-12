@@ -244,7 +244,7 @@ pub fn clean(
 
     // the same shape drawn twice: the later copy goes
     if o.duplicates {
-        let mut seen: std::collections::HashSet<(Vec<i64>, Vec<i64>)> =
+        let mut seen: std::collections::HashSet<(Vec<i64>, Vec<crate::ids::OperationId>)> =
             std::collections::HashSet::new();
         for i in 0..n {
             let Some(l) = out[i].as_ref() else { continue };
@@ -407,7 +407,7 @@ mod tests {
         use std::collections::BTreeSet;
         // a closed square with five extra points on each side, and an open wiggle
         let mut sq: Vec<crate::model::LoopData> =
-            vec![crate::shapes::new_rect([0.0, 0.0], [1.0, 1.0], 0.0, 0)];
+            vec![crate::shapes::new_rect([0.0, 0.0], [1.0, 1.0], 0.0, None)];
         sq[0].rc = None;
         sq[0].c = 1;
         let side = |a: [f64; 2], b: [f64; 2]| {
@@ -432,7 +432,7 @@ mod tests {
         let mut line = vec![crate::shapes::new_poly(
             &[[0.0, 0.0], [5.0, 0.004], [10.0, 0.0], [10.0, 10.0]],
             false,
-            0,
+            None,
         )
         .unwrap()];
         let n = super::simplify(&mut line, &BTreeSet::from([0]), 0.01);
@@ -447,7 +447,7 @@ mod tests {
             (0, 0, 10000, 10000)
         );
         // a rectangle is left as it is
-        let mut r = vec![crate::shapes::new_rect([0.0, 0.0], [10.0, 5.0], 0.0, 0)];
+        let mut r = vec![crate::shapes::new_rect([0.0, 0.0], [10.0, 5.0], 0.0, None)];
         assert_eq!(super::simplify(&mut r, &BTreeSet::from([0]), 1.0), 0);
     }
 
@@ -455,7 +455,7 @@ mod tests {
     use crate::shapes::{new_poly, new_rect};
 
     fn line(a: P, b: P) -> LoopData {
-        new_poly(&[a, b], false, 0).unwrap()
+        new_poly(&[a, b], false, None).unwrap()
     }
     fn opts(tol: f64) -> Options {
         Options {
@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn duplicates_and_degenerate_shapes_go() {
-        let rect = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
+        let rect = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None);
         let mut again = rect.clone();
         // same outline, started elsewhere and run backwards
         let mut v = pts(&again);
@@ -533,7 +533,7 @@ mod tests {
         let l = vec![
             line([0.0, 0.0], [10.0, 0.0]),
             line([10.05, 0.0], [10.0, 10.0]),
-            new_rect([50.0, 50.0], [60.0, 60.0], 0.0, 0),
+            new_rect([50.0, 50.0], [60.0, 60.0], 0.0, None),
         ];
         let e = loose_ends(&l, 0.1);
         assert_eq!(e.len(), 4); // closed shapes have no ends

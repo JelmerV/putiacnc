@@ -128,7 +128,7 @@ impl App {
                 .filter(|p| placed.contains(&p.id))
                 .flat_map(|p| &p.loops),
         );
-        let empty: Vec<i64> = d
+        let empty: Vec<patiocnc_core::ids::OperationId> = d
             .ops
             .iter()
             .filter(|o| {
@@ -140,13 +140,13 @@ impl App {
             .filter(|o| !geometry.clone().any(|l| d.op_cuts(o, l)))
             .map(|o| o.id)
             .collect();
-        let fresh: Vec<i64> = empty
+        let fresh: Vec<patiocnc_core::ids::OperationId> = empty
             .iter()
             .copied()
             .filter(|id| !self.ui.empty_ops.contains(id))
             .collect();
         if !fresh.is_empty() {
-            let name = |id: i64| {
+            let name = |id: patiocnc_core::ids::OperationId| {
                 d.ops
                     .iter()
                     .position(|o| o.id == id)
@@ -736,7 +736,7 @@ impl App {
     }
 
     pub fn add_loop(&mut self, mut l: patiocnc_core::model::LoopData) {
-        l.lay = self.new_shape_layer().map(patiocnc_core::ids::LayerId::get);
+        l.lay = self.new_shape_layer();
         let id = self.edit(None, |d| {
             l.id = patiocnc_core::ids::fresh(d);
             let id = l.id;
@@ -856,7 +856,7 @@ mod duplicate_tests {
     fn duplicate_stays_in_place_and_selects_only_the_copy() {
         let mut a = App::new(None);
         a.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, 0)]
+            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
         });
         let orig = a.doc.data().loops[0].id;
         a.doc.set_selection([orig].into_iter().collect());
@@ -875,7 +875,7 @@ mod duplicate_tests {
         let ctx = eframe::egui::Context::default();
         let mut a = App::new(None);
         a.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, 0)]
+            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
         });
         let orig = a.doc.data().loops[0].id;
         a.doc.set_selection([orig].into_iter().collect());

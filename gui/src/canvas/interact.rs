@@ -2,6 +2,7 @@
 
 use crate::app::{App, Drag, Mode, NodeDrag, View};
 use eframe::egui::{self, PointerButton, Rect, Response};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
 
 use super::backdrop::{backdrop_resize, bd_press};
@@ -19,7 +20,7 @@ use super::{clamp_at, finish_poly};
 
 /// Read-only outputs of the interaction phase consumed by the render phase in the same frame.
 pub(super) struct InteractOut {
-    pub editing_tabs: Option<i64>,
+    pub editing_tabs: Option<OperationId>,
     pub editing_nodes: Option<u64>,
     pub clamp_hot: Option<usize>,
     pub draw_eval: Option<DrawEval>,
@@ -38,8 +39,8 @@ pub(super) struct CanvasFrame {
     pub hover_w: Option<[f64; 2]>,
     pub input: FrameInput,
     pub tol: f64,
-    pub hover_ops: Vec<i64>,
-    pub hover_op: Option<i64>,
+    pub hover_ops: Vec<OperationId>,
+    pub hover_op: Option<OperationId>,
 }
 
 impl App {
@@ -786,7 +787,7 @@ impl App {
                             if let Some(w) = pointer_w {
                                 // points stay in the tool, so a row of holes is a row of clicks
                                 let p = resolve_point(app, w, keys.free()).p;
-                                let mut pt = [shapes::new_point(p, 0)];
+                                let mut pt = [shapes::new_point(p, None)];
                                 app.stamp_layer(&mut pt);
                                 app.edit(None, |d| d.loops.extend(pt));
                                 app.doc.sel_mut().clear();

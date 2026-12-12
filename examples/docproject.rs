@@ -4,6 +4,7 @@
 //! The screenshot projects (`docs/screenshot-projects/`) were first made with it in the E-SQUARE font, which is not in the repository; their lettering is
 //! now set by `cargo run --example demo_projects` in the bundled Inter SemiBold. To build one from scratch in the same font:
 //! `cargo run --example docproject -- assets/fonts/Inter-SemiBold.ttf "Inter SemiBold" out.json`.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Operation, ShapeGroup, TextSpec};
 use patiocnc_core::{save_project, shapes, text};
 
@@ -58,11 +59,11 @@ fn main() {
         }
         d.ops.push(Operation {
             name: String::new(),
-            id,
+            id: OperationId::from_wire(id).unwrap(),
             p,
         });
         d.oid = id;
-        d.act = id;
+        d.act = OperationId::from_wire(id);
     };
     let (thick, recess, corner, inset) = if inch {
         (0.75 * k, 0.125 * k, 0.625 * k, 0.5 * k)
@@ -77,8 +78,12 @@ fn main() {
     } else {
         (20.0, 15.0, 220.0, 145.0)
     };
-    d.loops
-        .push(shapes::new_rect([x0, y0], [x1, y1], corner, 1));
+    d.loops.push(shapes::new_rect(
+        [x0, y0],
+        [x1, y1],
+        corner,
+        OperationId::from_wire(1),
+    ));
     // the name, centred on the plate: capital height `size`, so the baseline sits half of it below the middle
     let size = if inch { 0.75 * k } else { 20.0 };
     let style = text::TextStyle {
@@ -94,7 +99,15 @@ fn main() {
         shadow: [0.0, 0.0],
     };
     let origin = [(x0 + x1) / 2.0, (y0 + y1) / 2.0 - size / 2.0];
-    let mut t = text::text_loops(&font, 0, "PatioCNC", style, origin, 2).unwrap();
+    let mut t = text::text_loops(
+        &font,
+        0,
+        "PatioCNC",
+        style,
+        origin,
+        OperationId::from_wire(2),
+    )
+    .unwrap();
     let bb = shapes::bbox_many(t.iter()).unwrap();
     println!(
         "text {:.1} x {:.1} mm, centre {:.1},{:.1}",
@@ -135,7 +148,11 @@ fn main() {
         [x0 + inset, y1 - inset],
         [x1 - inset, y1 - inset],
     ] {
-        d.loops.push(shapes::new_circle([x, y], 3.175 / 2.0, 3));
+        d.loops.push(shapes::new_circle(
+            [x, y],
+            3.175 / 2.0,
+            OperationId::from_wire(3),
+        ));
     }
     std::fs::write(out, save_project(&f).unwrap()).unwrap();
 }

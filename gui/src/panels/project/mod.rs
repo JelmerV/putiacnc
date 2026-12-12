@@ -210,7 +210,11 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     let mut edit_in_design = false;
     let mut group_act: Option<(Option<i64>, GroupAct)> = None;
     let mut obj_action: Option<crate::objlist::PanelAction> = None;
-    let mut piece_act: Option<(i64, i64, Option<patiocnc_core::model::PlugPiece>)> = None;
+    let mut piece_act: Option<(
+        patiocnc_core::ids::OperationId,
+        patiocnc_core::ids::OperationId,
+        Option<patiocnc_core::model::PlugPiece>,
+    )> = None;
     let in3d = app.ui.shows_3d();
     let add_kind = if ops {
         add_op_buttons(
@@ -225,7 +229,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
 
     let mut sel_copy = app.doc.selection().clone();
     let mut panel_changed = crate::app::Changed::default();
-    let mut eye_out: Option<(i64, bool)> = None;
+    let mut eye_out: Option<(patiocnc_core::ids::OperationId, bool)> = None;
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show_following(ui, |ui| {
@@ -350,7 +354,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, ops: bool) {
     }
     if let Some((id, only)) = eye_out {
         if only {
-            let others: Vec<i64> = app
+            let others: Vec<patiocnc_core::ids::OperationId> = app
                 .doc
                 .data()
                 .ops

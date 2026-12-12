@@ -431,13 +431,18 @@ mod tests {
         p.tab_pts = tabs;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
-        let mut cut = crate::shapes::new_rect([10.0, 10.0], [20.0, 14.0], 0.0, 1);
+        let mut cut = crate::shapes::new_rect(
+            [10.0, 10.0],
+            [20.0, 14.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        );
         cut.id = 1;
         d.loops.push(cut);
-        let mut other = crate::shapes::new_rect([40.0, 40.0], [50.0, 44.0], 0.0, 0);
+        let mut other = crate::shapes::new_rect([40.0, 40.0], [50.0, 44.0], 0.0, None);
         other.id = 2;
         d.loops.push(other);
         d
@@ -478,7 +483,7 @@ mod tests {
         assert_eq!(key(&deleted), k, "deleting an unrelated shape");
 
         let mut added = base.clone();
-        let mut extra = crate::shapes::new_rect([60.0, 60.0], [70.0, 64.0], 0.0, 0);
+        let mut extra = crate::shapes::new_rect([60.0, 60.0], [70.0, 64.0], 0.0, None);
         extra.id = 3;
         added.loops.push(extra);
         assert_eq!(key(&added), k, "adding an unrelated shape");
@@ -568,29 +573,39 @@ mod tests {
         if tabs_first {
             d.ops.push(Operation {
                 name: String::new(),
-                id: 2,
+                id: crate::ids::OperationId::from_wire(2).unwrap(),
                 p: p_tabs,
             });
             d.ops.push(Operation {
                 name: String::new(),
-                id: 1,
+                id: crate::ids::OperationId::from_wire(1).unwrap(),
                 p: p_plain,
             });
         } else {
             d.ops.push(Operation {
                 name: String::new(),
-                id: 1,
+                id: crate::ids::OperationId::from_wire(1).unwrap(),
                 p: p_plain,
             });
             d.ops.push(Operation {
                 name: String::new(),
-                id: 2,
+                id: crate::ids::OperationId::from_wire(2).unwrap(),
                 p: p_tabs,
             });
         }
-        let mut s1 = crate::shapes::new_rect([10.0, 10.0], [20.0, 20.0], 0.0, 1);
+        let mut s1 = crate::shapes::new_rect(
+            [10.0, 10.0],
+            [20.0, 20.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        );
         s1.id = 1;
-        let mut s2 = crate::shapes::new_rect([40.0, 10.0], [50.0, 20.0], 0.0, 2);
+        let mut s2 = crate::shapes::new_rect(
+            [40.0, 10.0],
+            [50.0, 20.0],
+            0.0,
+            crate::ids::OperationId::from_wire(2),
+        );
         s2.id = 2;
         d.loops = vec![s1, s2];
         d.sid = 2;
@@ -618,7 +633,12 @@ mod tests {
             .unwrap();
 
             let mut added = base.clone();
-            let mut extra = crate::shapes::new_rect([10.0, 30.0], [20.0, 40.0], 0.0, 1);
+            let mut extra = crate::shapes::new_rect(
+                [10.0, 30.0],
+                [20.0, 40.0],
+                0.0,
+                crate::ids::OperationId::from_wire(1),
+            );
             extra.id = 3;
             added.loops.insert(0, extra);
             added.sid = 3;
@@ -799,18 +819,23 @@ mod tests {
         v.tool2 = Some(flat.clone());
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p: v,
         });
         let mut p = crate::shapes::default_op_params(&flat);
         p.kind = OpKind::Pocket;
         d.ops.push(Operation {
             name: String::new(),
-            id: 2,
+            id: crate::ids::OperationId::from_wire(2).unwrap(),
             p,
         });
         for (id, op, x) in [(1, 1, 10.0), (2, 2, 40.0), (3, 0, 80.0)] {
-            let mut l = crate::shapes::new_rect([x, 10.0], [x + 20.0, 30.0], 0.0, op);
+            let mut l = crate::shapes::new_rect(
+                [x, 10.0],
+                [x + 20.0, 30.0],
+                0.0,
+                crate::ids::OperationId::from_wire(op),
+            );
             l.id = id;
             d.loops.push(l);
         }
@@ -994,7 +1019,7 @@ mod tests {
                 "a shape's id, layer, group and eye",
                 Box::new(|d, _| {
                     d.loops[0].id = 77;
-                    d.loops[0].lay = Some(4);
+                    d.loops[0].lay = Some(crate::ids::LayerId::from_wire(4));
                     d.loops[0].grp = Some(2);
                     d.loops[0].hide = true;
                 }),

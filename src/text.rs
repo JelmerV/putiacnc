@@ -1,6 +1,7 @@
 //! Text to outlines: the glyph contours of a font, flattened into closed polygons (one shape per contour,
 //! so the holes of letters like O and A are separate shapes inside the outer one).
 use crate::i18n::tr;
+use crate::ids::OperationId;
 use crate::model::LoopData;
 use crate::shapes::S;
 use ttf_parser::{Face, OutlineBuilder};
@@ -243,7 +244,7 @@ pub fn text_loops(
     text: &str,
     style: TextStyle,
     origin: [f64; 2],
-    op: i64,
+    op: Option<OperationId>,
 ) -> Result<Vec<LoopData>, String> {
     let face = Face::parse(font, face_index)
         .map_err(|_| tr(tr("This font cannot be read.")).to_string())?;
@@ -284,7 +285,7 @@ pub fn text_loops(
     };
     let mk = |c: &[[i64; 2]]| LoopData {
         c: 1,
-        ops: if op == 0 { vec![] } else { vec![op] },
+        ops: op.into_iter().collect(),
         rc: None,
         cr: None,
         el: None,
@@ -792,14 +793,16 @@ mod tests {
     #[test]
     fn letters_have_the_right_size_and_holes() {
         let Some(f) = font() else { return }; // needs a system font; skipped where there is none
-        let o = text_loops(&f, 0, "O", ST, [5.0, 20.0], 2).unwrap();
+        let o = text_loops(&f, 0, "O", ST, [5.0, 20.0], OperationId::from_wire(2)).unwrap();
         assert_eq!(o.len(), 2, "an O is an outer contour and a hole");
-        assert!(o.iter().all(|l| l.closed() && l.first_operation() == 2));
+        assert!(o
+            .iter()
+            .all(|l| l.closed() && l.first_operation() == OperationId::from_wire(2)));
         let b = shapes::bbox_many(o.iter()).unwrap();
         // capital letters are about as tall as the requested height (round letters overshoot a little)
         assert!((b[3] - b[1] - 10.0).abs() < 1.0, "{b:?}");
         assert!(b[0] > 5.0 && b[1] < 20.0 + 0.2 && b[1] > 19.0);
-        let i = text_loops(&f, 0, "I", ST, [0.0, 0.0], 1).unwrap();
+        let i = text_loops(&f, 0, "I", ST, [0.0, 0.0], OperationId::from_wire(1)).unwrap();
         assert_eq!(i.len(), 1);
         let bi = shapes::bbox(&i[0]).unwrap();
         assert!((bi[3] - 10.0).abs() < 0.05 && bi[1].abs() < 0.05, "{bi:?}");
@@ -808,7 +811,7 @@ mod tests {
     #[test]
     fn lines_alignment_and_spacing() {
         let Some(f) = font() else { return };
-        let one = text_loops(&f, 0, "HH", ST, [0.0, 0.0], 1).unwrap();
+        let one = text_loops(&f, 0, "HH", ST, [0.0, 0.0], OperationId::from_wire(1)).unwrap();
         let wide = text_loops(
             &f,
             0,
@@ -818,7 +821,7 @@ mod tests {
                 ..ST
             },
             [0.0, 0.0],
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         let (b1, b2) = (
@@ -827,7 +830,7 @@ mod tests {
         );
         assert!(((b2[2] - b2[0]) - (b1[2] - b1[0]) - 3.0).abs() < 0.05);
         // two lines: the second sits lower
-        let two = text_loops(&f, 0, "H\nH", ST, [0.0, 0.0], 1).unwrap();
+        let two = text_loops(&f, 0, "H\nH", ST, [0.0, 0.0], OperationId::from_wire(1)).unwrap();
         assert_eq!(two.len(), 2);
         let (t, u) = (
             shapes::bbox(&two[0]).unwrap(),
@@ -844,15 +847,25 @@ mod tests {
                 ..ST
             },
             [0.0, 0.0],
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         let bc = shapes::bbox_many(c.iter()).unwrap();
         assert!(bc[0] < -5.0 && bc[2] > 5.0);
-        assert!(text_loops(b"not a font", 0, "x", ST, [0.0, 0.0], 1).is_err());
-        assert!(text_loops(&f, 0, "   ", ST, [0.0, 0.0], 1)
-            .unwrap()
-            .is_empty());
+        assert!(text_loops(
+            b"not a font",
+            0,
+            "x",
+            ST,
+            [0.0, 0.0],
+            OperationId::from_wire(1)
+        )
+        .is_err());
+        assert!(
+            text_loops(&f, 0, "   ", ST, [0.0, 0.0], OperationId::from_wire(1))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -890,13 +903,13 @@ mod tests {
                     [0.0, 12.0],
                 ],
                 true,
-                0,
+                None,
             )
             .unwrap(),
             crate::shapes::new_poly(
                 &[[15.0, 0.0], [20.0, 0.0], [20.0, 5.0], [15.0, 5.0]],
                 true,
-                0,
+                None,
             )
             .unwrap(),
         ]
@@ -992,7 +1005,7 @@ mod tests {
                 ..ST
             },
             [0.0, 0.0],
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         let c = [0.0, -r];
@@ -1014,7 +1027,7 @@ mod tests {
                 ..ST
             },
             [0.0, 0.0],
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         let c = [0.0, r];
@@ -1037,7 +1050,7 @@ mod tests {
                 ..ST
             },
             [0.0, 0.0],
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         let c = [-r, 0.0];
@@ -1056,7 +1069,7 @@ mod tests {
                 ..ST
             },
             [0.0, 0.0],
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         let b = shapes::bbox_many(v.iter()).unwrap();
@@ -1069,7 +1082,7 @@ mod tests {
     #[test]
     fn shadow_is_a_moved_copy() {
         let Some(f) = font() else { return };
-        let plain = text_loops(&f, 0, "AB", ST, [0.0, 0.0], 1).unwrap();
+        let plain = text_loops(&f, 0, "AB", ST, [0.0, 0.0], OperationId::from_wire(1)).unwrap();
         let sh = text_loops(
             &f,
             0,
@@ -1079,7 +1092,7 @@ mod tests {
                 ..ST
             },
             [0.0, 0.0],
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         assert_eq!(sh.len(), plain.len() * 2);
@@ -1093,7 +1106,7 @@ mod tests {
 
     /// The width of the ink of `text` in mm.
     fn ink_width(f: &[u8], text: &str, st: TextStyle) -> f64 {
-        let l = text_loops(f, 0, text, st, [0.0, 0.0], 1).unwrap();
+        let l = text_loops(f, 0, text, st, [0.0, 0.0], OperationId::from_wire(1)).unwrap();
         let b = shapes::bbox_many(l.iter()).unwrap();
         b[2] - b[0]
     }
@@ -1353,7 +1366,7 @@ mod shape_tests {
     }
     /// A flat "word": a bar 20 long and 5 tall, centred on x = 0, standing on the baseline.
     fn bar() -> Vec<LoopData> {
-        vec![shapes::new_rect([-10.0, 0.0], [10.0, 5.0], 0.0, 0)]
+        vec![shapes::new_rect([-10.0, 0.0], [10.0, 5.0], 0.0, None)]
     }
     fn dists(ls: &[LoopData], c: [f64; 2]) -> (f64, f64, [f64; 2]) {
         let pts: Vec<[f64; 2]> = ls
@@ -1430,7 +1443,7 @@ mod shape_tests {
                 [110.0 + 100.0 * a.cos(), 70.0 + 60.0 * a.sin()]
             })
             .collect();
-        let long: Vec<LoopData> = vec![shapes::new_rect([-60.0, 0.0], [60.0, 5.0], 0.0, 0)];
+        let long: Vec<LoopData> = vec![shapes::new_rect([-60.0, 0.0], [60.0, 5.0], 0.0, None)];
         let out = along_shape(&long, &oval, 5.0, 8.0, 90.0, false, false).unwrap();
         for l in &out {
             for p in l.pts.chunks_exact(2) {
@@ -1448,11 +1461,11 @@ mod shape_tests {
     #[test]
     fn round_the_outside_the_letters_keep_off_the_shape_and_read_left_to_right() {
         // a bar 5 mm high round a circle of radius 50, 5 mm off its edge: between 55 and 60 mm from the centre
-        let whole: Vec<LoopData> = vec![shapes::new_rect([-10.0, 0.0], [10.0, 5.0], 0.0, 0)];
+        let whole: Vec<LoopData> = vec![shapes::new_rect([-10.0, 0.0], [10.0, 5.0], 0.0, None)];
         // two marks, one at each end of the text: the first must stay on the left
         let ends: Vec<LoopData> = vec![
-            shapes::new_rect([-10.0, 0.0], [-8.0, 5.0], 0.0, 0),
-            shapes::new_rect([8.0, 0.0], [10.0, 5.0], 0.0, 0),
+            shapes::new_rect([-10.0, 0.0], [-8.0, 5.0], 0.0, None),
+            shapes::new_rect([8.0, 0.0], [10.0, 5.0], 0.0, None),
         ];
         // over the top standing away from the shape, and under the bottom standing towards it: both upright, both read left to right
         for (deg, face_in) in [(90.0, false), (270.0, true)] {
@@ -1508,7 +1521,7 @@ mod shape_tests {
 
     #[test]
     fn text_too_long_or_a_shape_too_small_gives_a_message() {
-        let long: Vec<LoopData> = vec![shapes::new_rect([-200.0, 0.0], [200.0, 5.0], 0.0, 0)];
+        let long: Vec<LoopData> = vec![shapes::new_rect([-200.0, 0.0], [200.0, 5.0], 0.0, None)];
         assert!(along_shape(
             &long,
             &circle(50.0, 50.0, 50.0),
@@ -1580,10 +1593,10 @@ impl RelayFont<'_> {
     ) -> Result<Vec<LoopData>, String> {
         let set = |style: TextStyle| match self {
             RelayFont::Outline { data, index, .. } => {
-                text_loops(data, *index, text, style, [0.0, 0.0], 0)
+                text_loops(data, *index, text, style, [0.0, 0.0], None)
             }
             RelayFont::Line { id } => {
-                crate::linetext::line_text_loops(id, text, style, [0.0, 0.0], 0)
+                crate::linetext::line_text_loops(id, text, style, [0.0, 0.0], None)
             }
         };
         if style.flow != Flow::Shape {

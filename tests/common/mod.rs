@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 pub mod vcarve_clamps;
 
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::model::{Operation, Relief};
 use patiocnc_core::replay::{replay, Kind};
@@ -220,10 +221,10 @@ pub fn pyramid() -> ProjectData {
     p.tool2 = Some(flat);
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.oid = 1;
-    d.act = 1;
+    d.act = OperationId::from_wire(1);
     f.data
 }

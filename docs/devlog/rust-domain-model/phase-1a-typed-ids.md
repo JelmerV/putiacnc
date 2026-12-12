@@ -1,6 +1,10 @@
 # R2.1a typed operation and layer IDs
 
-The first increment starts from `3cad525`, after rebrand phases 1–4. The operation allocator reserves an ID above both the counter and the largest existing operation. Inlay creation reserves two consecutive IDs. Shape creation resolves its target drawing layer through `LayerId`. Persisted model fields still use integers. The next increment migrates those fields and the operation membership and layer APIs.
+PR #106 introduced the ID types and allocator. The operation allocator reserves an ID above both the counter and the largest existing operation. Inlay creation reserves two consecutive IDs. Shape creation resolves its target drawing layer through `LayerId`.
+
+The second increment types the model, operation membership, layer APIs, GUI and history inputs. The high-water counter `oid` stays an integer. A missing operation is `None` in Rust and zero on disk. Layer zero is `LayerId::FIRST`. Toolpath indices are still positional.
+
+The architecture tests use typed inputs and expectations with the same behavior assertions. The baseline already included the M3 and M5 fixes for undo, dangling layer references and invalid operation IDs. See F4 and F7 in `tests/arch_history.rs` and F5 in `tests/arch_settings.rs`.
 
 The two-operation tool-change fixture pins both history fingerprints and the first operation’s cache key. Wire tests cover scalar and array operation references, the `ops` alias, deduplication, and the distinct meanings of zero for active operations and active layers.
 

@@ -1,3 +1,4 @@
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Clamp, Operation, ProjectFile};
 use patiocnc_core::{checks, generate, opkind::OpKind, shapes, Units};
 
@@ -27,14 +28,18 @@ pub fn project(flat: bool) -> ProjectFile {
     }
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.oid = 1;
-    d.act = 1;
+    d.act = OperationId::from_wire(1);
     let top = if flat { 60.0 } else { 23.0 };
-    d.loops
-        .push(shapes::new_rect([20.0, 20.0], [85.0, top], 0.0, 1));
+    d.loops.push(shapes::new_rect(
+        [20.0, 20.0],
+        [85.0, top],
+        0.0,
+        OperationId::from_wire(1),
+    ));
     f
 }
 

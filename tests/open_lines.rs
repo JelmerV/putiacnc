@@ -1,3 +1,4 @@
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::Operation;
 use patiocnc_core::{generate, shapes, Units};
 
@@ -21,15 +22,21 @@ fn an_open_line_is_cut_back_and_forth_not_retraced() {
     p.depth = 3.0;
     p.pass_depth = Some(1.0);
     // an L-shaped open line: its start and end are far apart
-    d.loops
-        .push(shapes::new_poly(&[[10.0, 10.0], [40.0, 10.0], [40.0, 30.0]], false, 1).unwrap());
+    d.loops.push(
+        shapes::new_poly(
+            &[[10.0, 10.0], [40.0, 10.0], [40.0, 30.0]],
+            false,
+            OperationId::from_wire(1),
+        )
+        .unwrap(),
+    );
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.oid = 1;
-    d.act = 1;
+    d.act = OperationId::from_wire(1);
     let o = generate(&f.data, Units::Metric).unwrap();
     let cuts: Vec<_> = o
         .moves

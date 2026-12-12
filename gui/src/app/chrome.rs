@@ -1,6 +1,7 @@
 //! Window chrome state owned by `App.ui`: preferences, workspaces, theme, side panels, 3D view state,
 //! banners/notes, display units, open modal windows, and lifecycle flags.
 use crate::app::{session, Action, Dlg, ExportTab, Level, NoteUntil, Step};
+use patiocnc_core::ids::OperationId;
 use std::collections::BTreeSet;
 
 /// Which of the app's own windows are open. Every field is a window (or the confirmation before one), and they are
@@ -68,9 +69,9 @@ pub struct Chrome {
     pub export_tab: ExportTab,
     pub v3: crate::view3d::State,
     /// Operations whose settings are folded away in the Operations tab (ids; not saved in the project).
-    pub collapsed: BTreeSet<i64>,
+    pub collapsed: BTreeSet<OperationId>,
     /// Operations selected together (Ctrl+click on their headers) to edit their shared settings at once (ids; not saved).
-    pub op_sel: BTreeSet<i64>,
+    pub op_sel: BTreeSet<OperationId>,
 
     // Banners, status & system info
     pub error: Option<String>,
@@ -84,7 +85,7 @@ pub struct Chrome {
     /// banner as soon as the problem is fixed.
     pub notes: Vec<(NoteUntil, String)>,
     /// The operations that had no shapes after the last change (so the status bar mentions each one only once).
-    pub empty_ops: Vec<i64>,
+    pub empty_ops: Vec<OperationId>,
     /// Set by a right-click on the drawing; the next frame treats it as the Esc key.
     pub esc_request: bool,
     pub last_title: String,

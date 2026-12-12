@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn a_flat_shape_is_a_plateau_at_the_height() {
-        let l = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, 0);
+        let l = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, None);
         let r = from_shapes(
             &[&l],
             &Params {
@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn a_dome_is_round_and_highest_in_the_middle() {
-        let l = new_circle([30.0, 30.0], 20.0, 0);
+        let l = new_circle([30.0, 30.0], 20.0, None);
         let r = from_shapes(
             &[&l],
             &Params {
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn a_slope_rises_in_a_straight_line() {
-        let l = new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 0);
+        let l = new_rect([0.0, 0.0], [40.0, 20.0], 0.0, None);
         let r = from_shapes(
             &[&l],
             &Params {
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn a_rounded_edge_is_round_at_the_rim_and_flat_inside() {
-        let l = new_rect([0.0, 0.0], [40.0, 40.0], 0.0, 0);
+        let l = new_rect([0.0, 0.0], [40.0, 40.0], 0.0, None);
         let r = from_shapes(
             &[&l],
             &Params {
@@ -359,8 +359,8 @@ mod tests {
 
     #[test]
     fn a_shape_inside_another_is_a_hole_and_overlaps_take_the_higher() {
-        let outer = new_rect([0.0, 0.0], [60.0, 60.0], 0.0, 0);
-        let hole = new_rect([20.0, 20.0], [40.0, 40.0], 0.0, 0);
+        let outer = new_rect([0.0, 0.0], [60.0, 60.0], 0.0, None);
+        let hole = new_rect([20.0, 20.0], [40.0, 40.0], 0.0, None);
         let r = from_shapes(
             &[&outer, &hole],
             &Params {
@@ -375,7 +375,7 @@ mod tests {
         assert!(at(&r, 30.0, 30.0) < 0.01, "the inner shape is a hole");
         assert!((at(&r, 10.0, 30.0) - 5.0).abs() < 0.01);
         // an island inside the hole is a shape of its own
-        let island = new_rect([27.0, 27.0], [33.0, 33.0], 0.0, 0);
+        let island = new_rect([27.0, 27.0], [33.0, 33.0], 0.0, None);
         let r = from_shapes(
             &[&outer, &hole, &island],
             &Params {
@@ -396,7 +396,7 @@ mod tests {
 
     #[test]
     fn bad_input_is_refused() {
-        let l = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
+        let l = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None);
         assert!(from_shapes(&[], &Params::default(), "t").is_err());
         assert!(from_shapes(
             &[&l],

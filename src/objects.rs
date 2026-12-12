@@ -4,15 +4,16 @@
 //! click picks as one (a shape, a placed text, a user group; `selection::unit_of`), with its name, what it is and the operations that cut
 //! it, and filters the rows by words typed in its search box. Hiding and locking a row sets the flags on every shape of it.
 use crate::i18n::{n_, tr, tr_dyn, tr_f};
+use crate::ids::{LayerId, OperationId};
 use crate::model::{Layer, LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Synthetic layer id used to track collapse state for the Mixed-layers bucket (legacy/hand-edited cross-layer groups).
-pub const MIXED_LAYER_ID: i64 = i64::MIN;
+pub const MIXED_LAYER_ID: LayerId = LayerId::from_wire(i64::MIN);
 /// Synthetic section id used to track collapse state for the Linked Parts section.
-pub const PARTS_SECTION_ID: i64 = i64::MIN + 1;
+pub const PARTS_SECTION_ID: LayerId = LayerId::from_wire(i64::MIN + 1);
 
 /// The name of a stored operation kind, translated ("pocket" → "Pocket"); a string that names no kind as it is written.
 /// (`OpKind::label` names a kind.)
@@ -58,7 +59,7 @@ pub fn instance_label(d: &ProjectData, inst: &crate::model::PartInstance) -> Str
 }
 
 /// The operation with this id, by name.
-pub fn operation_name_of(d: &ProjectData, id: i64) -> Option<String> {
+pub fn operation_name_of(d: &ProjectData, id: OperationId) -> Option<String> {
     d.ops.iter().find(|o| o.id == id).map(operation_name)
 }
 
@@ -82,14 +83,14 @@ pub enum RowKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LayerRef {
     /// Every shape of the row is on this layer id.
-    Single(i64),
+    Single(LayerId),
     /// A legacy/hand-edited group whose shapes span multiple layers (sorted unique layer ids).
-    Mixed(Vec<i64>),
+    Mixed(Vec<LayerId>),
 }
 
 impl LayerRef {
     /// The single layer id when all shapes share one layer.
-    pub fn single(&self) -> Option<i64> {
+    pub fn single(&self) -> Option<LayerId> {
         match self {
             LayerRef::Single(id) => Some(*id),
             LayerRef::Mixed(_) => None,
@@ -153,7 +154,7 @@ pub struct Row {
     pub layer_hidden: bool,
     pub layer_locked: bool,
     /// The operations that use any of its shapes, by id, in the order of the operation list.
-    pub ops: Vec<i64>,
+    pub ops: Vec<OperationId>,
     /// A Part's row (its id): `shapes` are its instances, and renaming it renames the Part.
     pub part: Option<u64>,
     /// An instance's row: `shapes` is the instance.
@@ -175,7 +176,7 @@ pub enum TreeItem {
         /// Matching object units under this layer (equals `total_count` when query is empty).
         shown_count: usize,
         /// Operations that cut this whole layer (`OpParams::layers`).
-        layer_ops: Vec<i64>,
+        layer_ops: Vec<OperationId>,
         /// Whether this layer's children are currently shown.
         expanded: bool,
         /// Whether new shapes are drawn on this layer (`ProjectData::active_layer`).
@@ -239,15 +240,17 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
         .map(|g| g.id)
         .collect();
     let locked_groups: HashSet<i64> = d.groups.iter().filter(|g| g.locked).map(|g| g.id).collect();
-    let hidden_layers: HashSet<i64> = d.layers.iter().filter(|l| l.hidden).map(|l| l.id).collect();
-    let locked_layers: HashSet<i64> = d.layers.iter().filter(|l| l.locked).map(|l| l.id).collect();
-    let valid_layers: HashSet<i64> = d.layers.iter().map(|l| l.id).collect();
-    let layer_of = |l: &LoopData| -> i64 {
-        let id = l.lay.unwrap_or(0);
-        if id == 0 || valid_layers.contains(&id) {
+    let hidden_layers: HashSet<LayerId> =
+        d.layers.iter().filter(|l| l.hidden).map(|l| l.id).collect();
+    let locked_layers: HashSet<LayerId> =
+        d.layers.iter().filter(|l| l.locked).map(|l| l.id).collect();
+    let valid_layers: HashSet<LayerId> = d.layers.iter().map(|l| l.id).collect();
+    let layer_of = |l: &LoopData| -> LayerId {
+        let id = l.lay.unwrap_or(LayerId::FIRST);
+        if id == LayerId::FIRST || valid_layers.contains(&id) {
             id
         } else {
-            0
+            LayerId::FIRST
         }
     };
 
@@ -310,7 +313,7 @@ fn rows_for(d: &ProjectData, units: &[Vec<u64>]) -> Vec<Row> {
                 let n = numbered.get(&unit[0]).copied().unwrap_or(0).max(1);
                 (rk, k.clone(), format!("{k} {n}"))
             };
-            let mut lay_ids: Vec<i64> = loops.iter().map(|l| layer_of(l)).collect();
+            let mut lay_ids: Vec<LayerId> = loops.iter().map(|l| layer_of(l)).collect();
             lay_ids.sort_unstable();
             lay_ids.dedup();
             let layer = match lay_ids.as_slice() {
@@ -363,7 +366,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
             continue;
         };
         let instance_count = insts.len();
-        let ops: Vec<i64> = d
+        let ops: Vec<OperationId> = d
             .ops
             .iter()
             .filter(|o| p.loops.iter().any(|l| d.op_cuts(o, l)))
@@ -379,7 +382,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
                 "Part · {n} instances",
             ),
             row_kind: RowKind::Part,
-            layer: LayerRef::Single(0),
+            layer: LayerRef::Single(LayerId::FIRST),
             hidden: insts.iter().all(|i| i.hide),
             locked: insts.iter().all(|i| i.lock),
             layer_hidden: false,
@@ -403,7 +406,7 @@ fn part_rows(d: &ProjectData) -> Vec<Row> {
                 named: !i.name.trim().is_empty(),
                 kind: tr("Instance").to_string(),
                 row_kind: RowKind::PartInstance,
-                layer: LayerRef::Single(0),
+                layer: LayerRef::Single(LayerId::FIRST),
                 hidden: i.hide,
                 locked: i.lock,
                 layer_hidden: false,
@@ -427,8 +430,8 @@ fn words_match(hay: &str, words: &[String]) -> bool {
 fn row_matches_with(
     row: &Row,
     words: &[String],
-    op_names: &HashMap<i64, String>,
-    layer_names: &HashMap<i64, String>,
+    op_names: &HashMap<OperationId, String>,
+    layer_names: &HashMap<LayerId, String>,
     loop_import_names: &HashMap<u64, String>,
 ) -> bool {
     if words.is_empty() {
@@ -474,8 +477,9 @@ pub fn row_matches(d: &ProjectData, row: &Row, query: &str) -> bool {
     if words.is_empty() {
         return true;
     }
-    let op_names: HashMap<i64, String> = d.ops.iter().map(|o| (o.id, operation_name(o))).collect();
-    let layer_names: HashMap<i64, String> =
+    let op_names: HashMap<OperationId, String> =
+        d.ops.iter().map(|o| (o.id, operation_name(o))).collect();
+    let layer_names: HashMap<LayerId, String> =
         d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
     let import_names: HashMap<i64, &str> = d
         .groups
@@ -501,13 +505,13 @@ pub fn row_matches(d: &ProjectData, row: &Row, query: &str) -> bool {
 /// Document-derived data reused when the query or expansion state changes.
 pub struct ObjectIndex {
     pub rows: Arc<[Row]>,
-    pub op_names: HashMap<i64, String>,
-    pub layer_names: HashMap<i64, String>,
+    pub op_names: HashMap<OperationId, String>,
+    pub layer_names: HashMap<LayerId, String>,
     pub object_count: usize,
-    layers: Vec<(Layer, Vec<i64>)>,
-    active_layer: i64,
+    layers: Vec<(Layer, Vec<OperationId>)>,
+    active_layer: LayerId,
     loop_import_names: HashMap<u64, String>,
-    by_layer: HashMap<i64, Vec<usize>>,
+    by_layer: HashMap<LayerId, Vec<usize>>,
     mixed: Vec<usize>,
     part_indices: Vec<usize>,
     hidden_objects: usize,
@@ -560,7 +564,7 @@ impl ObjectIndex {
         let active_layer = if all_layers.iter().any(|l| l.id == d.active_layer) {
             d.active_layer
         } else {
-            0
+            LayerId::FIRST
         };
         let any_layer_hidden = all_layers.iter().any(|l| l.hidden);
         let layers = all_layers
@@ -591,7 +595,7 @@ impl ObjectIndex {
     }
 
     /// Builds the visible hierarchy, auto-expanding matching sections during search.
-    pub fn tree(&self, query: &str, collapsed_layers: &HashSet<i64>) -> Tree {
+    pub fn tree(&self, query: &str, collapsed_layers: &HashSet<LayerId>) -> Tree {
         let Self {
             rows,
             layers,
@@ -749,12 +753,12 @@ impl ObjectIndex {
 }
 
 /// Builds a one-off view of the Objects tree.
-pub fn tree(d: &ProjectData, query: &str, collapsed_layers: &HashSet<i64>) -> Tree {
+pub fn tree(d: &ProjectData, query: &str, collapsed_layers: &HashSet<LayerId>) -> Tree {
     ObjectIndex::new(d).tree(query, collapsed_layers)
 }
 
 /// Number of object units on layer `layer_id` (matching the unified Objects tree).
-pub fn layer_object_count(d: &ProjectData, layer_id: i64) -> usize {
+pub fn layer_object_count(d: &ProjectData, layer_id: LayerId) -> usize {
     rows(d)
         .into_iter()
         .filter(|r| r.part.is_none() && !r.instance && r.layer == LayerRef::Single(layer_id))
@@ -762,11 +766,11 @@ pub fn layer_object_count(d: &ProjectData, layer_id: i64) -> usize {
 }
 
 /// Whether objects can be moved onto this layer.
-pub fn layer_accepts_objects(d: &ProjectData, target: i64) -> bool {
+pub fn layer_accepts_objects(d: &ProjectData, target: LayerId) -> bool {
     d.layers
         .iter()
         .find(|l| l.id == target)
-        .map_or(target == 0, |l| !l.locked && !l.hidden)
+        .map_or(target == LayerId::FIRST, |l| !l.locked && !l.hidden)
 }
 
 /// Resolves all source objects of a whole-unit layer move. Hidden geometry and locked objects,
@@ -791,7 +795,7 @@ pub fn layer_move_sources(d: &ProjectData, shapes: &[u64]) -> Option<HashSet<u64
 }
 
 /// Validates the sources and destination of a whole-unit layer move.
-pub(crate) fn layer_move(d: &ProjectData, shapes: &[u64], target: i64) -> Option<HashSet<u64>> {
+pub(crate) fn layer_move(d: &ProjectData, shapes: &[u64], target: LayerId) -> Option<HashSet<u64>> {
     if !layer_accepts_objects(d, target) {
         return None;
     }
@@ -799,11 +803,11 @@ pub(crate) fn layer_move(d: &ProjectData, shapes: &[u64], target: i64) -> Option
 }
 
 /// Moves whole selection units onto an available layer. Returns whether any shape moved.
-pub fn move_to_layer(d: &mut ProjectData, shapes: &[u64], layer_id: i64) -> bool {
+pub fn move_to_layer(d: &mut ProjectData, shapes: &[u64], layer_id: LayerId) -> bool {
     let Some(unit) = layer_move(d, shapes, layer_id) else {
         return false;
     };
-    let lay = (layer_id != 0).then_some(layer_id);
+    let lay = (layer_id != LayerId::FIRST).then_some(layer_id);
     let mut changed = false;
     for l in &mut d.loops {
         if unit.contains(&l.id) && l.lay != lay {
@@ -815,7 +819,10 @@ pub fn move_to_layer(d: &mut ProjectData, shapes: &[u64], layer_id: i64) -> bool
 }
 
 /// Operation membership changes, counted per machinable shape including expanded copies.
-pub fn assignment_changes(before: &ProjectData, after: &ProjectData) -> Vec<(i64, usize, usize)> {
+pub fn assignment_changes(
+    before: &ProjectData,
+    after: &ProjectData,
+) -> Vec<(OperationId, usize, usize)> {
     if before
         .ops
         .iter()
@@ -860,7 +867,7 @@ pub fn assignment_changes(before: &ProjectData, after: &ProjectData) -> Vec<(i64
 }
 
 /// Selects all visible objects on `layer_id`, expanding to whole selection units and skipping hidden units.
-pub fn select_layer(d: &ProjectData, layer_id: i64) -> BTreeSet<u64> {
+pub fn select_layer(d: &ProjectData, layer_id: LayerId) -> BTreeSet<u64> {
     let mut out = BTreeSet::new();
     for row in rows(d) {
         if row.part.is_some() || row.instance || row.hidden || row.layer_hidden {
@@ -878,10 +885,10 @@ pub fn select_layer(d: &ProjectData, layer_id: i64) -> BTreeSet<u64> {
 }
 
 /// Deleting a layer relocates its contents to the first layer, so their locks apply here too.
-pub fn can_delete_layer(d: &ProjectData, layer_id: i64) -> bool {
-    layer_id != 0
+pub fn can_delete_layer(d: &ProjectData, layer_id: LayerId) -> bool {
+    layer_id != LayerId::FIRST
         && d.layers.iter().any(|l| l.id == layer_id && !l.locked)
-        && !d.layer_locked(0)
+        && !d.layer_locked(LayerId::FIRST)
         && d.loops
             .iter()
             .chain(d.parts.iter().flat_map(|p| &p.loops))
@@ -891,7 +898,7 @@ pub fn can_delete_layer(d: &ProjectData, layer_id: i64) -> bool {
 
 /// Deletes layer `layer_id` (refusing Layer 0), moving its shapes to Layer 0, cleaning layer-based operations,
 /// and updating `active_layer` if needed. Returns `true` when the layer was removed.
-pub fn delete_layer(d: &mut ProjectData, layer_id: i64) -> bool {
+pub fn delete_layer(d: &mut ProjectData, layer_id: LayerId) -> bool {
     can_delete_layer(d, layer_id) && d.remove_layer(layer_id)
 }
 
@@ -1105,10 +1112,10 @@ mod tests {
     fn project() -> ProjectData {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
-            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
-            shapes::new_circle([10.0, 10.0], 2.0, 0),
-            shapes::new_circle([90.0, 10.0], 2.0, 0),
-            shapes::new_point([50.0, 30.0], 0),
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, None),
+            shapes::new_circle([10.0, 10.0], 2.0, None),
+            shapes::new_circle([90.0, 10.0], 2.0, None),
+            shapes::new_point([50.0, 30.0], None),
         ];
         crate::ids::normalize(&mut d);
         d
@@ -1191,7 +1198,7 @@ mod tests {
         let first = vec![d.loops[0].id];
         set_name(&mut d, &first, "Outer edge");
         crate::shapes::add_operation(&mut d, &[first[0]].into_iter().collect(), OpKind::Outside);
-        let id = d.act;
+        let id = d.act.unwrap();
         let lay = d.add_layer("Hardware");
         d.loops[1].lay = Some(lay);
         let r = rows(&d);
@@ -1244,12 +1251,12 @@ mod tests {
         d.loops[1].lay = Some(cut);
         d.loops[2].lay = Some(cut);
 
-        let collapsed: HashSet<i64> = [0].into_iter().collect();
+        let collapsed: HashSet<LayerId> = [LayerId::FIRST].into_iter().collect();
         let t = tree(&d, "", &collapsed);
         // Layer 1 (collapsed, 2 shapes), Cut (expanded, active, 2 shapes + 2 object items)
         assert_eq!(t.items.len(), 4);
         assert!(
-            matches!(&t.items[0], TreeItem::Layer { layer, total_count: 2, shown_count: 2, expanded: false, active: false, .. } if layer.id == 0)
+            matches!(&t.items[0], TreeItem::Layer { layer, total_count: 2, shown_count: 2, expanded: false, active: false, .. } if layer.id == LayerId::FIRST)
         );
         assert!(
             matches!(&t.items[1], TreeItem::Layer { layer, total_count: 2, shown_count: 2, expanded: true, active: true, .. } if layer.id == cut)
@@ -1261,7 +1268,7 @@ mod tests {
         let s = tree(&d, "rect", &collapsed);
         assert_eq!(s.items.len(), 2);
         assert!(
-            matches!(&s.items[0], TreeItem::Layer { layer, total_count: 2, shown_count: 1, expanded: true, .. } if layer.id == 0)
+            matches!(&s.items[0], TreeItem::Layer { layer, total_count: 2, shown_count: 1, expanded: true, .. } if layer.id == LayerId::FIRST)
         );
         assert!(matches!(s.items[1], TreeItem::Object { row_index: 0 }));
         assert_eq!(s.matched_rows, vec![0]);
@@ -1285,7 +1292,7 @@ mod tests {
         d.loops[2].lay = Some(lay);
 
         let r = rows(&d);
-        assert_eq!(r[1].layer, LayerRef::Mixed(vec![0, lay]));
+        assert_eq!(r[1].layer, LayerRef::Mixed(vec![LayerId::FIRST, lay]));
         assert!(
             row_matches(&d, &r[1], "Two"),
             "search finds every layer of a mixed group"
@@ -1332,10 +1339,13 @@ mod tests {
             "selects visible group unit and skips hidden shape"
         );
 
-        assert!(!delete_layer(&mut d, 0), "Layer 0 cannot be deleted");
+        assert!(
+            !delete_layer(&mut d, LayerId::FIRST),
+            "Layer 0 cannot be deleted"
+        );
         d.active_layer = lay;
         assert!(delete_layer(&mut d, lay));
-        assert_eq!(d.active_layer, 0);
+        assert_eq!(d.active_layer, LayerId::FIRST);
         assert!(d.loops.iter().all(|l| l.lay.is_none()));
     }
 }

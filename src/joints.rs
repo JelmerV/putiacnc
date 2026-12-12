@@ -5,6 +5,7 @@
 //! from the corner, so the corner itself is reached.
 use crate::clip::{self, BoolKind, Path};
 use crate::i18n::{tr, tr_f};
+use crate::ids::OperationId;
 use crate::model::{FingerSpec, LoopData};
 use crate::shapes::S;
 
@@ -68,7 +69,7 @@ pub fn dogbones(
     loops: &[&LoopData],
     tool_dia: f64,
     cut: Cut,
-    op: i64,
+    op: Option<OperationId>,
 ) -> Option<(Vec<LoopData>, usize)> {
     reliefs(loops, tool_dia, cut, op, Relief::Dogbone)
 }
@@ -88,7 +89,7 @@ pub fn reliefs(
     loops: &[&LoopData],
     tool_dia: f64,
     cut: Cut,
-    op: i64,
+    op: Option<OperationId>,
     style: Relief,
 ) -> Option<(Vec<LoopData>, usize)> {
     reliefs_with_undercut(loops, tool_dia, cut, op, style, 0.0)
@@ -107,7 +108,7 @@ pub fn reliefs_with_undercut(
     loops: &[&LoopData],
     tool_dia: f64,
     cut: Cut,
-    op: i64,
+    op: Option<OperationId>,
     style: Relief,
     undercut: f64,
 ) -> Option<(Vec<LoopData>, usize)> {
@@ -213,9 +214,9 @@ pub fn reliefs_with_undercut(
     );
     let memberships = loops
         .first()
-        .filter(|l| l.uses_operation(op))
+        .filter(|l| op.is_some_and(|id| l.uses_operation(id)))
         .map(|l| l.ops.clone())
-        .unwrap_or_else(|| if op == 0 { vec![] } else { vec![op] });
+        .unwrap_or_else(|| op.into_iter().collect());
     let out: Vec<LoopData> = res
         .into_iter()
         .filter(|p| p.len() >= 3)
@@ -385,7 +386,11 @@ impl Edge {
 /// The shapes of the rectangle `bx` with fingers cut as `spec` says (and dogbones if it asks): the outline, or the pieces the dogbones
 /// leave of it, each remembering `spec` so that `refit` can cut them again. `None` when the fingers do not fit. The second value is the
 /// number of dogbones.
-pub fn make_fingers(bx: [f64; 4], spec: &FingerSpec, op: i64) -> Option<(Vec<LoopData>, usize)> {
+pub fn make_fingers(
+    bx: [f64; 4],
+    spec: &FingerSpec,
+    op: Option<OperationId>,
+) -> Option<(Vec<LoopData>, usize)> {
     let edges = spec.edges.map(Edge::from_code);
     let pts = finger_outline(
         bx,
@@ -1008,8 +1013,8 @@ mod tests {
 
     #[test]
     fn a_square_pocket_gets_four_reliefs_that_reach_the_corners() {
-        let sq = new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0);
-        let (out, n) = dogbones(&[&sq], 3.0, Cut::Inside, 0).unwrap();
+        let sq = new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None);
+        let (out, n) = dogbones(&[&sq], 3.0, Cut::Inside, None).unwrap();
         assert_eq!(n, 4);
         assert_eq!(out.len(), 1);
         // each relief adds a little to the area, and the shape stays inside a box a cutter radius larger on each side
@@ -1037,15 +1042,15 @@ mod tests {
 
     #[test]
     fn an_undercut_stops_the_relief_short_of_the_corner_for_a_press_fit() {
-        let sq = new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0);
+        let sq = new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None);
         let r = 1.5;
         let full =
-            reliefs_with_undercut(&[&sq], 3.0, Cut::Inside, 0, Relief::Dogbone, 0.0).unwrap();
+            reliefs_with_undercut(&[&sq], 3.0, Cut::Inside, None, Relief::Dogbone, 0.0).unwrap();
         let under =
-            reliefs_with_undercut(&[&sq], 3.0, Cut::Inside, 0, Relief::Dogbone, 0.2).unwrap();
+            reliefs_with_undercut(&[&sq], 3.0, Cut::Inside, None, Relief::Dogbone, 0.2).unwrap();
         assert_eq!(
             full.0,
-            dogbones(&[&sq], 3.0, Cut::Inside, 0).unwrap().0,
+            dogbones(&[&sq], 3.0, Cut::Inside, None).unwrap().0,
             "no undercut is the plain dogbone"
         );
         assert_eq!(under.1, 4);
@@ -1058,14 +1063,14 @@ mod tests {
         assert!((b[0] - expect).abs() < 0.02, "{} vs {expect}", b[0]);
         // a huge undercut is held back: there is always a notch left for the cutter to enter
         let most =
-            reliefs_with_undercut(&[&sq], 3.0, Cut::Inside, 0, Relief::Dogbone, 50.0).unwrap();
+            reliefs_with_undercut(&[&sq], 3.0, Cut::Inside, None, Relief::Dogbone, 50.0).unwrap();
         assert!(area_mm2(&most.0) > 400.0 + 0.01 && area_mm2(&most.0) < au);
         assert!((max_undercut(3.0) - 0.8 * 1.5 * (2.0_f64.sqrt() - 1.0)).abs() < 1e-12);
         // T-bones take it too: a shorter slot into the long wall
-        let r_ = new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 0);
-        let (tf, _) = reliefs(&[&r_], 3.0, Cut::Inside, 0, Relief::TBone).unwrap();
+        let r_ = new_rect([0.0, 0.0], [40.0, 20.0], 0.0, None);
+        let (tf, _) = reliefs(&[&r_], 3.0, Cut::Inside, None, Relief::TBone).unwrap();
         let (tu, _) =
-            reliefs_with_undercut(&[&r_], 3.0, Cut::Inside, 0, Relief::TBone, 0.3).unwrap();
+            reliefs_with_undercut(&[&r_], 3.0, Cut::Inside, None, Relief::TBone, 0.3).unwrap();
         assert!(area_mm2(&tu) < area_mm2(&tf) && area_mm2(&tu) > 800.0);
     }
 
@@ -1086,10 +1091,10 @@ mod tests {
                 undercut: None,
                 ..spec.clone()
             },
-            0,
+            None,
         )
         .unwrap();
-        let (under, m) = make_fingers([0.0, 0.0, 100.0, 50.0], &spec, 0).unwrap();
+        let (under, m) = make_fingers([0.0, 0.0, 100.0, 50.0], &spec, None).unwrap();
         assert_eq!(n, m);
         assert!(
             area_mm2(&under) > area_mm2(&full),
@@ -1122,10 +1127,10 @@ mod tests {
                 [0.0, 30.0],
             ],
             true,
-            0,
+            None,
         )
         .unwrap();
-        let (out, n) = dogbones(&[&plate], 3.0, Cut::Outside, 0).unwrap();
+        let (out, n) = dogbones(&[&plate], 3.0, Cut::Outside, None).unwrap();
         assert_eq!(n, 2, "the two corners at the bottom of the notch");
         // material is taken out of the plate
         assert!(
@@ -1134,37 +1139,37 @@ mod tests {
             area_mm2(&out)
         );
         // cut inside (a pocket of this shape) the same corners are the outer ones: six corners of the outline are convex
-        let (_, m) = dogbones(&[&plate], 3.0, Cut::Inside, 0).unwrap();
+        let (_, m) = dogbones(&[&plate], 3.0, Cut::Inside, None).unwrap();
         assert_eq!(m, 6);
     }
 
     #[test]
     fn holes_inside_a_pocket_count_from_the_region_not_the_shape() {
-        let outer = new_rect([0.0, 0.0], [40.0, 40.0], 0.0, 0);
-        let island = new_rect([15.0, 15.0], [25.0, 25.0], 0.0, 0);
+        let outer = new_rect([0.0, 0.0], [40.0, 40.0], 0.0, None);
+        let island = new_rect([15.0, 15.0], [25.0, 25.0], 0.0, None);
         // an island in a pocket: its corners point into the pocket, so only the four outer corners are inside corners
-        let (out, n) = dogbones(&[&outer, &island], 3.0, Cut::Inside, 0).unwrap();
+        let (out, n) = dogbones(&[&outer, &island], 3.0, Cut::Inside, None).unwrap();
         assert_eq!(n, 4);
         assert_eq!(out.len(), 2, "the pocket and the island");
         // a hole in a part, cut around: the hole's corners are the part's reflex corners
-        let (_, m) = dogbones(&[&outer, &island], 3.0, Cut::Outside, 0).unwrap();
+        let (_, m) = dogbones(&[&outer, &island], 3.0, Cut::Outside, None).unwrap();
         assert_eq!(m, 4);
     }
 
     #[test]
     fn round_shapes_obtuse_corners_and_bad_sizes_get_nothing() {
-        let circle = crate::shapes::new_ellipse([10.0, 10.0], [30.0, 30.0], 0);
-        assert!(dogbones(&[&circle], 3.0, Cut::Inside, 0).is_none());
+        let circle = crate::shapes::new_ellipse([10.0, 10.0], [30.0, 30.0], None);
+        assert!(dogbones(&[&circle], 3.0, Cut::Inside, None).is_none());
         // a hexagon's 120 degree corners still need a relief for a nut to go in; the 150 degree corners of a 12-sided shape do not
-        let hex = crate::shapes::new_polygon([0.0, 0.0], 10.0, 0.0, 6, None, 0).unwrap();
-        assert_eq!(dogbones(&[&hex], 3.0, Cut::Inside, 0).unwrap().1, 6);
-        let dodecagon = crate::shapes::new_polygon([0.0, 0.0], 10.0, 0.0, 12, None, 0).unwrap();
-        assert!(dogbones(&[&dodecagon], 3.0, Cut::Inside, 0).is_none());
-        let sq = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
-        assert!(dogbones(&[&sq], 0.0, Cut::Inside, 0).is_none());
-        assert!(dogbones(&[], 3.0, Cut::Inside, 0).is_none());
-        let line = crate::shapes::new_poly(&[[0.0, 0.0], [5.0, 5.0]], false, 0).unwrap();
-        assert!(dogbones(&[&line], 3.0, Cut::Inside, 0).is_none());
+        let hex = crate::shapes::new_polygon([0.0, 0.0], 10.0, 0.0, 6, None, None).unwrap();
+        assert_eq!(dogbones(&[&hex], 3.0, Cut::Inside, None).unwrap().1, 6);
+        let dodecagon = crate::shapes::new_polygon([0.0, 0.0], 10.0, 0.0, 12, None, None).unwrap();
+        assert!(dogbones(&[&dodecagon], 3.0, Cut::Inside, None).is_none());
+        let sq = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None);
+        assert!(dogbones(&[&sq], 0.0, Cut::Inside, None).is_none());
+        assert!(dogbones(&[], 3.0, Cut::Inside, None).is_none());
+        let line = crate::shapes::new_poly(&[[0.0, 0.0], [5.0, 5.0]], false, None).unwrap();
+        assert!(dogbones(&[&line], 3.0, Cut::Inside, None).is_none());
     }
 
     #[test]
@@ -1443,8 +1448,8 @@ mod tests {
 
     #[test]
     fn a_tbone_goes_into_the_longer_wall_only() {
-        let r = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, 0);
-        let (out, n) = reliefs(&[&r], 3.0, Cut::Inside, 0, Relief::TBone).unwrap();
+        let r = new_rect([10.0, 10.0], [40.0, 30.0], 0.0, None);
+        let (out, n) = reliefs(&[&r], 3.0, Cut::Inside, None, Relief::TBone).unwrap();
         assert_eq!(n, 4);
         let b = bbox(&out[0]).unwrap();
         // the long walls (bottom and top) are cut into by about a radius; the short ones are not
@@ -1457,9 +1462,9 @@ mod tests {
             "{b:?}"
         );
         // a hexagon's corners are not right angles: it gets dogbones instead
-        let hex = crate::shapes::new_polygon([0.0, 0.0], 10.0, 0.0, 6, None, 0).unwrap();
+        let hex = crate::shapes::new_polygon([0.0, 0.0], 10.0, 0.0, 6, None, None).unwrap();
         assert_eq!(
-            reliefs(&[&hex], 3.0, Cut::Inside, 0, Relief::TBone)
+            reliefs(&[&hex], 3.0, Cut::Inside, None, Relief::TBone)
                 .unwrap()
                 .1,
             6

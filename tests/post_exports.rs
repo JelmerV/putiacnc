@@ -111,7 +111,7 @@ fn whole_and_split_exports_obey_the_posts_annotation_style() {
                 [30.0, 40.0],
                 [50.0, 50.0],
                 0.0,
-                0,
+                None,
             ));
             patiocnc_core::ids::normalize(&mut inlay);
             let inlay_sel: std::collections::BTreeSet<u64> =

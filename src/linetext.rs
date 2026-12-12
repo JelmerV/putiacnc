@@ -1,6 +1,7 @@
 //! Single-line text: letters drawn as open strokes (the Hershey fonts) instead of outlines, so that a pen
 //! or an engraving bit follows each letter's centre line. The fonts are small text files in `fonts/hershey`.
 use crate::i18n::tr;
+use crate::ids::OperationId;
 use crate::model::LoopData;
 use crate::shapes::{new_poly, S};
 use crate::text::{bend, Align, Flow, TextStyle};
@@ -276,7 +277,7 @@ pub fn line_text_loops(
     text: &str,
     style: TextStyle,
     origin: [f64; 2],
-    op: i64,
+    op: Option<OperationId>,
 ) -> Result<Vec<LoopData>, String> {
     let f =
         font(id).ok_or_else(|| tr(tr("This single-line font is not available.")).to_string())?;
@@ -451,7 +452,7 @@ mod tests {
                 "Hello, World! 0123456789 àèìòù",
                 st(10.0),
                 [0.0, 0.0],
-                1,
+                OperationId::from_wire(1),
             )
             .unwrap();
             assert!(!ls.is_empty());
@@ -461,7 +462,14 @@ mod tests {
 
     #[test]
     fn letters_are_open_strokes_as_tall_as_asked() {
-        let ls = line_text_loops("futural", "H", st(10.0), [5.0, 7.0], 1).unwrap();
+        let ls = line_text_loops(
+            "futural",
+            "H",
+            st(10.0),
+            [5.0, 7.0],
+            OperationId::from_wire(1),
+        )
+        .unwrap();
         assert_eq!(ls.len(), 3);
         assert!(ls.iter().all(|l| l.c == 0));
         let b = bb(&ls);
@@ -470,7 +478,14 @@ mod tests {
             "{b:?}"
         );
         // a round letter's stroke closes on itself
-        let o = line_text_loops("futural", "o", st(10.0), [0.0, 0.0], 1).unwrap();
+        let o = line_text_loops(
+            "futural",
+            "o",
+            st(10.0),
+            [0.0, 0.0],
+            OperationId::from_wire(1),
+        )
+        .unwrap();
         assert_eq!(o.len(), 1);
         assert_eq!(o[0].c, 1);
     }
@@ -478,7 +493,9 @@ mod tests {
     #[test]
     fn alignment_spacing_and_lines() {
         let w = |s: TextStyle, t: &str| {
-            let b = bb(&line_text_loops("futural", t, s, [0.0, 0.0], 1).unwrap());
+            let b = bb(
+                &line_text_loops("futural", t, s, [0.0, 0.0], OperationId::from_wire(1)).unwrap(),
+            );
             b[2] - b[0]
         };
         let mut s = st(10.0);
@@ -487,9 +504,18 @@ mod tests {
         assert!((w(s, "HH") - plain - 2.0).abs() < 1e-6);
         let mut c = st(10.0);
         c.align = Align::Center;
-        let b = bb(&line_text_loops("futural", "HH", c, [0.0, 0.0], 1).unwrap());
+        let b = bb(
+            &line_text_loops("futural", "HH", c, [0.0, 0.0], OperationId::from_wire(1)).unwrap(),
+        );
         assert!((b[0] + b[2]).abs() < 2.0, "{b:?}");
-        let two = bb(&line_text_loops("futural", "H\nH", st(10.0), [0.0, 0.0], 1).unwrap());
+        let two = bb(&line_text_loops(
+            "futural",
+            "H\nH",
+            st(10.0),
+            [0.0, 0.0],
+            OperationId::from_wire(1),
+        )
+        .unwrap());
         assert!(two[1] < -15.0);
     }
 
@@ -520,7 +546,14 @@ mod tests {
         s.flow = Flow::ArcTop;
         s.radius_mm = 40.0;
         s.align = Align::Center;
-        let ls = line_text_loops("rowmans", "ARC TEXT", s, [0.0, 40.0], 1).unwrap();
+        let ls = line_text_loops(
+            "rowmans",
+            "ARC TEXT",
+            s,
+            [0.0, 40.0],
+            OperationId::from_wire(1),
+        )
+        .unwrap();
         // centre of the circle is (0, 0); the letters stay between the baseline circle and the cap height
         for l in &ls {
             for p in l.pts.chunks(2) {
@@ -530,7 +563,9 @@ mod tests {
         }
         let mut v = st(8.0);
         v.flow = Flow::Vertical;
-        let b = bb(&line_text_loops("futural", "ABC", v, [0.0, 0.0], 1).unwrap());
+        let b = bb(
+            &line_text_loops("futural", "ABC", v, [0.0, 0.0], OperationId::from_wire(1)).unwrap(),
+        );
         assert!(b[3] - b[1] > 20.0 && b[2] - b[0] < 10.0);
     }
 
@@ -539,11 +574,13 @@ mod tests {
         let mut s = st(10.0);
         s.shadow = [1.0, -1.0];
         assert_eq!(
-            line_text_loops("futural", "H", s, [0.0, 0.0], 1)
+            line_text_loops("futural", "H", s, [0.0, 0.0], OperationId::from_wire(1))
                 .unwrap()
                 .len(),
             6
         );
-        assert!(line_text_loops("nope", "H", st(10.0), [0.0, 0.0], 1).is_err());
+        assert!(
+            line_text_loops("nope", "H", st(10.0), [0.0, 0.0], OperationId::from_wire(1)).is_err()
+        );
     }
 }

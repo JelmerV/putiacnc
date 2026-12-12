@@ -769,10 +769,14 @@ mod tests {
         f.data.tools.push(t2);
         let other = "t2".to_string();
         let mut o2 = f.data.ops[0].clone();
-        o2.id = 99;
+        o2.id = crate::ids::OperationId::from_wire(99).unwrap();
         o2.p.tool = other;
         f.data.ops.push(o2);
-        f.data.loops.last_mut().unwrap().set_operation(99);
+        f.data
+            .loops
+            .last_mut()
+            .unwrap()
+            .set_operation(crate::ids::OperationId::from_wire(99));
         let out = generate(&f.data, Units::Metric).unwrap();
         let t = describe(&f.data, &out, Units::Metric, false)
             .into_iter()

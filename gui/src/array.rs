@@ -635,7 +635,7 @@ mod tests {
         });
         a.edit(None, |d| {
             d.loops
-                .push(shapes::new_rect([0.0, 0.0], [10.0, 4.0], 0.0, 0));
+                .push(shapes::new_rect([0.0, 0.0], [10.0, 4.0], 0.0, None));
         });
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);
@@ -714,7 +714,7 @@ mod tests {
         let mut a = app_with_rect();
         // an L-shaped open path: 100 along X, then 100 up
         let mut l =
-            shapes::new_poly(&[[0.0, 50.0], [100.0, 50.0], [100.0, 150.0]], false, 0).unwrap();
+            shapes::new_poly(&[[0.0, 50.0], [100.0, 50.0], [100.0, 150.0]], false, None).unwrap();
         a.edit(None, |d| {
             l.id = patiocnc_core::ids::fresh(d);
         });

@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn corners_midpoints_and_centres() {
-        let r = new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 0);
+        let r = new_rect([10.0, 10.0], [50.0, 30.0], 0.0, None);
         let l = vec![r];
         let h = find(&l, &[], ST, [10.3, 10.2], 1.0).unwrap();
         assert_eq!((h.kind, h.p), (Kind::Corner, [10.0, 10.0]));
@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn circles_snap_to_centre_and_quadrants_only() {
-        let c = new_ellipse([0.0, 0.0], [40.0, 40.0], 0);
+        let c = new_ellipse([0.0, 0.0], [40.0, 40.0], None);
         let l = vec![c];
         let h = find(&l, &[], ST, [20.2, 19.8], 1.0).unwrap();
         assert_eq!((h.kind, h.p), (Kind::Centre, [20.0, 20.0]));
@@ -308,7 +308,7 @@ mod tests {
                 [50.0 + 20.0 * t.cos(), 50.0 + 20.0 * t.sin()]
             })
             .collect();
-        let l = vec![new_poly(&p, true, 0).unwrap()];
+        let l = vec![new_poly(&p, true, None).unwrap()];
         assert!(
             find(&l, &[], ST, [70.0, 50.0], 1.0).is_none(),
             "{:?}",
@@ -326,7 +326,7 @@ mod tests {
                 [100.0 + 20.0 * t.cos(), 100.0 + 20.0 * t.sin()]
             })
             .collect();
-        let l = vec![new_poly(&hx, true, 0).unwrap()];
+        let l = vec![new_poly(&hx, true, None).unwrap()];
         assert_eq!(
             find(&l, &[], ST, [120.2, 100.1], 1.0).unwrap().kind,
             Kind::Corner
@@ -335,8 +335,8 @@ mod tests {
 
     #[test]
     fn crossings_and_skipping() {
-        let a = new_poly(&[[0.0, 50.0], [100.0, 50.0]], false, 0).unwrap();
-        let b = new_poly(&[[40.0, 0.0], [60.0, 90.0]], false, 0).unwrap();
+        let a = new_poly(&[[0.0, 50.0], [100.0, 50.0]], false, None).unwrap();
+        let b = new_poly(&[[40.0, 0.0], [60.0, 90.0]], false, None).unwrap();
         let l = vec![a, b];
         let h = find(&l, &[], ST, [51.3, 50.3], 1.0).unwrap();
         assert_eq!(h.kind, Kind::Crossing);

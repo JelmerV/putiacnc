@@ -1,6 +1,7 @@
 //! Mirror-copy (three-step workflow, phase 6): the copy of a shape is cut as the mirror image of the original. The original and the
 //! copy are each generated alone; the points the tool cuts through are compared across the mirror line, and the material each leaves
 //! in the simulation is compared too.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Operation, ProjectData, TabPt};
 use patiocnc_core::{generate, shapes, sim::Sim, verify, Output, Units};
 use std::collections::BTreeSet;
@@ -28,11 +29,11 @@ fn project(left_right: bool) -> ProjectData {
     p.tabs = true;
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.oid = 1;
-    d.act = 1;
+    d.act = OperationId::from_wire(1);
     d.loops.push(
         shapes::new_poly(
             &[
@@ -44,7 +45,7 @@ fn project(left_right: bool) -> ProjectData {
                 [10.0, 45.0],
             ],
             true,
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap(),
     );

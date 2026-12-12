@@ -88,7 +88,7 @@ pub(super) fn evaluate(
                     angle,
                     o.point_count.round() as usize,
                     o.point_sweep,
-                    0,
+                    None,
                 ),
                 DrawKind::Polygon => {
                     let inner = if o.poly_star {
@@ -96,13 +96,13 @@ pub(super) fn evaluate(
                     } else {
                         None
                     };
-                    shapes::new_polygon(start, r, angle, o.poly_sides.round() as usize, inner, 0)
+                    shapes::new_polygon(start, r, angle, o.poly_sides.round() as usize, inner, None)
                         .into_iter()
                         .collect()
                 }
                 _ => {
                     if r > 0.01 {
-                        vec![shapes::new_circle(start, r, 0)]
+                        vec![shapes::new_circle(start, r, None)]
                     } else {
                         vec![]
                     }
@@ -152,7 +152,7 @@ pub(super) fn evaluate(
                     if collapsed {
                         vec![]
                     } else {
-                        shapes::point_grid(a, b, cols, rows, 0)
+                        shapes::point_grid(a, b, cols, rows, None)
                     }
                 };
                 let mut loops = grid(a, b);
@@ -186,9 +186,9 @@ pub(super) fn evaluate(
             }
             let loops = if w > 0.01 && h > 0.01 {
                 vec![if kind == DrawKind::Rect {
-                    shapes::new_rect(a, b, o.rect_radius, 0)
+                    shapes::new_rect(a, b, o.rect_radius, None)
                 } else {
-                    shapes::new_ellipse(a, b, 0)
+                    shapes::new_ellipse(a, b, None)
                 }]
             } else {
                 vec![]
@@ -471,8 +471,8 @@ mod guide_tests {
         let mut app = App::new(None);
         app.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0),
-                shapes::new_rect([30.0, 0.0], [40.0, 10.0], 0.0, 0),
+                shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None),
+                shapes::new_rect([30.0, 0.0], [40.0, 10.0], 0.0, None),
             ]
         });
         let first = app.doc.data().loops[0].id;

@@ -547,10 +547,13 @@ mod tests {
         let mut a = App::new(None);
         a.set_up(|d| {
             // shapes made in operation 1 need that operation to stay in it
-            if loops.iter().any(|l| l.uses_operation(1)) {
+            if loops
+                .iter()
+                .any(|l| l.uses_operation(patiocnc_core::ids::OperationId::from_wire(1).unwrap()))
+            {
                 d.ops = vec![patiocnc_core::model::Operation {
                     name: String::new(),
-                    id: 1,
+                    id: patiocnc_core::ids::OperationId::from_wire(1).unwrap(),
                     p: shapes::default_op_params(""),
                 }];
                 d.oid = 1;
@@ -564,12 +567,25 @@ mod tests {
 
     #[test]
     fn button_condition_and_apply() {
-        let mut a = app_with(vec![shapes::new_circle([5.0, 5.0], 3.0, 1)]);
+        let mut a = app_with(vec![shapes::new_circle(
+            [5.0, 5.0],
+            3.0,
+            patiocnc_core::ids::OperationId::from_wire(1),
+        )]);
         assert!(!a.selection_has_corners());
         assert!(a.corner_selection(CornerKind::Fillet, 1.0).is_some());
         let mut a = app_with(vec![
-            shapes::new_circle([5.0, 5.0], 3.0, 1),
-            shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1),
+            shapes::new_circle(
+                [5.0, 5.0],
+                3.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ),
+            shapes::new_rect(
+                [0.0, 0.0],
+                [20.0, 10.0],
+                0.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            ),
         ]);
         assert!(a.selection_has_corners());
         assert!(a.corner_selection(CornerKind::Fillet, 2.0).is_none());
@@ -587,15 +603,27 @@ mod tests {
 
     #[test]
     fn dogbones_replace_the_selected_shapes_and_undo_restores_them() {
-        let mut a = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, 1)]);
+        let mut a = app_with(vec![shapes::new_rect(
+            [0.0, 0.0],
+            [30.0, 20.0],
+            0.0,
+            patiocnc_core::ids::OperationId::from_wire(1),
+        )]);
         let msg = a.dogbone_selection(3.0, false, false).unwrap();
         assert!(msg.starts_with("4 dogbones"), "{msg}");
         assert_eq!(a.doc.data().loops.len(), 1);
         assert!(a.doc.data().loops[0].pts.len() / 2 > 8);
-        assert_eq!(a.doc.data().loops[0].first_operation(), 1);
+        assert_eq!(
+            a.doc.data().loops[0].first_operation(),
+            patiocnc_core::ids::OperationId::from_wire(1)
+        );
         a.do_undo();
         assert_eq!(a.doc.data().loops[0].rc, Some(0.0));
-        let mut a = app_with(vec![shapes::new_circle([5.0, 5.0], 3.0, 1)]);
+        let mut a = app_with(vec![shapes::new_circle(
+            [5.0, 5.0],
+            3.0,
+            patiocnc_core::ids::OperationId::from_wire(1),
+        )]);
         assert!(a
             .dogbone_selection(3.0, false, false)
             .unwrap()
@@ -605,9 +633,19 @@ mod tests {
     #[test]
     fn an_undercut_makes_smaller_dogbones_for_a_press_fit() {
         let bb = |a: &App| shapes::bbox(&a.doc.data().loops[0]).unwrap();
-        let mut full = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, 1)]);
+        let mut full = app_with(vec![shapes::new_rect(
+            [0.0, 0.0],
+            [30.0, 20.0],
+            0.0,
+            patiocnc_core::ids::OperationId::from_wire(1),
+        )]);
         full.dogbone_selection(3.0, false, false);
-        let mut tight = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, 1)]);
+        let mut tight = app_with(vec![shapes::new_rect(
+            [0.0, 0.0],
+            [30.0, 20.0],
+            0.0,
+            patiocnc_core::ids::OperationId::from_wire(1),
+        )]);
         assert!(tight
             .dogbone_selection_with(3.0, false, false, 0.2)
             .unwrap()
@@ -623,7 +661,7 @@ mod tests {
 
     #[test]
     fn the_dogbone_cutter_follows_the_tool_of_the_operation() {
-        let mut a = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, 0)]);
+        let mut a = app_with(vec![shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, None)]);
         // not in an operation: the typed size
         assert_eq!(a.sel_cutter_dia(), None);
         assert_eq!(cutter_dia(true, a.sel_cutter_dia(), 3.175), 3.175);
@@ -656,7 +694,12 @@ mod tests {
     fn rounding_the_corners_of_text_turns_it_into_outlines() {
         use patiocnc_core::model::{ShapeGroup, TextSpec};
         use patiocnc_core::text::{Align, Flow};
-        let mut r = shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1);
+        let mut r = shapes::new_rect(
+            [0.0, 0.0],
+            [20.0, 10.0],
+            0.0,
+            patiocnc_core::ids::OperationId::from_wire(1),
+        );
         r.grp = Some(1);
         let mut a = app_with(vec![r]);
         a.edit(None, |d| {

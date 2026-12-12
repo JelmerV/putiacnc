@@ -23,13 +23,13 @@ fn main() {
         d.stock.w = 200.0;
         d.stock.h = 150.0;
         d.loops
-            .push(shapes::new_rect([41.5, 42.0], [158.5, 116.0], 0.0, 0));
-        d.loops.push(shapes::new_circle([100.0, 79.0], 12.0, 0));
+            .push(shapes::new_rect([41.5, 42.0], [158.5, 116.0], 0.0, None));
+        d.loops.push(shapes::new_circle([100.0, 79.0], 12.0, None));
     } else {
         d.loops
-            .push(shapes::new_rect([15.0, 20.0], [75.0, 70.0], 6.0, 0));
-        d.loops.push(shapes::new_circle([45.0, 45.0], 11.0, 0));
-        d.loops.push(shapes::new_circle([45.0, 45.0], 5.0, 0));
+            .push(shapes::new_rect([15.0, 20.0], [75.0, 70.0], 6.0, None));
+        d.loops.push(shapes::new_circle([45.0, 45.0], 11.0, None));
+        d.loops.push(shapes::new_circle([45.0, 45.0], 5.0, None));
     }
     let refs: Vec<&patiocnc_core::model::LoopData> = d.loops.iter().collect();
     let p = Params {

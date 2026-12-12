@@ -3,6 +3,7 @@
 //! An operation made from a preset (or saved as one) keeps a link to it by name (`OpParams::preset`). `status` says whether the operation
 //! still matches its preset and, when it does not, which settings differ; `reapply` puts the preset's settings back on the operation and
 //! `Preset::capture` under the same name updates the preset from it.
+use crate::ids::OperationId;
 use crate::model::{OpParams, Operation, ProjectData, Tool};
 use crate::opkind::OpKind;
 use serde::{Deserialize, Serialize};
@@ -171,13 +172,13 @@ impl Preset {
         p.preset = Some(self.name.clone());
         Some(p)
     }
-    pub fn apply(&self, d: &mut ProjectData, sel: &BTreeSet<u64>) -> Option<i64> {
+    pub fn apply(&self, d: &mut ProjectData, sel: &BTreeSet<u64>) -> Option<OperationId> {
         let picked = crate::ids::positions(d, sel);
         if !supported(self.params.kind) || picked.is_empty() {
             return None;
         }
         let p = self.settings_for(d)?;
-        let id = d.new_operation_id().get();
+        let id = d.new_operation_id();
         d.ops.push(Operation {
             id,
             name: self.name.clone(),
@@ -186,12 +187,12 @@ impl Preset {
         for i in picked {
             d.loops[i].add_operation(id);
         }
-        d.act = id;
+        d.act = Some(id);
         Some(id)
     }
     /// Puts the preset's settings and cutters back on operation `id`, keeping what belongs to the project (its shapes, tab positions, plug
     /// piece, pause). True when the operation changed.
-    pub fn reapply(&self, d: &mut ProjectData, id: i64) -> bool {
+    pub fn reapply(&self, d: &mut ProjectData, id: OperationId) -> bool {
         let Some(mut p) = self.settings_for(d) else {
             return false;
         };
@@ -258,8 +259,8 @@ mod tests {
         let dia = tool.dia;
         let first = d.loops[0].id;
         let id = preset.apply(&mut d, &BTreeSet::from([first])).unwrap();
-        assert_eq!(id, 151);
-        assert_eq!(d.oid, id);
+        assert_eq!(id, crate::ids::OperationId::from_wire(151).unwrap());
+        assert_eq!(d.oid, id.get());
         assert_eq!(d.ops.len(), count + 1);
         assert_eq!(d.loops.len(), old.len());
         assert!(d.loops[0].uses_operation(id));

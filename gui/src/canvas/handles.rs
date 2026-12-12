@@ -371,8 +371,8 @@ mod tests {
         a.canvas.snap.tol_mm = 1.0;
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, 0),
-                shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0), // the one being moved
+                shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, None),
+                shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None), // the one being moved
             ]
         });
         a.edit(None, |d| {
@@ -423,8 +423,8 @@ mod tests {
         a.canvas.snap.tol_mm = 1.0;
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, 0),
-                shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0),
+                shapes::new_rect([100.0, 100.0], [140.0, 120.0], 0.0, None),
+                shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None),
             ]
         });
         let moving = a.doc.data().loops[1].id;
@@ -517,7 +517,7 @@ mod tests {
         a.canvas.snap.osnap_on = true;
         a.canvas.snap.tol_mm = 1.0;
         a.edit(None, |d| {
-            d.loops = vec![shapes::new_point([150.3, -19.7], 0)]
+            d.loops = vec![shapes::new_point([150.3, -19.7], None)]
         });
         // a free corner lands on the drill point: the marker is true
         let (n, hit) = resized_bbox(
@@ -705,7 +705,7 @@ mod aspect_field_tests {
             let ctx = egui::Context::default();
             let mut a = App::new(None);
             a.edit(None, |d| {
-                d.loops = vec![shapes::new_rect([10.0, 20.0], [50.0, 40.0], 0.0, 0)];
+                d.loops = vec![shapes::new_rect([10.0, 20.0], [50.0, 40.0], 0.0, None)];
             });
             let first = a.doc.data().loops[0].id;
             a.doc.set_selection([first].into_iter().collect());
@@ -782,7 +782,7 @@ mod numeric_cancel_tests {
         let ctx = egui::Context::default();
         let mut app = App::new(None);
         app.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 0)]
+            d.loops = vec![shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, None)]
         });
         let first = app.doc.data().loops[0].id;
         app.doc.sel_mut().insert(first);

@@ -5,6 +5,7 @@ use crate::icons::{icon_text_button, paint_icon, small_icon_button, Icon};
 use crate::toolmgr::rlabel;
 use eframe::egui::{self, Color32, Ui};
 use patiocnc_core::i18n::{n_, tr, tr_f};
+use patiocnc_core::ids::OperationId;
 mod bottom;
 mod dialogs;
 mod flutecard;
@@ -775,10 +776,10 @@ pub(super) fn fnum(v: f64) -> String {
 /// The `Export` tab's list of operations: read-only names, cutters and times, each with its eye and Solo for the 3D view, and an edit
 /// button that goes to the operation's card in `Operations`.
 struct ExportOps {
-    rows: Vec<(i64, String, String, f64, bool, bool)>,
-    eye: Option<i64>,
-    solo: Option<i64>,
-    edit: Option<i64>,
+    rows: Vec<(OperationId, String, String, f64, bool, bool)>,
+    eye: Option<OperationId>,
+    solo: Option<OperationId>,
+    edit: Option<OperationId>,
 }
 
 impl App {
@@ -833,7 +834,7 @@ impl App {
             };
         }
         if let Some(id) = e.edit {
-            self.doc.set_active_op(id);
+            self.doc.set_active_op(Some(id));
             self.ui.show_operations();
         }
     }

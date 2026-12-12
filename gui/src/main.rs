@@ -816,7 +816,7 @@ mod layout_tests {
             for k in KINDS {
                 let mut p = patiocnc_core::shapes::default_op_params(&tool);
                 p.kind = k;
-                let id = d.new_operation_id().get();
+                let id = d.new_operation_id();
                 d.ops.push(Operation {
                     name: String::new(),
                     id,
@@ -860,7 +860,8 @@ mod layout_tests {
                     let what = format!("{:?} sample, busy {busy_too}", kind.map(|k| k.title()));
                     // every operation in turn, with all the shapes selected, in each step and on each tab of `Export`'s panel (the
                     // panels are drawn in every step here, so each one is measured with every content it can have)
-                    let ops: Vec<i64> = app.doc.data().ops.iter().map(|o| o.id).collect();
+                    let ops: Vec<patiocnc_core::ids::OperationId> =
+                        app.doc.data().ops.iter().map(|o| o.id).collect();
                     app.doc
                         .set_selection(app.doc.data().loops.iter().map(|l| l.id).collect());
                     use app::{ExportTab, Step};
@@ -879,7 +880,7 @@ mod layout_tests {
                         );
                         for id in &ops {
                             app.edit(None, |d| {
-                                d.act = *id;
+                                d.act = Some(*id);
                             });
                             check(
                                 &ctx,

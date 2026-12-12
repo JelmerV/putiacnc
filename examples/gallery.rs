@@ -5,6 +5,7 @@
 //! `--relay-oval-sample` instead re-lays the lettering of the built-in oval sign (`examples/projects/oval-sign.project.json`) from
 //! PutiaCNC's words and fonts to PatioCNC's in the bundled Inter ([`relay_oval`]); it does nothing once the sample says PatioCNC.
 //! Usage: cargo run --release --example gallery -- docs/site/gallery [--all] [--only id] | --relay-oval-sample
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::joints::{reliefs, Cut, Relief};
 use patiocnc_core::model::{
     LoopData, Operation, PlugPiece, ProjectData, ShapeGroup, TextSpec, Tool,
@@ -54,10 +55,10 @@ fn op(d: &mut ProjectData, kind: &str, depth: f64, tool_id: &str, pass: f64) -> 
     d.oid += 1;
     d.ops.push(Operation {
         name: String::new(),
-        id: d.oid,
+        id: OperationId::from_wire(d.oid).unwrap(),
         p,
     });
-    d.act = d.oid;
+    d.act = OperationId::from_wire(d.oid);
     d.oid
 }
 
@@ -85,7 +86,7 @@ fn coaster(d: &mut ProjectData) {
         std::f64::consts::FRAC_PI_2,
         8,
         Some(0.55),
-        0,
+        None,
     )
     .unwrap();
     d.loops.push(star);
@@ -108,7 +109,11 @@ fn coaster(d: &mut ProjectData) {
     shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
     let out = op(d, "outside", d.stock.t, &flat, 4.0);
     d.ops.last_mut().unwrap().p.tabs = true;
-    d.loops.push(shapes::new_circle([60.0, 60.0], 50.0, out));
+    d.loops.push(shapes::new_circle(
+        [60.0, 60.0],
+        50.0,
+        OperationId::from_wire(out),
+    ));
     d.notes = "INLAY COASTER\nA round coaster with an eight-point star inlaid in it.\n\nOperations\n1. Inlay pocket: the star is V-carved into the coaster, 4 mm deep, with the 60° V-bit; the flat end mill clears the floor.\n2. Inlay plug: the matching star, cut from a separate piece of darker wood (6 mm). It is cut a little smaller (0.05 mm) so it presses in, and the V-bit gives it the sloped sides that fit the pocket.\n3. Profile (outside): cuts the coaster out, leaving 4 small holding tabs.\n\nAssembly\n- Cut the pocket first, then put the dark piece on the machine and cut the plug (the G-code is split into one file per piece).\n- Glue the plug into the pocket, let it dry, then sand the face flat: the plug stands a little proud on purpose.\n- Cut the coaster out last, so the stock stays held while you work on the face.\n\nBefore cutting for real\n- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, and tick \"Air cut\" in each operation for a first run.".into();
 }
 
@@ -137,19 +142,25 @@ fn phone_stand(d: &mut ProjectData) {
     ];
     for (dx, dy) in [(10.0, 10.0), (110.0, 10.0)] {
         let mut loops: Vec<LoopData> =
-            vec![shapes::new_poly(&pts(&side, dx, dy), true, o).unwrap()];
+            vec![shapes::new_poly(&pts(&side, dx, dy), true, OperationId::from_wire(o)).unwrap()];
         for s in &slots {
             loops.push(
                 shapes::new_poly(
                     &pts(&[s[0], (s[1].0, s[0].1), s[1], (s[0].0, s[1].1)], dx, dy),
                     true,
-                    o,
+                    OperationId::from_wire(o),
                 )
                 .unwrap(),
             );
         }
         let refs: Vec<&LoopData> = loops.iter().collect();
-        match reliefs(&refs, flat.dia, Cut::Outside, o, Relief::Dogbone) {
+        match reliefs(
+            &refs,
+            flat.dia,
+            Cut::Outside,
+            OperationId::from_wire(o),
+            Relief::Dogbone,
+        ) {
             Some((ls, _)) => d.loops.extend(ls),
             None => d.loops.extend(loops),
         }
@@ -160,7 +171,7 @@ fn phone_stand(d: &mut ProjectData) {
             [10.0, y],
             [10.0 + 60.0 + 2.0 * t, y + 12.0],
             0.0,
-            o,
+            OperationId::from_wire(o),
         ));
     }
     d.notes = "PHONE STAND\nA phone or small tablet stand that goes together without glue, cut from one piece of 9 mm plywood.\n\nWhat is on the stock\n- Two identical side plates with a ledge for the bottom of the phone and a sloped rest it leans on (about 55°). Each has two slots with dogbone corner reliefs, so the square ends of the bars go in.\n- Two crossbars, 60 mm between the plates plus a tab at each end that goes through the plate.\n- One operation, Profile (outside), cuts everything out through the stock and leaves 4 small holding tabs on each part.\n\nAssembly\n- Break the parts off their tabs and sand the tab marks.\n- Push the bars into the slots of one side plate, then fit the other plate on the free ends.\n\nBefore cutting for real\n- The slots are made for 9 mm material: measure your plywood (it is often a little thinner), set the Thickness field in the Stock panel and change the slot widths to match, or the bars will be loose.\n- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, and tick \"Air cut\" for a first run.".into();
@@ -176,8 +187,12 @@ fn cutting_board(d: &mut ProjectData) {
     );
     // 1. the juice groove, a round-bottomed channel along a rounded rectangle
     let g = op(d, "online", 6.0, &ball, 3.0);
-    d.loops
-        .push(shapes::new_rect([30.0, 30.0], [240.0, 140.0], 14.0, g));
+    d.loops.push(shapes::new_rect(
+        [30.0, 30.0],
+        [240.0, 140.0],
+        14.0,
+        OperationId::from_wire(g),
+    ));
     // 2. the lettering in the middle of the groove
     let text = "Buon appetito";
     let l = op(d, "online", 1.0, &engr, 0.0);
@@ -186,13 +201,20 @@ fn cutting_board(d: &mut ProjectData) {
         text,
         TextStyle::plain(10.0, 0.0, Align::Center),
         [0.0, 0.0],
-        l,
+        OperationId::from_wire(l),
     )
     .unwrap();
     let b = shapes::bbox_many(probe.iter()).unwrap();
     let size = 10.0 * (150.0 / (b[2] - b[0]));
     let style = TextStyle::plain(size, size * 0.08, Align::Center);
-    let mut letters = linetext::line_text_loops("futural", text, style, [0.0, 0.0], l).unwrap();
+    let mut letters = linetext::line_text_loops(
+        "futural",
+        text,
+        style,
+        [0.0, 0.0],
+        OperationId::from_wire(l),
+    )
+    .unwrap();
     let gid = 1;
     for lt in &mut letters {
         shapes::translate(lt, 135.0, 85.0 - size / 2.0);
@@ -229,13 +251,21 @@ fn cutting_board(d: &mut ProjectData) {
     d.loops.extend(letters);
     // 3. the hole to hang it by, cut right through
     let h = op(d, "inside", d.stock.t, &flat, 4.0);
-    d.loops
-        .push(shapes::new_rect([100.0, 154.0], [170.0, 168.0], 7.0, h));
+    d.loops.push(shapes::new_rect(
+        [100.0, 154.0],
+        [170.0, 168.0],
+        7.0,
+        OperationId::from_wire(h),
+    ));
     // 4. the outline, last, with tabs
     let o = op(d, "outside", d.stock.t, &flat, 4.0);
     d.ops.last_mut().unwrap().p.tabs = true;
-    d.loops
-        .push(shapes::new_rect([10.0, 10.0], [260.0, 180.0], 18.0, o));
+    d.loops.push(shapes::new_rect(
+        [10.0, 10.0],
+        [260.0, 180.0],
+        18.0,
+        OperationId::from_wire(o),
+    ));
     d.notes = "CUTTING BOARD\nA hardwood cutting board 250 x 170 mm, 20 mm thick, with a juice groove, a hanging hole and a line of lettering.\n\nOperations\n1. On the line: the juice groove, 6 mm deep, with the 6 mm ball nose, so the channel has a round bottom.\n2. On the line: \"Buon appetito\" engraved 1 mm deep with the 30° engraving bit. Change the words with \"Edit text\" in the Text card.\n3. Profile (inside): the hole to hang the board by, cut through.\n4. Profile (outside): cuts the board out with rounded corners, leaving 4 small holding tabs.\n\nBefore cutting for real\n- Use a hardwood that is safe for food (maple, beech, walnut) and a food-safe oil to finish; sand all the edges and the groove.\n- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, and tick \"Air cut\" in each operation for a first run.".into();
 }
 
@@ -273,16 +303,28 @@ fn pen_holder(d: &mut ProjectData) {
     let p = op(d, "pocket", 30.0, &f4, 5.0);
     d.ops.last_mut().unwrap().p.helix = true;
     for x in [35.0, 60.0, 85.0] {
-        d.loops.push(shapes::new_circle([x, 58.0], 6.0, p));
+        d.loops.push(shapes::new_circle(
+            [x, 58.0],
+            6.0,
+            OperationId::from_wire(p),
+        ));
     }
     let s = op(d, "pocket", 22.0, &f4, 5.0);
     d.ops.last_mut().unwrap().p.helix = true;
-    d.loops
-        .push(shapes::new_rect([25.0, 23.0], [95.0, 33.0], 3.0, s));
+    d.loops.push(shapes::new_rect(
+        [25.0, 23.0],
+        [95.0, 33.0],
+        3.0,
+        OperationId::from_wire(s),
+    ));
     let o = op(d, "outside", d.stock.t, &f3, 5.0);
     d.ops.last_mut().unwrap().p.tabs = true;
-    d.loops
-        .push(shapes::new_rect([10.0, 10.0], [110.0, 80.0], 10.0, o));
+    d.loops.push(shapes::new_rect(
+        [10.0, 10.0],
+        [110.0, 80.0],
+        10.0,
+        OperationId::from_wire(o),
+    ));
     d.notes = "PEN HOLDER\nA desk pen holder cut from a block of wood 40 mm thick.\n\nOperations\n1. Pocket: three round holes of 12 mm, 30 mm deep, for pens and pencils. The tool enters each one in a spiral instead of plunging.\n2. Pocket: a slot 70 x 10 mm, 22 mm deep, for visiting cards or sticky notes.\n3. Profile (outside): cuts the block out with rounded corners, leaving 4 small holding tabs.\n\nBefore cutting for real\n- The holes are deep: enter the flute length of your cutter in the tool's settings and the program warns you if it is too short.\n- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, and tick \"Air cut\" in each operation for a first run.".into();
 }
 

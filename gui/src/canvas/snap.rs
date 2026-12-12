@@ -279,7 +279,7 @@ mod tests {
         // an off-grid drill point within reach beats the grid
         let mut a = app_with(Some(1.0), true);
         a.edit(None, |d| {
-            d.loops = vec![shapes::new_point([107.35, 104.15], 0)]
+            d.loops = vec![shapes::new_point([107.35, 104.15], None)]
         });
         let r = resolve_point(&a, raw, false);
         assert!(near(r.p, [107.35, 104.15]), "{r:?}");
@@ -343,7 +343,7 @@ mod tests {
         // an object snap point off the line is not claimed
         let mut a = app_with(Some(1.0), true);
         a.edit(None, |d| {
-            d.loops = vec![shapes::new_point([109.9, 101.4], 0)]
+            d.loops = vec![shapes::new_point([109.9, 101.4], None)]
         });
         let r = resolve_directional(&a, anchor, [109.9, 101.4], false);
         assert!(

@@ -77,7 +77,7 @@ impl App {
                 .iter()
                 .map(|q| [q[0] + o[0] + origin[0], q[1] + o[1] + origin[1]])
                 .collect();
-            let Some(poly) = shapes::new_poly(&pts, true, 0) else {
+            let Some(poly) = shapes::new_poly(&pts, true, None) else {
                 continue;
             };
             // the slots for divider tabs are holes: shapes inside the plate
@@ -87,13 +87,13 @@ impl App {
                     .iter()
                     .map(|q| [q[0] + o[0] + origin[0], q[1] + o[1] + origin[1]])
                     .collect();
-                if let Some(l) = shapes::new_poly(&hp, true, 0) {
+                if let Some(l) = shapes::new_poly(&hp, true, None) {
                     loops.push(l);
                 }
             }
             let refs: Vec<&patiocnc_core::model::LoopData> = loops.iter().collect();
             match dogbone.and_then(|(dia, style)| {
-                joints::reliefs(&refs, dia, joints::Cut::Outside, 0, style)
+                joints::reliefs(&refs, dia, joints::Cut::Outside, None, style)
             }) {
                 Some((ls, n)) => {
                     dogs += n;
@@ -326,7 +326,7 @@ mod tests {
             d.stock.t = 3.0;
         });
         a.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0)];
+            d.loops = vec![shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, None)];
         });
         let b = BoxSpec {
             w: 90.0,

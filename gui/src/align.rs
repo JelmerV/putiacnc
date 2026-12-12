@@ -377,9 +377,9 @@ mod tests {
         });
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0),
-                shapes::new_rect([50.0, 40.0], [60.0, 80.0], 0.0, 0),
-                shapes::new_rect([150.0, 5.0], [190.0, 15.0], 0.0, 0),
+                shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None),
+                shapes::new_rect([50.0, 40.0], [60.0, 80.0], 0.0, None),
+                shapes::new_rect([150.0, 5.0], [190.0, 15.0], 0.0, None),
             ]
         });
         a.edit(None, |d| {

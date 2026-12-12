@@ -8,6 +8,7 @@
 //! 10 times slower and says nothing about the real thing), and the big cases are `#[ignore]`d: `--ignored` runs them.
 use crate::app::App;
 use eframe::egui;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::{model::Operation, shapes};
 
 /// A pocket of `n` circles on a grid, cut with a 1 mm tool at 20 % stepover in 0.5 mm passes: a lot of short moves.
@@ -26,7 +27,7 @@ fn busy_project(n: usize) -> App {
         p.depth = 6.0;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
         d.loops.clear();
@@ -35,7 +36,7 @@ fn busy_project(n: usize) -> App {
             d.loops.push(shapes::new_circle(
                 [14.0 + col as f64 * 16.0, 14.0 + row as f64 * 16.0],
                 7.0,
-                1,
+                OperationId::from_wire(1),
             ));
         }
     });
@@ -283,17 +284,21 @@ fn grid_project(n: usize) -> App {
         p.depth = 3.0;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
         d.oid = 1;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d.loops.clear();
         for i in 0..n {
             let (col, row) = (i % cols, i / cols);
             let (x, y) = (10.0 + col as f64 * 12.0, 10.0 + row as f64 * 12.0);
-            d.loops
-                .push(shapes::new_rect([x, y], [x + 8.0, y + 8.0], 0.0, 1));
+            d.loops.push(shapes::new_rect(
+                [x, y],
+                [x + 8.0, y + 8.0],
+                0.0,
+                OperationId::from_wire(1),
+            ));
         }
     });
     a
@@ -651,7 +656,7 @@ fn undo_memory_with_relief_baseline() {
         scale: 1.0,
         edge: false,
     });
-    d.loops = vec![shapes::new_rect([10.0, 10.0], [50.0, 50.0], 0.0, 0)];
+    d.loops = vec![shapes::new_rect([10.0, 10.0], [50.0, 50.0], 0.0, None)];
     let mut hist = patiocnc_core::history::History::default();
     for _ in 0..60 {
         hist.record(&d);

@@ -318,7 +318,12 @@ mod tests {
     #[test]
     fn rounded_corners_and_convex_outside_corners_get_no_relief() {
         // A rectangle with corner radius >= cutter radius has no sharp inside corners.
-        let rounded = shapes::new_rect([0.0, 0.0], [40.0, 20.0], 4.0, 1);
+        let rounded = shapes::new_rect(
+            [0.0, 0.0],
+            [40.0, 20.0],
+            4.0,
+            crate::ids::OperationId::from_wire(1),
+        );
         let reg = clip::simplify_even_odd(&[rounded.path()]);
         assert!(
             find_design_corners(&reg, true).is_empty(),
@@ -326,7 +331,12 @@ mod tests {
         );
 
         // A plain rectangle cut on the outside has 0 concave notches (only 4 convex corners).
-        let rect = shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 1);
+        let rect = shapes::new_rect(
+            [0.0, 0.0],
+            [40.0, 20.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        );
         let reg = clip::simplify_even_odd(&[rect.path()]);
         assert_eq!(
             find_design_corners(&reg, true).len(),
@@ -350,7 +360,7 @@ mod tests {
                 [0.0, 30.0],
             ],
             true,
-            1,
+            crate::ids::OperationId::from_wire(1),
         )
         .unwrap();
         let reg = clip::simplify_even_odd(&[lshape.path()]);

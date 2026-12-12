@@ -632,14 +632,14 @@ mod tests {
             p.kind = OpKind::Outside;
             d.ops.push(Operation {
                 name: String::new(),
-                id,
+                id: crate::ids::OperationId::from_wire(id).unwrap(),
                 p,
             });
             d.loops.push(crate::shapes::new_rect(
                 [x, 10.0],
                 [x + 20.0, 30.0],
                 0.0,
-                id,
+                crate::ids::OperationId::from_wire(id),
             ));
         }
         d

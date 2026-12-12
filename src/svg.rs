@@ -4,6 +4,7 @@
 //! The result uses the SVG page as the coordinate frame with the origin at its lower-left corner
 //! (Y up, like the editor); the caller decides where to place it.
 use crate::i18n::tr_f;
+use crate::ids::LayerId;
 use crate::model::LoopData;
 use usvg::tiny_skia_path::{PathSegment, Point};
 
@@ -82,7 +83,7 @@ struct Ctx {
     named: Vec<(String, String)>,
     layers: Vec<ImpLayer>,
     /// The layer the shapes being read belong to (a number of `layers`, from 1).
-    cur: Option<i64>,
+    cur: Option<LayerId>,
 }
 
 /// The layers an Inkscape file names: groups with `inkscape:groupmode="layer"`, by id and label (the id when there is no label).
@@ -140,7 +141,7 @@ fn walk(g: &usvg::Group, ctx: &mut Ctx) {
                             });
                             ctx.layers.len() - 1
                         });
-                    ctx.cur = Some(i as i64 + 1);
+                    ctx.cur = Some(LayerId::from_wire(i as i64 + 1));
                 }
                 walk(g, ctx);
                 ctx.cur = outer;
@@ -338,13 +339,13 @@ mod tests {
         let mut p = shapes::blank_project();
         p.data.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p: shapes::default_op_params(&p.data.tools[1].id.clone()),
         });
-        p.data.act = 1;
+        p.data.act = crate::ids::OperationId::from_wire(1);
         p.data.oid = 1;
         for mut l in r.loops {
-            l.set_operation(1);
+            l.set_operation(crate::ids::OperationId::from_wire(1));
             p.data.loops.push(l);
         }
         crate::ids::normalize(&mut p.data);
@@ -365,8 +366,20 @@ mod tests {
             ["Frame", "Holes"]
         );
         assert_eq!(r.loops.len(), 5);
-        assert_eq!(r.loops.iter().filter(|l| l.lay == Some(1)).count(), 2);
-        assert_eq!(r.loops.iter().filter(|l| l.lay == Some(2)).count(), 1);
+        assert_eq!(
+            r.loops
+                .iter()
+                .filter(|l| l.lay == Some(LayerId::from_wire(1)))
+                .count(),
+            2
+        );
+        assert_eq!(
+            r.loops
+                .iter()
+                .filter(|l| l.lay == Some(LayerId::from_wire(2)))
+                .count(),
+            1
+        );
         assert_eq!(
             r.loops.iter().filter(|l| l.lay.is_none()).count(),
             2,

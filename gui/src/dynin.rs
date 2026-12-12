@@ -170,7 +170,7 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
             v.push(p);
             Some(vec![v])
         }
-        Out::Circle(c, r) => Some(vec![closed(shapes::new_circle(c, r, 0))]),
+        Out::Circle(c, r) => Some(vec![closed(shapes::new_circle(c, r, None))]),
         Out::Radial(c, r, ang) if app.canvas.mode == Mode::Polygon => {
             let inner = if app.canvas.shapes.poly_star {
                 Some(app.canvas.shapes.poly_inner / 100.0)
@@ -183,7 +183,7 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
                 ang,
                 app.canvas.shapes.poly_sides.round() as usize,
                 inner,
-                0,
+                None,
             )
             .map(|l| vec![closed(l)])
         }
@@ -193,20 +193,20 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
             ang,
             app.canvas.shapes.point_count.round() as usize,
             app.canvas.shapes.point_sweep,
-            0,
+            None,
         ))),
         Out::Box(a, b) if app.canvas.mode == Mode::Point => Some(marks(shapes::point_grid(
             a,
             b,
             app.canvas.shapes.grid_cols.round() as usize,
             app.canvas.shapes.grid_rows.round() as usize,
-            0,
+            None,
         ))),
         Out::Box(a, b) => {
             let l = if app.canvas.mode == Mode::Ellipse {
-                shapes::new_ellipse(a, b, 0)
+                shapes::new_ellipse(a, b, None)
             } else {
-                shapes::new_rect(a, b, app.canvas.shapes.rect_radius, 0)
+                shapes::new_rect(a, b, app.canvas.shapes.rect_radius, None)
             };
             Some(vec![closed(l)])
         }
@@ -409,7 +409,7 @@ pub fn drive(
         let res = hover.and_then(|h| evaluate(&d, app.canvas.poly.last().copied(), h, zero));
         match res {
             Some(Out::Point(p)) if app.canvas.mode == Mode::Point => {
-                let op = 0;
+                let op = None;
                 add_points(app, vec![shapes::new_point(p, op)]);
                 app.canvas.dyn_in = None;
             }
@@ -418,7 +418,7 @@ pub fn drive(
                 app.canvas.dyn_in = None;
             }
             Some(Out::Radial(c, r, ang)) => {
-                let op = 0;
+                let op = None;
                 if app.canvas.mode == Mode::Polygon {
                     let inner = if app.canvas.shapes.poly_star {
                         Some(app.canvas.shapes.poly_inner / 100.0)
@@ -451,7 +451,7 @@ pub fn drive(
                 app.canvas.dyn_in = None;
             }
             Some(Out::Box(a, b)) if app.canvas.mode == Mode::Point => {
-                let op = 0;
+                let op = None;
                 add_points(
                     app,
                     shapes::point_grid(
@@ -465,12 +465,12 @@ pub fn drive(
                 app.canvas.dyn_in = None;
             }
             Some(Out::Circle(c, r)) => {
-                let op = 0;
+                let op = None;
                 app.add_loop(shapes::new_circle(c, r, op));
                 app.canvas.dyn_in = None;
             }
             Some(Out::Box(a, b)) => {
-                let op = 0;
+                let op = None;
                 let l = if app.canvas.mode == Mode::Ellipse {
                     shapes::new_ellipse(a, b, op)
                 } else {

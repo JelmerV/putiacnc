@@ -87,9 +87,14 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                     let x = r.f(5.0, 120.0);
                     let y = r.f(5.0, 80.0);
                     let mut l = if r.below(2) == 0 {
-                        shapes::new_rect([x, y], [x + r.f(5.0, 25.0), y + r.f(5.0, 25.0)], 0.0, 0)
+                        shapes::new_rect(
+                            [x, y],
+                            [x + r.f(5.0, 25.0), y + r.f(5.0, 25.0)],
+                            0.0,
+                            None,
+                        )
                     } else {
-                        shapes::new_circle([x, y], r.f(3.0, 15.0), 0)
+                        shapes::new_circle([x, y], r.f(3.0, 15.0), None)
                     };
                     l.id = ids::fresh(&mut d);
                     d.loops.push(l);
@@ -207,11 +212,11 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
 #[test]
 fn loading_json_with_reserved_or_duplicate_ids_normalizes_cleanly() {
     let mut f = shapes::blank_project();
-    let mut a = shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
-    let mut b = shapes::new_rect([20.0, 0.0], [30.0, 10.0], 0.0, 0);
-    let mut c = shapes::new_rect([40.0, 0.0], [50.0, 10.0], 0.0, 0);
-    let mut d = shapes::new_rect([60.0, 0.0], [70.0, 10.0], 0.0, 0);
-    let mut e = shapes::new_rect([80.0, 0.0], [90.0, 10.0], 0.0, 0);
+    let mut a = shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None);
+    let mut b = shapes::new_rect([20.0, 0.0], [30.0, 10.0], 0.0, None);
+    let mut c = shapes::new_rect([40.0, 0.0], [50.0, 10.0], 0.0, None);
+    let mut d = shapes::new_rect([60.0, 0.0], [70.0, 10.0], 0.0, None);
+    let mut e = shapes::new_rect([80.0, 0.0], [90.0, 10.0], 0.0, None);
     a.id = 0;
     b.id = EXPANDED_ID;
     c.id = u64::MAX;

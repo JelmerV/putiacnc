@@ -1,6 +1,7 @@
 //! Placing holding tabs by hand on an operation's outline.
 use super::*;
 use crate::app::TabRef;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::parts;
 
 // ------------------------------------------------------------------- manual holding tabs
@@ -19,7 +20,7 @@ pub(super) enum Near {
 /// Closest point on the closed shapes of operation `op_id`, placed Parts included: (where, point, distance, direction).
 pub(super) fn nearest_outline(
     app: &App,
-    op_id: i64,
+    op_id: OperationId,
     w: [f64; 2],
 ) -> Option<(Near, [f64; 2], f64, [f64; 2])> {
     let d = app.doc.data();
@@ -45,7 +46,7 @@ pub(super) fn nearest_outline(
 /// The manual tabs that Parts hold for operation `op_id`, on every shown instance: (tab, point, outline direction).
 pub(super) fn part_tab_marks(
     d: &patiocnc_core::model::ProjectData,
-    op_id: i64,
+    op_id: OperationId,
 ) -> Vec<(TabRef, [f64; 2], [f64; 2])> {
     parts::placed_tabs(d, op_id)
         .into_iter()
@@ -73,7 +74,7 @@ pub(super) fn part_tab_marks(
 }
 
 /// The placed tab under the pointer, if any: one of the operation's own, or a Part's on any of its instances.
-pub(super) fn hovered_tab(app: &App, op_id: i64, w: [f64; 2]) -> Option<TabRef> {
+pub(super) fn hovered_tab(app: &App, op_id: OperationId, w: [f64; 2]) -> Option<TabRef> {
     let d = app.doc.data();
     let s = app.canvas.scale as f64;
     let own = d
@@ -104,7 +105,7 @@ pub(super) fn tab_interaction(
     app: &mut App,
     resp: &egui::Response,
     view: &View,
-    op_id: i64,
+    op_id: OperationId,
     hover_w: Option<[f64; 2]>,
     pointer_w: Option<[f64; 2]>,
 ) {

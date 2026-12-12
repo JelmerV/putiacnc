@@ -2,6 +2,7 @@
 #![allow(clippy::too_many_arguments)]
 //! and the oval cut out with four holding tabs.
 //! Usage: cargo run --release --example ovalsign -- <out.json> <main font file> <main font name> <small font file> <small font name>
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Operation, ShapeGroup, TextSpec};
 use patiocnc_core::{save_project, shapes, text};
 
@@ -28,8 +29,15 @@ fn add_text(
         arc_in: false,
         shadow: [0.0, 0.0],
     };
-    let mut t =
-        text::text_loops(font, 0, s, style, [centre[0], centre[1] - size / 2.0], op).unwrap();
+    let mut t = text::text_loops(
+        font,
+        0,
+        s,
+        style,
+        [centre[0], centre[1] - size / 2.0],
+        OperationId::from_wire(op),
+    )
+    .unwrap();
     // centre the ink, not the advance widths
     let bb = shapes::bbox_many(t.iter()).unwrap();
     let dx = centre[0] - (bb[0] + bb[2]) / 2.0;
@@ -90,7 +98,15 @@ fn add_shape_text(
         arc_in: face_in,
         shadow: [0.0, 0.0],
     };
-    let flat = text::text_loops(font, 0, s, TextStyle_straight(style), [0.0, 0.0], op).unwrap();
+    let flat = text::text_loops(
+        font,
+        0,
+        s,
+        TextStyle_straight(style),
+        [0.0, 0.0],
+        OperationId::from_wire(op),
+    )
+    .unwrap();
     let mut t = text::along_shape(&flat, path, size, gap, deg, face_in, false).unwrap();
     for l in &mut t {
         l.grp = Some(gid);
@@ -165,11 +181,11 @@ fn main() {
         }
         d.ops.push(Operation {
             name: String::new(),
-            id,
+            id: OperationId::from_wire(id).unwrap(),
             p,
         });
         d.oid = id;
-        d.act = id;
+        d.act = OperationId::from_wire(id);
     };
     op(d, 1, "vcarve", &vbit, 2.4);
     op(d, 2, "vcarve", &engr, 1.0);
@@ -180,12 +196,12 @@ fn main() {
     d.loops.push(shapes::new_ellipse(
         [cx - rx, cy - ry],
         [cx + rx, cy + ry],
-        4,
+        OperationId::from_wire(4),
     ));
     d.loops.push(shapes::new_ellipse(
         [cx - rx + 7.0, cy - ry + 7.0],
         [cx + rx - 7.0, cy + ry - 7.0],
-        3,
+        OperationId::from_wire(3),
     ));
     add_text(
         d,

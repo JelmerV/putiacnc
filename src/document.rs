@@ -7,6 +7,7 @@
 //! The GUI, the CLI, tests and fuzz runs all edit a project through it (`docs/devlog/three-step-workflow/spec.md`, "The
 //! document in the core").
 use crate::history::{self, History, Scope};
+use crate::ids::OperationId;
 use crate::model::{LoopData, Machine, ProjectData, ProjectFile, Tool};
 use crate::{ids, machines, shapes, toollib};
 use std::collections::BTreeSet;
@@ -305,15 +306,15 @@ impl Document {
     }
 
     /// Chooses the operation the panels show. View state: no undo step, no edit version, no unsaved change.
-    pub fn set_active_op(&mut self, id: i64) {
+    pub fn set_active_op(&mut self, id: Option<OperationId>) {
         self.file.data.act = id;
     }
     /// The operations hidden in the 3D view. View state, like [`Document::set_active_op`].
-    pub fn set_hidden_ops(&mut self, ids: Vec<i64>) {
+    pub fn set_hidden_ops(&mut self, ids: Vec<OperationId>) {
         self.file.data.hidden_ops = ids;
     }
     /// Hides or shows one operation in the 3D view. View state.
-    pub fn toggle_hidden_op(&mut self, id: i64) {
+    pub fn toggle_hidden_op(&mut self, id: OperationId) {
         let h = &mut self.file.data.hidden_ops;
         if let Some(i) = h.iter().position(|x| *x == id) {
             h.remove(i);
@@ -551,14 +552,13 @@ pub fn loop_locked_ref_in(d: &ProjectData, l: &LoopData) -> bool {
 
 /// The layer a new shape goes on in `d` (none = the first layer).
 pub fn new_shape_layer_in(d: &ProjectData) -> Option<ids::LayerId> {
-    let active = ids::LayerId::from_wire(d.active_layer);
-    (active != ids::LayerId::FIRST && d.layers.iter().any(|l| l.id == active.get()))
-        .then_some(active)
+    let active = d.active_layer;
+    (active != ids::LayerId::FIRST && d.layers.iter().any(|l| l.id == active)).then_some(active)
 }
 
 /// Puts new shapes on the layer new shapes go on in `d`: for use inside an edit, where only the data is at hand.
 pub fn stamp_layer_in(d: &ProjectData, ls: &mut [LoopData]) {
-    let lay = new_shape_layer_in(d).map(ids::LayerId::get);
+    let lay = new_shape_layer_in(d);
     for l in ls {
         l.lay = lay;
     }
@@ -571,10 +571,12 @@ mod tests {
 
     fn doc() -> Document {
         let mut f = shapes::blank_project();
-        f.data.loops.push(shapes::new_circle([20.0, 20.0], 5.0, 0));
         f.data
             .loops
-            .push(shapes::new_rect([40.0, 10.0], [60.0, 30.0], 0.0, 0));
+            .push(shapes::new_circle([20.0, 20.0], 5.0, None));
+        f.data
+            .loops
+            .push(shapes::new_rect([40.0, 10.0], [60.0, 30.0], 0.0, None));
         Document::new(f, String::new())
     }
 
@@ -587,7 +589,7 @@ mod tests {
     fn a_5000_shape_drag_is_one_snapshot_and_one_undo_step() {
         let mut file = shapes::blank_project();
         file.data.loops = (0..5000)
-            .map(|i| shapes::new_rect([i as f64, 0.0], [i as f64 + 0.5, 0.5], 0.0, 0))
+            .map(|i| shapes::new_rect([i as f64, 0.0], [i as f64 + 0.5, 0.5], 0.0, None))
             .collect();
         let mut d = Document::new(file, String::new());
         let original = d.data().clone();
@@ -685,8 +687,8 @@ mod tests {
         let tools = d.data().tools.iter().skip(1).cloned().collect::<Vec<_>>();
         d.sync_tools(tools, false);
         assert!(!frame_sees(&mut d, |_| {}).any());
-        d.set_active_op(7);
-        d.toggle_hidden_op(3);
+        d.set_active_op(OperationId::from_wire(7));
+        d.toggle_hidden_op(OperationId::from_wire(3).unwrap());
         assert!(
             !frame_sees(&mut d, |_| {}).any(),
             "view state is not fingerprinted"
@@ -772,8 +774,8 @@ mod tests {
     fn edits_normalize_ids_and_repair_references() {
         let mut d = doc();
         d.edit(None, |p| {
-            p.loops.push(shapes::new_circle([80.0, 20.0], 3.0, 0));
-            p.loops[0].ops.push(99); // no such operation
+            p.loops.push(shapes::new_circle([80.0, 20.0], 3.0, None));
+            p.loops[0].ops.push(OperationId::from_wire(99).unwrap()); // no such operation
         });
         let ls = &d.data().loops;
         assert!(ls[2].id > 0 && ls[2].id != ls[0].id && ls[2].id != ls[1].id);
@@ -871,15 +873,23 @@ mod tests {
         d.edit(None, |p| {
             let o = shapes::default_op_params(&p.tools[0].id);
             p.ops.push(Operation {
-                id: 1,
+                id: OperationId::from_wire(1).unwrap(),
                 name: String::new(),
                 p: o,
             });
             p.loops.clear();
-            p.loops
-                .push(shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1));
-            p.loops
-                .push(shapes::new_rect([60.0, 10.0], [100.0, 40.0], 0.0, 1));
+            p.loops.push(shapes::new_rect(
+                [10.0, 10.0],
+                [50.0, 40.0],
+                0.0,
+                OperationId::from_wire(1),
+            ));
+            p.loops.push(shapes::new_rect(
+                [60.0, 10.0],
+                [100.0, 40.0],
+                0.0,
+                OperationId::from_wire(1),
+            ));
         });
         d.edit(None, |p| {
             let mut tabs = vec![];
@@ -957,14 +967,14 @@ mod tests {
         let (a, b) = (d.data().loops[0].id, d.data().loops[1].id);
         // a drawing step: a third shape on the operation
         d.edit(None, |p| {
-            let mut l = shapes::new_circle([120.0, 20.0], 4.0, 0);
-            l.ops = vec![1];
+            let mut l = shapes::new_circle([120.0, 20.0], 4.0, None);
+            l.ops = vec![OperationId::from_wire(1).unwrap()];
             p.loops.push(l);
         });
         let c = d.data().loops[2].id;
         d.set_selection([a, b, c].into_iter().collect());
-        d.set_active_op(1);
-        d.set_hidden_ops(vec![1]);
+        d.set_active_op(OperationId::from_wire(1));
+        d.set_hidden_ops(vec![OperationId::from_wire(1).unwrap()]);
         // then the operation goes (a rest step that also drops its links and tabs)
         d.edit(None, |p| p.ops.clear());
         assert!(d.data().loops.iter().all(|l| l.ops.is_empty()));
@@ -988,7 +998,7 @@ mod tests {
             "no shape keeps a link to the deleted operation"
         );
         assert!(
-            p.hidden_ops.is_empty() && p.act == 0,
+            p.hidden_ops.is_empty() && p.act.is_none(),
             "view fields name no deleted operation"
         );
     }
@@ -997,23 +1007,29 @@ mod tests {
     fn a_drawing_undo_keeps_the_view_fields() {
         let mut d = doc_with_manual_tabs();
         d.edit(None, |p| shapes::translate(&mut p.loops[0], 5.0, 0.0));
-        d.set_active_op(1);
-        d.set_hidden_ops(vec![1]);
+        d.set_active_op(OperationId::from_wire(1));
+        d.set_hidden_ops(vec![OperationId::from_wire(1).unwrap()]);
         d.undo(Scope::Drawing);
-        assert_eq!((d.data().act, d.data().hidden_ops.clone()), (1, vec![1]));
+        assert_eq!(
+            (d.data().act, d.data().hidden_ops.clone()),
+            (
+                OperationId::from_wire(1),
+                vec![OperationId::from_wire(1).unwrap()]
+            )
+        );
     }
 
     #[test]
     fn the_shape_id_counter_is_never_lowered() {
         let mut d = doc();
         d.edit(None, |p| {
-            p.loops.push(shapes::new_circle([80.0, 20.0], 3.0, 0))
+            p.loops.push(shapes::new_circle([80.0, 20.0], 3.0, None))
         });
         let sid = d.data().sid;
         d.undo(Scope::All);
         assert!(d.data().sid >= sid);
         d.edit(None, |p| {
-            p.loops.push(shapes::new_circle([90.0, 20.0], 3.0, 0))
+            p.loops.push(shapes::new_circle([90.0, 20.0], 3.0, None))
         });
         assert!(
             d.data().loops.last().is_some_and(|l| l.id > sid),
@@ -1026,12 +1042,15 @@ mod tests {
         let mut d = doc_with_manual_tabs();
         d.clear_dirty();
         let (v, n) = (d.edit_ver(), d.history().undo.len());
-        d.set_active_op(1);
-        d.toggle_hidden_op(1);
-        assert_eq!(d.data().hidden_ops, vec![1]);
-        d.toggle_hidden_op(1);
+        d.set_active_op(OperationId::from_wire(1));
+        d.toggle_hidden_op(OperationId::from_wire(1).unwrap());
+        assert_eq!(
+            d.data().hidden_ops,
+            vec![OperationId::from_wire(1).unwrap()]
+        );
+        d.toggle_hidden_op(OperationId::from_wire(1).unwrap());
         assert!(d.data().hidden_ops.is_empty());
-        d.set_hidden_ops(vec![1]);
+        d.set_hidden_ops(vec![OperationId::from_wire(1).unwrap()]);
         assert_eq!(
             (d.edit_ver(), d.history().undo.len(), d.dirty()),
             (v, n, false)

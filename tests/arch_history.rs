@@ -6,6 +6,7 @@
 //! `// characterization: current behaviour, see ...` comment.
 use patiocnc_core::document::{Changed, Document};
 use patiocnc_core::history::{Kind, Scope};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{LoopData, Machine, Operation, ProjectData, TabPt};
 use patiocnc_core::shapes;
 use std::collections::BTreeSet;
@@ -14,23 +15,23 @@ use std::collections::BTreeSet;
 fn doc() -> Document {
     let mut f = shapes::blank_project();
     let tool = f.data.tools[0].id.clone();
-    let mut r = shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, 1);
+    let mut r = shapes::new_rect([10.0, 10.0], [40.0, 30.0], 0.0, OperationId::from_wire(1));
     r.id = 1;
     f.data.loops.push(r);
     f.data.ops.push(Operation {
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         name: String::new(),
         p: shapes::default_op_params(&tool),
     });
     f.data.oid = 1;
-    f.data.act = 1;
+    f.data.act = OperationId::from_wire(1);
     let mut d = Document::new(f, "a.project.json".into());
     d.mark_saved("a.project.json");
     d
 }
 
 fn circle(id: u64, op: i64) -> LoopData {
-    let mut l = shapes::new_circle([80.0, 40.0], 5.0, op);
+    let mut l = shapes::new_circle([80.0, 40.0], 5.0, OperationId::from_wire(op));
     l.id = id;
     l
 }
@@ -386,8 +387,8 @@ fn a_gesture_over_both_parts_is_one_mixed_step() {
 fn a_gesture_open_during_a_view_change_or_selection_stays_open() {
     let mut d = doc();
     d.edit_continuous(None, |p| shapes::translate(&mut p.loops[0], 1.0, 0.0));
-    d.set_active_op(1);
-    d.toggle_hidden_op(1);
+    d.set_active_op(OperationId::from_wire(1));
+    d.toggle_hidden_op(OperationId::from_wire(1).unwrap());
     d.set_selection([1].into_iter().collect());
     assert!(
         d.in_continuous(),
@@ -474,21 +475,25 @@ fn every_edit_runs_the_load_fix_ups() {
     let mut d = doc();
     let (_, c) = d.edit(None, |p: &mut ProjectData| {
         let mut a = circle(0, 1);
-        a.ops = vec![1, 1, 42];
+        a.ops = vec![
+            OperationId::from_wire(1).unwrap(),
+            OperationId::from_wire(1).unwrap(),
+            OperationId::from_wire(42).unwrap(),
+        ];
         p.loops.push(a);
-        p.act = 99;
+        p.act = OperationId::from_wire(99);
     });
     assert!(c.drawing);
     let l = d.data().loops.last().unwrap();
     assert_eq!(l.id, 2, "a shape with no id gets the next one");
     assert_eq!(
         l.ops,
-        vec![1],
+        vec![OperationId::from_wire(1).unwrap()],
         "repeated and missing operation ids are repaired"
     );
     assert_eq!(
         d.data().act,
-        1,
+        OperationId::from_wire(1),
         "an active operation that does not exist falls back to the first"
     );
     assert_eq!(d.data().sid, 2);
@@ -503,7 +508,7 @@ fn undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_hand
         shapes::add_operation(p, &sel, patiocnc_core::opkind::OpKind::Pocket)
     });
     let first = new_op(&d);
-    assert_eq!((first, d.data().oid), (Some(2), 2));
+    assert_eq!((first, d.data().oid), (OperationId::from_wire(2), 2));
     d.undo(Scope::All);
     // fixed (phase-0 baseline F4, decision M3): `history::restore` keeps the larger `oid`, like `sid`
     assert_eq!(d.data().oid, 2);
@@ -512,7 +517,7 @@ fn undo_never_lowers_the_operation_counter_so_an_undone_operation_id_is_not_hand
     });
     assert_eq!(
         new_op(&d),
-        Some(3),
+        OperationId::from_wire(3),
         "an id once handed out is not handed out again"
     );
 }
@@ -529,9 +534,9 @@ fn duplicate_or_missing_operation_ids_are_refused_on_load() {
         err,
         "Operation 2 has the id 1, which an earlier operation has too."
     );
-    f.data.ops[1].id = 0;
+    f.data.ops[1].id = serde_json::from_str("0").unwrap();
     let err = patiocnc_core::load_project(&patiocnc_core::save_project(&f).unwrap()).unwrap_err();
     assert_eq!(err, "Operation 2 has no id.");
-    f.data.ops[1].id = 2;
+    f.data.ops[1].id = OperationId::from_wire(2).unwrap();
     assert!(patiocnc_core::load_project(&patiocnc_core::save_project(&f).unwrap()).is_ok());
 }

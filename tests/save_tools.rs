@@ -1,6 +1,7 @@
 //! Saving keeps every tool an operation references: `tool`, `tool2` (here the V-carve clearing end mill) and `rest` (here the
 //! pocket rest tool). The saved file, read back on its own (no tool library), makes the same program as the project in memory,
 //! in core and through `patio-gcode`.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Operation, ProjectData, ProjectFile};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::{generate, load_project, project_for_save, save_project, setup, shapes, Units};
@@ -44,22 +45,28 @@ fn project() -> ProjectFile {
     p.rest = Some(flat3);
     f.data.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p: v,
     });
     f.data.ops.push(Operation {
         name: String::new(),
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         p,
     });
     f.data.oid = 2;
-    f.data.act = 1;
-    f.data
-        .loops
-        .push(shapes::new_rect([10.0, 10.0], [90.0, 90.0], 0.0, 1));
-    f.data
-        .loops
-        .push(shapes::new_rect([110.0, 10.0], [190.0, 90.0], 0.0, 2));
+    f.data.act = OperationId::from_wire(1);
+    f.data.loops.push(shapes::new_rect(
+        [10.0, 10.0],
+        [90.0, 90.0],
+        0.0,
+        OperationId::from_wire(1),
+    ));
+    f.data.loops.push(shapes::new_rect(
+        [110.0, 10.0],
+        [190.0, 90.0],
+        0.0,
+        OperationId::from_wire(2),
+    ));
     patiocnc_core::ids::normalize(&mut f.data);
     f
 }

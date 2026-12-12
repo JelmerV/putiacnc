@@ -1,4 +1,5 @@
 //! V-carve with a flat depth: the V-bit carves the sloped band along the edges, a flat end mill clears the floor inside, no ridge between them.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::{generate, shapes, sim::Sim, Units};
 
 fn project(flat: Option<f64>, clear: bool) -> patiocnc_core::ProjectData {
@@ -33,13 +34,17 @@ fn project(flat: Option<f64>, clear: bool) -> patiocnc_core::ProjectData {
     }
     d.ops.push(patiocnc_core::model::Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.oid = 2;
-    d.act = 1;
-    d.loops
-        .push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
+    d.act = OperationId::from_wire(1);
+    d.loops.push(shapes::new_rect(
+        [20.0, 20.0],
+        [80.0, 60.0],
+        0.0,
+        OperationId::from_wire(1),
+    ));
     d
 }
 
@@ -110,7 +115,7 @@ fn without_a_flat_end_mill_the_v_bit_carves_the_floor_itself_to_the_same_depth()
 #[test]
 fn a_shape_too_narrow_for_the_flat_floor_is_carved_by_the_v_bit_alone() {
     let mut d = project(Some(5.0), true);
-    d.loops[0] = shapes::new_rect([20.0, 20.0], [80.0, 22.0], 0.0, 1); // Too narrow for the mill at any depth.
+    d.loops[0] = shapes::new_rect([20.0, 20.0], [80.0, 22.0], 0.0, OperationId::from_wire(1)); // Too narrow for the mill at any depth.
     let out = generate(&d, Units::Metric).unwrap();
     assert!(
         !out.moves.iter().any(|m| m.alt),
@@ -138,7 +143,7 @@ fn the_middle_of_a_thin_arm_that_dies_out_between_two_rings_is_carved_to_its_bot
         [40.0, 60.0],
         [20.0, 60.0],
     ];
-    d.loops[0] = shapes::new_poly(&t, true, 1).unwrap();
+    d.loops[0] = shapes::new_poly(&t, true, OperationId::from_wire(1)).unwrap();
     let out = generate(&d, Units::Metric).unwrap();
     let mut s = Sim::new(&d, 1_000_000);
     s.advance(&out.moves, out.moves.len());
@@ -200,11 +205,15 @@ fn the_flat_end_mill_is_listed_as_a_tool_of_the_operation() {
     // and a file per tool does not cut the operation in two
     d.ops.push(patiocnc_core::model::Operation {
         name: String::new(),
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         p: d.ops[0].p.clone(),
     });
-    d.loops
-        .push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 2));
+    d.loops.push(shapes::new_rect(
+        [20.0, 20.0],
+        [80.0, 60.0],
+        0.0,
+        OperationId::from_wire(2),
+    ));
     assert_eq!(
         split::groups(&d, split::Split::PerTool).len(),
         2,
@@ -291,9 +300,13 @@ fn decorative_project() -> patiocnc_core::ProjectData {
         [95., 66.],
         [10., 66.],
     ];
-    d.loops[0] = shapes::new_poly(&panel, true, 1).unwrap();
-    d.loops
-        .push(shapes::new_rect([44., 29.], [61., 47.], 0., 1));
+    d.loops[0] = shapes::new_poly(&panel, true, OperationId::from_wire(1)).unwrap();
+    d.loops.push(shapes::new_rect(
+        [44., 29.],
+        [61., 47.],
+        0.,
+        OperationId::from_wire(1),
+    ));
     for cx in [32., 103.] {
         let points: Vec<_> = (0..24)
             .map(|i| {
@@ -302,7 +315,8 @@ fn decorative_project() -> patiocnc_core::ProjectData {
                 [cx + r * a.cos(), 89. + r * a.sin()]
             })
             .collect();
-        d.loops.push(shapes::new_poly(&points, true, 1).unwrap());
+        d.loops
+            .push(shapes::new_poly(&points, true, OperationId::from_wire(1)).unwrap());
     }
     d
 }
@@ -482,8 +496,12 @@ fn the_v_bit_respects_both_pass_depth_limits() {
 #[test]
 fn the_v_bit_finishes_a_floor_too_narrow_for_the_end_mill() {
     let mut d = decorative_project();
-    d.loops
-        .push(shapes::new_rect([111., 48.], [143., 61.], 0., 1));
+    d.loops.push(shapes::new_rect(
+        [111., 48.],
+        [143., 61.],
+        0.,
+        OperationId::from_wire(1),
+    ));
     let out = generate(&d, Units::Metric).unwrap();
     assert!(out.moves.iter().any(|m| m.cut && m.alt));
     let roughing: Vec<_> = out
@@ -520,8 +538,12 @@ fn the_diamond_is_roughed_shallow_and_engraved_in_one_medial_traverse() {
         .unwrap();
     mill.dia = 8.;
     mill.pd = 5.;
-    d.loops[0] =
-        shapes::new_poly(&[[20., 40.], [45., 32.], [70., 40.], [45., 48.]], true, 1).unwrap();
+    d.loops[0] = shapes::new_poly(
+        &[[20., 40.], [45., 32.], [70., 40.], [45., 48.]],
+        true,
+        OperationId::from_wire(1),
+    )
+    .unwrap();
 
     let out = generate(&d, Units::Metric).unwrap();
     let moves = patiocnc_core::replay::replay(&out.lines, &d).moves;
@@ -553,7 +575,7 @@ fn clearing_eligibility_survives_the_old_v_offset_iteration_limit() {
     d.stock.h = 400.0;
     d.stock.t = 190.0;
     d.ops[0].p.depth = 175.0;
-    d.loops[0] = shapes::new_rect([20., 20.], [380., 380.], 0., 1);
+    d.loops[0] = shapes::new_rect([20., 20.], [380., 380.], 0., OperationId::from_wire(1));
     let v = d.tools.iter_mut().find(|t| t.id == "v90").unwrap();
     v.dia = 350.;
     v.so = 0.01;
@@ -721,12 +743,16 @@ fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
         0,
         Operation {
             name: String::new(),
-            id: 2,
+            id: OperationId::from_wire(2).unwrap(),
             p: before,
         },
     );
-    d.loops
-        .push(shapes::new_rect([1.0, 1.0], [5.0, 5.0], 0.0, 2));
+    d.loops.push(shapes::new_rect(
+        [1.0, 1.0],
+        [5.0, 5.0],
+        0.0,
+        OperationId::from_wire(2),
+    ));
 
     for stock in [0.0, 1.0, 100.0] {
         d.ops[1].p.flat_stock = Some(stock);
