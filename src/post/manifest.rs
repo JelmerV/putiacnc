@@ -305,7 +305,7 @@ impl Package {
         match v.post.as_ref().and_then(|p| p.format_version.as_ref()) {
             None => return Err(fail(None, format!("[post] has no format_version: add `format_version = {FORMAT_VERSION}` under [post]"))),
             Some(fv) if *fv.get_ref() != FORMAT_VERSION => {
-                return Err(fail(Some(fv.span().start), format!("format_version {} is not one this PutiaCNC reads (it reads {FORMAT_VERSION}): use a newer PutiaCNC, or write the package for version {FORMAT_VERSION}", fv.get_ref())));
+                return Err(fail(Some(fv.span().start), format!("format_version {} is not one this PatioCNC reads (it reads {FORMAT_VERSION}): use a newer PatioCNC, or write the package for version {FORMAT_VERSION}", fv.get_ref())));
             }
             Some(_) => {}
         }
@@ -421,7 +421,7 @@ impl Package {
                         PropKind::Number => "number",
                         PropKind::Enum(_) => "enum",
                     };
-                    return Err(fail(at, format!("property `{key}`: PutiaCNC reads this name itself, as type = \"{t}\"; give it that type, or another name")));
+                    return Err(fail(at, format!("property `{key}`: PatioCNC reads this name itself, as type = \"{t}\"; give it that type, or another name")));
                 }
             }
             props.push(PropDef {

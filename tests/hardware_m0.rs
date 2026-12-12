@@ -1,6 +1,6 @@
 //! The project for trying the pauses (`M0`) on a real machine: all air cuts, one "Pause afterwards" and one tool change.
 //! It is made by `cargo run --release --example m0check -- tests/data/hardware_m0_aircut.project.json`.
-use putiacnc_core::{generate, load_project, verify, Units};
+use patiocnc_core::{generate, load_project, verify, Units};
 
 fn gcode() -> Vec<String> {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

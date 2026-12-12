@@ -1,8 +1,8 @@
 //! Layers: a layer organizes the drawing; hiding one does not take its shapes out of the G-code.
-use putiacnc_core::model::*;
-use putiacnc_core::shapes;
+use patiocnc_core::model::*;
+use patiocnc_core::shapes;
 
-fn project() -> putiacnc_core::model::ProjectData {
+fn project() -> patiocnc_core::model::ProjectData {
     let mut d = shapes::blank_project().data;
     d.loops = vec![
         shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
@@ -69,7 +69,7 @@ fn picking_skips_the_hidden() {
 
 #[test]
 fn a_hidden_layer_is_still_cut() {
-    use putiacnc_core::{generate, load_project, Units};
+    use patiocnc_core::{generate, load_project, Units};
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data")
@@ -89,7 +89,7 @@ fn a_hidden_layer_is_still_cut() {
         before,
         "the eye changes nothing in the program"
     );
-    let rows = putiacnc_core::summary::describe(&d, &after, Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &after, Units::Metric, false);
     assert!(
         rows.iter().any(|r| r.label == "Hidden layers" && r.warn),
         "the summary says it"
@@ -98,7 +98,7 @@ fn a_hidden_layer_is_still_cut() {
 
 #[test]
 fn an_individually_hidden_object_is_still_cut_and_warned() {
-    use putiacnc_core::{generate, load_project, Units};
+    use patiocnc_core::{generate, load_project, Units};
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data")
@@ -114,7 +114,7 @@ fn an_individually_hidden_object_is_still_cut_and_warned() {
         before,
         "hiding an object changes nothing in the program"
     );
-    let rows = putiacnc_core::summary::describe(&d, &after, Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &after, Units::Metric, false);
     assert!(
         rows.iter().any(|r| r.label == "Hidden objects" && r.warn),
         "the summary warns about hidden objects: {rows:?}"

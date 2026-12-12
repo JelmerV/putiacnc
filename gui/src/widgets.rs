@@ -236,9 +236,9 @@ pub fn num_kind(
     });
     let hint_key = egui::Id::new("number_kind_hint");
     let hint = match kind {
-        NumberKind::Angle => putiacnc_core::i18n::tr("Angle in degrees"),
-        NumberKind::Rpm => putiacnc_core::i18n::tr("Spindle speed in RPM"),
-        NumberKind::Feed(_) => putiacnc_core::i18n::tr("Feed in the displayed speed unit"),
+        NumberKind::Angle => patiocnc_core::i18n::tr("Angle in degrees"),
+        NumberKind::Rpm => patiocnc_core::i18n::tr("Spindle speed in RPM"),
+        NumberKind::Feed(_) => patiocnc_core::i18n::tr("Feed in the displayed speed unit"),
     };
     ui.data_mut(|d| d.insert_temp(hint_key, hint.to_string()));
     let response = num(ui, size, v, lo, hi, speed, dec, suffix);
@@ -372,7 +372,7 @@ fn parse_number_unit(text: &str) -> Option<(f64, Option<f64>)> {
         (low.as_str(), None)
     };
     parse_plain(body)
-        .or_else(|| putiacnc_core::number::evaluate(&body.replace(',', ".")))
+        .or_else(|| patiocnc_core::number::evaluate(&body.replace(',', ".")))
         .filter(|x| x.is_finite())
         .map(|x| (x, unit))
 }
@@ -459,23 +459,26 @@ pub fn num_with(
         drag: false,
         focusable: !typing,
     };
-    let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(size[0], size[1]), sense);
+    // the widths callers give are for the default font size; larger text gets a wider and taller box
+    let k = crate::theme::text_scale(ui.ctx());
+    let box_size = egui::vec2(size[0] * k, size[1] * k);
+    let (rect, mut resp) = ui.allocate_exact_size(box_size, sense);
     let id = resp.id;
     let frac = unit_mm.is_some_and(|k| k > 25.0) && fractions(ui);
     let edit_id = id.with("edit");
     let mut editing: Option<String> = ui.data(|d| d.get_temp(edit_id));
     let unit_hint = if let Some(k) = unit_mm {
         if k > 25.0 {
-            putiacnc_core::i18n::tr("Length in inches; also accepts mm, cm, m or in").to_string()
+            patiocnc_core::i18n::tr("Length in inches; also accepts mm, cm, m or in").to_string()
         } else {
-            putiacnc_core::i18n::tr("Length in millimetres; also accepts mm, cm, m or in")
+            patiocnc_core::i18n::tr("Length in millimetres; also accepts mm, cm, m or in")
                 .to_string()
         }
     } else {
         ui.data(|d| d.get_temp::<String>(egui::Id::new("number_kind_hint")))
             .unwrap_or_else(|| suffix.trim().to_string())
     };
-    let help=format!("{}\n{}",unit_hint,putiacnc_core::i18n::tr("Calculations: (80-2*6)/3 · Fractions: 1/8 · Enter applies · Esc restores the starting value · Shift+arrows uses 10 steps"));
+    let help=format!("{}\n{}",unit_hint,patiocnc_core::i18n::tr("Calculations: (80-2*6)/3 · Fractions: 1/8 · Enter applies · Esc restores the starting value · Shift+arrows uses 10 steps"));
     // the general help on typing (units, calculations, keys) shows while the field is typed in; hovering the field shows only the help of
     // the setting itself (given with `.tip()`), so that every field does not show the same text
     let arrow_w = 16.0;
@@ -575,7 +578,8 @@ pub fn num_with(
         );
         let vis = ui.style().interact(&a);
         if a.hovered() {
-            ui.painter().rect_filled(ar, 2.0, vis.bg_fill);
+            ui.painter()
+                .rect_filled(ar, crate::theme::radius::S, vis.bg_fill);
         }
         let c = ar.center();
         let dy = if up { -1.0 } else { 1.0 };
@@ -717,7 +721,8 @@ pub fn num_with(
         let te_id = id.with("te");
         let mut child = ui.child_ui(text_rect, egui::Layout::left_to_right(Align::Center));
         let edit_font = egui::TextStyle::Small.resolve(ui.style());
-        let out = child.add(
+        let out = crate::theme::components::field(
+            &mut child,
             egui::TextEdit::singleline(&mut text)
                 .id(te_id)
                 .font(edit_font)
@@ -746,10 +751,10 @@ pub fn num_with(
         {
             ui.painter().rect_stroke(
                 text_rect,
-                3.0,
+                crate::theme::radius::S,
                 egui::Stroke::new(1.0_f32, ui.visuals().error_fg_color),
             );
-            out.clone().on_hover_text(putiacnc_core::i18n::tr(
+            out.clone().on_hover_text(patiocnc_core::i18n::tr(
                 "Enter a number or calculation, for example (80-2*6)/3",
             ));
         }
@@ -804,8 +809,14 @@ pub fn num_with(
         start_edit(ui, *v);
     }
     let vis = *ui.style().interact(&resp);
+    // an input: its boundary stays when buttons lose theirs (a pressed or focused field keeps the ring)
+    let edge = if vis.bg_stroke.width > crate::theme::stroke::HAIRLINE {
+        vis.bg_stroke
+    } else {
+        crate::theme::components::input_stroke(ui)
+    };
     ui.painter()
-        .rect(text_rect, vis.rounding, vis.weak_bg_fill, vis.bg_stroke);
+        .rect(text_rect, vis.rounding, vis.weak_bg_fill, edge);
     let font = egui::TextStyle::Button.resolve(ui.style());
     let col = ui
         .visuals()
@@ -1008,13 +1019,13 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: impl Into<egui::WidgetText>) -> 
         };
         ui.painter().rect(
             bx,
-            4.0,
+            crate::theme::radius::S,
             fade(fill),
             egui::Stroke::new(1.0_f32, fade(stroke)),
         );
         if *on {
             let c = bx.center();
-            let tick = egui::Stroke::new(2.0_f32, fade(egui::Color32::WHITE));
+            let tick = egui::Stroke::new(2.0_f32, fade(v.selection.stroke.color));
             ui.painter().line_segment(
                 [
                     egui::pos2(c.x - 4.0, c.y + 0.5),
@@ -2120,7 +2131,11 @@ pub fn paint_flag(painter: &egui::Painter, r: egui::Rect, code: &str, ink: egui:
             return;
         }
     }
-    painter.rect_stroke(r, 1.5, Stroke::new(1.0_f32, Color32::from_gray(110)));
+    painter.rect_stroke(
+        r,
+        1.5,
+        Stroke::new(1.0_f32, crate::theme::tokens(painter.ctx()).line_strong),
+    );
 }
 
 /// Collapsible sidebar headers, saved with the user's preferences.
@@ -2169,7 +2184,7 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
         }
     };
     paint(ui, rect, *anchor);
-    let response = response.on_hover_text(putiacnc_core::i18n::tr(
+    let response = response.on_hover_text(patiocnc_core::i18n::tr(
         "Reference point for X/Y and resizing",
     ));
     let popup = response.id.with("anchor_popup");
@@ -2177,7 +2192,7 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
         ui.memory_mut(|m| m.toggle_popup(popup));
     }
     egui::popup::popup_below_widget(ui, popup, &response, |ui| {
-        use putiacnc_core::i18n::tr;
+        use patiocnc_core::i18n::tr;
         let labels = [
             tr("Top left"),
             tr("Top centre"),
@@ -2196,8 +2211,11 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
                     let r = ui
                         .add_sized(
                             [26.0, 26.0],
-                            egui::Button::new(if i == *anchor { "●" } else { "·" })
-                                .selected(i == *anchor),
+                            crate::theme::components::toggle(
+                                ui,
+                                if i == *anchor { "●" } else { "·" },
+                                i == *anchor,
+                            ),
                         )
                         .on_hover_text(*label);
                     if r.clicked() {

@@ -10,7 +10,7 @@ impl App {
 
     /// Whether to start generation immediately when the pointer is released.
     pub fn wants_toolpaths(&self) -> bool {
-        putiacnc_core::workflow::generates(self.ui.step) || self.ui.win.export
+        patiocnc_core::workflow::generates(self.ui.step) || self.ui.win.export
     }
 
     /// The toolpaths are out of date and waiting for idle time in Design.
@@ -71,7 +71,7 @@ impl App {
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
     /// If an older job is still running, sets its cancellation flag and starts the newer request at once.
     pub fn start_generation(&mut self) {
-        // Scene hook (`PUTIACNC_STALE_DEMO`): once the first toolpath is in, keep the next generation stalled so the updating state stays visible.
+        // Scene hook (`PATIOCNC_STALE_DEMO`): once the first toolpath is in, keep the next generation stalled so the updating state stays visible.
         if self.scenes.stale_demo.is_some() && self.tp.state.output.is_some() {
             return;
         }
@@ -87,12 +87,12 @@ impl App {
         let data = std::sync::Arc::new(self.doc.data().clone());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         let cache = self.tp.state.gen_cache.clone();
-        let cancel = putiacnc_core::toolpath::Cancel::new();
+        let cancel = patiocnc_core::toolpath::Cancel::new();
         let worker_cancel = cancel.clone();
         self.tp.jobs.gen_job = Some(crate::jobs::Job::spawn(&self.ctx, "toolpath", move || {
             let t = std::time::Instant::now();
             let r =
-                putiacnc_core::pieces::generate_parts_cached(&data, units, &cache, &worker_cancel);
+                patiocnc_core::pieces::generate_parts_cached(&data, units, &cache, &worker_cancel);
             (r, t.elapsed().as_secs_f64() * 1000.0)
         }));
         self.tp.jobs.gen_cancel = Some(cancel);
@@ -112,14 +112,14 @@ impl App {
                 self.apply_generated(Ok(parts), ms);
                 false
             }
-            crate::jobs::Poll::Ready((Err(putiacnc_core::toolpath::GenError::Failed(e)), ms)) => {
+            crate::jobs::Poll::Ready((Err(patiocnc_core::toolpath::GenError::Failed(e)), ms)) => {
                 self.tp.jobs.gen_job = None;
                 self.tp.jobs.gen_cancel = None;
                 self.tp.jobs.gen_started = None;
                 self.apply_generated(Err(e), ms);
                 false
             }
-            crate::jobs::Poll::Ready((Err(putiacnc_core::toolpath::GenError::Cancelled), _)) => {
+            crate::jobs::Poll::Ready((Err(patiocnc_core::toolpath::GenError::Cancelled), _)) => {
                 self.tp.jobs.gen_job = None;
                 self.tp.jobs.gen_cancel = None;
                 self.tp.jobs.gen_started = None;
@@ -131,7 +131,7 @@ impl App {
                 self.tp.jobs.gen_job = None;
                 self.tp.jobs.gen_cancel = None;
                 self.tp.jobs.gen_started = None;
-                self.apply_generated(Err(putiacnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0);
+                self.apply_generated(Err(patiocnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0);
                 false
             }
         }
@@ -155,9 +155,9 @@ impl App {
             self.tp.jobs.gen_started = None;
             match job.wait() {
                 Some((Ok(parts), ms)) => self.apply_generated(Ok(parts), ms),
-                Some((Err(putiacnc_core::toolpath::GenError::Failed(e)), ms)) => self.apply_generated(Err(e), ms),
-                Some((Err(putiacnc_core::toolpath::GenError::Cancelled), _)) => self.regenerate(),
-                None => self.apply_generated(Err(putiacnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0),
+                Some((Err(patiocnc_core::toolpath::GenError::Failed(e)), ms)) => self.apply_generated(Err(e), ms),
+                Some((Err(patiocnc_core::toolpath::GenError::Cancelled), _)) => self.regenerate(),
+                None => self.apply_generated(Err(patiocnc_core::i18n::tr("The toolpath could not be generated (internal error). Please report it with the project file.").into()), 0.0),
             }
         }
     }
@@ -197,22 +197,22 @@ impl App {
         let data = std::sync::Arc::new(self.doc.data().clone());
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         let t = std::time::Instant::now();
-        let r = putiacnc_core::pieces::generate_parts_cached(
+        let r = patiocnc_core::pieces::generate_parts_cached(
             &data,
             units,
             &self.tp.state.gen_cache,
-            &putiacnc_core::toolpath::Cancel::never(),
+            &patiocnc_core::toolpath::Cancel::never(),
         )
         .map_err(|e| match e {
-            putiacnc_core::toolpath::GenError::Failed(s) => s,
-            putiacnc_core::toolpath::GenError::Cancelled => String::new(),
+            patiocnc_core::toolpath::GenError::Failed(s) => s,
+            patiocnc_core::toolpath::GenError::Cancelled => String::new(),
         });
         self.apply_generated(r, t.elapsed().as_secs_f64() * 1000.0);
     }
 
     pub(super) fn apply_generated(
         &mut self,
-        r: Result<Vec<putiacnc_core::pieces::PartOutput>, String>,
+        r: Result<Vec<patiocnc_core::pieces::PartOutput>, String>,
         ms: f64,
     ) {
         self.tp.state.out_ver += 1;
@@ -256,13 +256,13 @@ impl App {
         }
         if let Some(o) = self.tp.state.output.as_ref().map(std::sync::Arc::clone) {
             let (data, ver) = (
-                putiacnc_core::pieces::split(self.doc.data()).0,
+                patiocnc_core::pieces::split(self.doc.data()).0,
                 self.tp.state.out_ver,
             );
             // each plug piece is checked on its own, in its own coordinates
             let pieces: Vec<(
-                putiacnc_core::model::ProjectData,
-                std::sync::Arc<putiacnc_core::toolpath::Output>,
+                patiocnc_core::model::ProjectData,
+                std::sync::Arc<patiocnc_core::toolpath::Output>,
             )> = self
                 .tp
                 .state
@@ -273,8 +273,8 @@ impl App {
             let debug_checks = self.scenes.debug_checks;
             self.tp.jobs.checks_job =
                 Some(crate::jobs::Job::spawn(&self.ctx, "checks", move || {
-                    let mut all: Vec<(usize, putiacnc_core::checks::Finding)> =
-                        putiacnc_core::checks::run(&data, &o)
+                    let mut all: Vec<(usize, patiocnc_core::checks::Finding)> =
+                        patiocnc_core::checks::run(&data, &o)
                             .into_iter()
                             .map(|f| (0, f))
                             .collect();
@@ -287,7 +287,7 @@ impl App {
                     }
                     for (i, (d, out)) in pieces.iter().enumerate() {
                         all.extend(
-                            putiacnc_core::checks::run(d, out)
+                            patiocnc_core::checks::run(d, out)
                                 .into_iter()
                                 .map(|f| (i + 1, f)),
                         );
@@ -305,13 +305,13 @@ impl App {
         match job.poll() {
             crate::jobs::Poll::Ready((v, f)) => {
                 if v == self.tp.state.out_ver {
-                    self.tp.state.clamp_hits = putiacnc_core::checks::clamp_hits(&f);
+                    self.tp.state.clamp_hits = patiocnc_core::checks::clamp_hits(&f);
                     self.tp.state.checks.set(f);
                     self.tp.state.checks_ver = v;
                     self.tp.add_setting_warnings();
                 }
                 self.tp.jobs.checks_job = None;
-                // Scene hook (`PUTIACNC_CHECK_SHOW`): press "Show in 3D" on this warning.
+                // Scene hook (`PATIOCNC_CHECK_SHOW`): press "Show in 3D" on this warning.
                 if let Some(i) = self.scenes.check_show {
                     if i < self.tp.state.checks.len() {
                         crate::checkui::show_in_3d(&self.tp, &mut self.ui, i);
@@ -386,7 +386,7 @@ mod paused_tests {
         assert!(
             found
                 .iter()
-                .any(|f| f.kind == putiacnc_core::checks::Kind::OutsideStock),
+                .any(|f| f.kind == patiocnc_core::checks::Kind::OutsideStock),
             "the drawing warnings follow the edits: {found:?}"
         );
         // Entering Operations skips the idle delay.

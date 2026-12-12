@@ -1,6 +1,6 @@
-use putiacnc_core::model::TabPt;
-use putiacnc_core::shapes;
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::model::TabPt;
+use patiocnc_core::shapes;
+use patiocnc_core::{generate, load_project, Units};
 
 fn sample() -> String {
     std::fs::read_to_string(concat!(
@@ -11,7 +11,7 @@ fn sample() -> String {
 }
 
 /// Anchors a tab at `p` on the shape nearest to it.
-fn anchor(p: &putiacnc_core::ProjectFile, pt: [f64; 2]) -> TabPt {
+fn anchor(p: &patiocnc_core::ProjectFile, pt: [f64; 2]) -> TabPt {
     let li = (0..p.data.loops.len())
         .min_by(|&a, &b| {
             shapes::dist_to_loop(&p.data.loops[a], pt)
@@ -177,7 +177,7 @@ fn project_file_round_trips_tab_points() {
         u: 0.25,
         v: 0.75,
     }]);
-    let s = putiacnc_core::save_project(&p).unwrap();
+    let s = patiocnc_core::save_project(&p).unwrap();
     assert!(s.contains("tabPts"));
     let q = load_project(&s).unwrap();
     assert_eq!(
@@ -193,7 +193,7 @@ fn project_file_round_trips_tab_points() {
 #[test]
 fn pass_depth_override_roundtrips() {
     let j = r#"{"type":"outside","depth":3,"passD":0.5}"#;
-    let p: putiacnc_core::model::OpParams = serde_json::from_str(j).unwrap();
+    let p: patiocnc_core::model::OpParams = serde_json::from_str(j).unwrap();
     assert_eq!(p.pass_depth, Some(0.5));
     assert!(serde_json::to_string(&p).unwrap().contains("passD"));
 }
@@ -252,7 +252,7 @@ fn on_line_cuts_get_tabs_on_closed_shapes_too() {
     let mut p = load_project(&sample()).unwrap();
     {
         let op = &mut p.data.ops[0].p;
-        op.kind = putiacnc_core::opkind::OpKind::Online;
+        op.kind = patiocnc_core::opkind::OpKind::Online;
         op.depth = 3.0;
         op.tabs = true;
         op.tab_n = Some(4.0);

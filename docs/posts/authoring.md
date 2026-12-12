@@ -1,6 +1,6 @@
 # Writing a post package
 
-A *post* turns the program PutiaCNC generates (a list of events: moves, tool changes, spindle, stops, comments) into G-code
+A *post* turns the program PatioCNC generates (a list of events: moves, tool changes, spindle, stops, comments) into G-code
 for one controller. Every post is a **package**: a TOML manifest with the controller's capabilities, number formats, words,
 the motion group and one small text template per event. An optional `post.rhai` provides handlers that need logic. The five
 built-in dialects are packages embedded in the binary: [`src/post/builtin/`](../../src/post/builtin) (`grbl`, `grblhal`, `fluidnc`, `mach`, `marlin`). The design is in
@@ -13,15 +13,15 @@ shows what `--check-post` prints for the machine, beside the file. A machine nam
 package in its folder (`"post": "local"`, see "A machine with its own post" below), and its property values are saved with it.
 Nothing else is a post: a machine with no `post`, or with a dialect name as versions before 0.8.0 wrote it (`""`, `"mach"`,
 `"grblhal"`), is refused where it is read, imported or exported, with a message that names the value; choose its post again.
-The first machine with its own post ships with PutiaCNC: the TX-35 tool changer, [`examples/machines/tx35/`](../../examples/machines/tx35)
+The first machine with its own post ships with PatioCNC: the TX-35 tool changer, [`examples/machines/tx35/`](../../examples/machines/tx35)
 (see "The TX-35 package" at the end). Check a package with
 
 ```bash
-putia-gcode --check-post path/to/post.toml        # or a machine folder, a folder with post.toml, builtin:grbl, builtin:mach, ...
-putia-gcode --check-post path/to/machine-folder --imperial
+patio-gcode --check-post path/to/post.toml        # or a machine folder, a folder with post.toml, builtin:grbl, builtin:mach, ...
+patio-gcode --check-post path/to/machine-folder --imperial
 ```
 
-(`cargo run --bin putia-gcode -- --check-post …` from the source tree.) It prints a load error (file, line, what to do) and
+(`cargo run --bin patio-gcode -- --check-post …` from the source tree.) It prints a load error (file, line, what to do) and
 exits with 1. A successful check prints the capabilities and properties (with the machine's values, for a machine folder) on stderr and the fixed test
 program (`post::test_program`: two tools, every kind of event, an arc and a stop) as your package writes it on stdout.
 
@@ -32,14 +32,14 @@ program (`post::test_program`: two tools, every kind of event, an arc and a stop
 ```toml
 [post]
 format_version = 1
-name = "GRBL"            # written in the first comment: (PutiaCNC - GRBL)
+name = "GRBL"            # written in the first comment: (PatioCNC - GRBL)
 extension = "nc"
 line_ending = "lf"
 ```
 
 `format_version` must be `1`: a manifest for another version is refused with a message, before anything else is read.
-`extension` is the file name's ending when the export or `putia-gcode -o` is given a name without one; `line_ending = "crlf"`
-ends every line of the file (the summary at the top included) with CR LF, `lf` joins the lines with LF as PutiaCNC always did. The extension
+`extension` is the file name's ending when the export or `patio-gcode -o` is given a name without one; `line_ending = "crlf"`
+ends every line of the file (the summary at the top included) with CR LF, `lf` joins the lines with LF as PatioCNC always did. The extension
 is a filename suffix without a leading dot: letters, digits, `_`, `-` and internal dots, beginning with a letter or digit and ending
 without a dot. Empty means no suffix. Paths and other characters are rejected with the manifest line before export.
 
@@ -79,7 +79,7 @@ start_code = { type = "text", default = "", title = "Start code: your own lines 
 end_code = { type = "text", default = "", title = "End code: your own lines just before the program ends" }
 ```
 
-The settings of the machine manager's G-code block, as properties (see "Properties" below): PutiaCNC reads these four names
+The settings of the machine manager's G-code block, as properties (see "Properties" below): PatioCNC reads these four names
 itself. A post that leaves one out has no such setting (no line numbers, arcs only for trochoidal loops, no start or end code),
 and the machine manager greys the control out.
 
@@ -93,7 +93,7 @@ seconds = {}              # as the program gives it: P2, P0.13
 
 A format: `decimals` (0 to 9; left out: the number as it is, in its shortest form), `inch_decimals` (for inch output; the
 built-ins write inches, user posts are mm only), `trim` (default `true`: `1.5`, `0`; `false` keeps the zeros: `1.500`,
-`0.000`, and needs `decimals`), `length` (divided by 25.4 in inch output). Numbers are rounded the way PutiaCNC always
+`0.000`, and needs `decimals`), `length` (divided by 25.4 in inch output). Numbers are rounded the way PatioCNC always
 rounded them (JavaScript's `toFixed`: an exact tie goes up), and zero is never written `-0`. The four formats above are
 the defaults; a package's `[format]` adds formats or replaces them by name.
 
@@ -153,10 +153,10 @@ M2
 """
 ```
 
-What it writes for the test program (`putia-gcode --check-post builtin:grbl`):
+What it writes for the test program (`patio-gcode --check-post builtin:grbl`):
 
 ```
-(PutiaCNC - test program)
+(PatioCNC - test program)
 (Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 G21 G90 G17 G94 G54
 G0 Z5
@@ -295,7 +295,7 @@ A value of the wrong type (`"line_numbers": "yes"`, an enum value not among its 
 (a typo such as `stop_spindel_before_tool_change`) stop the export with the machine, the property and what it must be: a
 mistyped name would otherwise leave a setting the person believes is on at its default. A whole number is fine for a `number`.
 
-Six property names are **well known**: PutiaCNC reads them itself, so a package that has one must give it this type. The five
+Six property names are **well known**: PatioCNC reads them itself, so a package that has one must give it this type. The five
 built-ins have the first four (`line_numbers`, `arcs`, `start_code`, `end_code`, all off or empty by default); the TX-35 package has
 `arcs` (on by default), `stop_spindle_before_tool_change` and `park_z` besides its own `preselect_next_tool`.
 
@@ -310,7 +310,7 @@ built-ins have the first four (`line_numbers`, `arcs`, `start_code`, `end_code`,
 `stop_spindle_before_tool_change` (the machine's value, else the package's default), on an `atc` post that has it: on, the program
 stops the spindle once before every tool change while it runs (a `SpindleOff`, written by `on_command ?spindle_off`; none before the
 first tool, none after a pause that stopped it already); off, the program writes no stop of its own and the controller's tool-change
-macro stops the spindle. A post without the property (the built-in Mach3 / LinuxCNC) gets the stop as PutiaCNC always wrote it. The
+macro stops the spindle. A post without the property (the built-in Mach3 / LinuxCNC) gets the stop as PatioCNC always wrote it. The
 export reads the finished text and refuses it, with the property on, when an `M6` comes while the spindle runs or an `M5` right before
 an `M6` finds the spindle stopped already (a stop written twice); with it off, when an `M5` comes right before an `M6`.
 
@@ -369,7 +369,7 @@ Use these helpers for output.
 - `error(text)` stops export at the call's file and line.
 
 The engine handles line numbers and the source map. Arc fitting calls `on_circular` for a fitted run and treats each
-scripted non-motion event as a boundary. Test the script with `putia-gcode --check-post` using the machine folder,
+scripted non-motion event as a boundary. Test the script with `patio-gcode --check-post` using the machine folder,
 package folder or its `post.toml`. That command renders the fixed test program. A project export also reads back
 the final text and checks its motion and, for tool changers, tool changes and offsets.
 
@@ -382,8 +382,8 @@ The script can make up to 64 output requests per event and 250,000 per render, w
 
 ## A machine with its own post
 
-A machine is a folder under PutiaCNC's config folder (`~/.config/putiacnc/machines/<folder>/` on Linux, set
-`PUTIACNC_CONFIG_DIR` to use another): `machine.json` with the machine's settings, and for a post of its own the package
+A machine is a folder under PatioCNC's config folder (`~/.config/patiocnc/machines/<folder>/` on Linux, set
+`PATIOCNC_CONFIG_DIR` to use another): `machine.json` with the machine's settings, and for a post of its own the package
 beside it.
 
 ```
@@ -395,22 +395,22 @@ machines/tx35/
 
 Edit the package files there, then use **Reload** in the machine manager to read them back. A project carries a copy of its machine, and with `"post": "local"` that copy carries the package's
 files and their SHA-256 (`post_package`), so the project writes the same G-code on any computer and generating reads no
-file, including when a handler is scripted. When the copy differs from the package in the installed folder of the same machine, `putia-gcode` says so (and uses the
+file, including when a handler is scripted. When the copy differs from the package in the installed folder of the same machine, `patio-gcode` says so (and uses the
 project's copy); the app asks which one to use when the project is opened ("Use the machine's current post" or "Keep the project's
 post"; until you answer, the installed one is in use). A package that
 does not load, or a machine with `"post": "local"` and no `post.toml`, stops the export with the machine, the folder, the file,
 the line and the fix: there is never a silent fall back to a built-in.
 
 ```bash
-putia-gcode job.project.json --machine ~/.config/putiacnc/machines/tx35 -o job      # job.nc (the post's extension)
-putia-gcode --check-post ~/.config/putiacnc/machines/tx35                            # with the machine's property values
+patio-gcode job.project.json --machine ~/.config/patiocnc/machines/tx35 -o job      # job.nc (the post's extension)
+patio-gcode --check-post ~/.config/patiocnc/machines/tx35                            # with the machine's property values
 ```
 
 `--machine` uses the folder's machine (its post, properties and tool rack) instead of the project's copy. A user post writes
 millimetres only: an inch program (`--imperial`, a machine set to inches) is refused with a message. To start from a
 built-in, copy its manifest from [`src/post/builtin/`](../../src/post/builtin) into the folder and set `"post": "local"`; the
 same project then writes the same bytes until you change it. File → Machines → Export writes the folder as one
-`.putiamachine` file (a zip of `machine.json` and the post files; a post that does not load is not exported), and "From a
+`.patiomachine` file (a zip of `machine.json` and the post files; a post that does not load is not exported), and "From a
 file…" imports one into a new folder.
 
 ## What the export checks in your text

@@ -1,12 +1,12 @@
 //! The comparison of the design with its last saved version (File → Compare with saved…, or a click on "Unsaved changes" in the status
 //! bar): every change since the project was opened or saved, grouped (shapes, operations, cutters, stock), with a count at the top. The
 //! pointer over a shape's change emphasises the shape on the canvas and draws dashed where it was; a click selects it, or opens the
-//! operation a change is about. The changes are worked out by `putiacnc_core::changes` against the project as it was at the last open or
+//! operation a change is about. The changes are worked out by `patiocnc_core::changes` against the project as it was at the last open or
 //! save (`App::saved_data`), so tools and machine data the app adds on loading do not show as changes.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::changes::{self, Area};
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::changes::{self, Area};
+use patiocnc_core::i18n::{tr, tr_f};
 
 /// Why the comparison cannot be opened, if it cannot.
 pub fn why_not(app: &App) -> Option<&'static str> {
@@ -129,7 +129,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         );
     if let Some((now, was)) = hover {
         let now_ids: std::collections::BTreeSet<u64> = now.into_iter().collect();
-        crate::hoverlink::loops(ctx, putiacnc_core::ids::positions(app.doc.data(), &now_ids));
+        crate::hoverlink::loops(ctx, patiocnc_core::ids::positions(app.doc.data(), &now_ids));
         crate::hoverlink::ghosts(
             ctx,
             was.and_then(|k| saved.loops.iter().find(|l| l.id == k).cloned())
@@ -184,11 +184,11 @@ pub fn status_label(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
 
     #[test]
     fn the_comparison_is_against_the_project_as_it_was_last_saved() {
-        let dir = std::env::temp_dir().join(format!("putiacnc-compare-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patiocnc-compare-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("cmp.project.json").display().to_string();
         std::fs::copy(

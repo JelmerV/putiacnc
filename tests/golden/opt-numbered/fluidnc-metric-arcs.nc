@@ -1,4 +1,4 @@
-N10 (Summary, written by PutiaCNC)
+N10 (Summary, written by PatioCNC)
 N20 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 N30 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X20 Y3.5.)
 N40 (Tools:                  3 mm flat end mill, 6 mm flat end mill. The program pauses 1 time for)
@@ -7,7 +7,7 @@ N60 (At a tool change (!):   Touch off Z0 again with the new tool before you res
 N70 (                        does not know how long each tool is.)
 N80 (Cutting:                Down to Z -1 mm. 94 mm of cutting, about 10 s in all.)
 N90 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
-N100 (PutiaCNC - FluidNC)
+N100 (PatioCNC - FluidNC)
 N110 (Stock 60 x 40 x 6 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 N120 G21 G90 G17 G94 G54
 N130 G0 Z5

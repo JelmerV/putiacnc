@@ -1,17 +1,17 @@
 //! Adaptive clearing: a light stepover and rounded inner rings clear the same pocket.
-use putiacnc_core::sim::Sim;
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::sim::Sim;
+use patiocnc_core::{generate, load_project, Units};
 use std::fs;
 use std::path::PathBuf;
 
-fn project(name: &str, adaptive: bool) -> putiacnc_core::ProjectData {
+fn project(name: &str, adaptive: bool) -> patiocnc_core::ProjectData {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data")
         .join(format!("{name}.project.json"));
     let mut d = load_project(&fs::read_to_string(p).unwrap()).unwrap().data;
     for o in &mut d.ops {
-        if o.p.kind == putiacnc_core::opkind::OpKind::Pocket {
+        if o.p.kind == patiocnc_core::opkind::OpKind::Pocket {
             o.p.adaptive = adaptive;
         }
     }

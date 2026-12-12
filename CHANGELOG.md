@@ -1,9 +1,52 @@
 # Changelog
 
-This fork's releases, newest first. PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
+PatioCNC's releases, newest first. Up to 0.8.0 this fork was called PutiaCNC, after upstream: PutiaCNC is by tonyrh ([github.com/tonyrh/putiacnc](https://github.com/tonyrh/putiacnc)); this
 fork adds machine-bound post processors and tool changer support on top of upstream's 0.7.6. GPL-3.0-or-later.
 
 ## Unreleased
+
+### The new name: PatioCNC
+
+- **The program is now PatioCNC.** The window, the menus, the About window, the installers and the G-code it writes carry the new
+  name: a program starts with `(PatioCNC - <post>)` and its summary says "written by PatioCNC". The binaries are `patiocnc`,
+  `patio-gcode` and `patio-i18n`; the crates `patiocnc-core` and `patiocnc-gui`; the app id `io.github.jelmerv.patiocnc`; the
+  environment variables `PATIOCNC_*` and `PATIO_*` (the `PUTIACNC_*` ones are no longer read). The repository moves to
+  `JelmerV/patiocnc`; GitHub forwards the old address.
+- **New file names and format tags**: projects save as `.patio` (`"app": "patio-cnc"`), machines export as `.patiomachine`,
+  setup backups as `.patiobackup`, tool libraries as `"patio-cnc-tools"`.
+- **Your PutiaCNC files still open.** A `.putia` or `.putiacnc` project opens as it did; Save then asks for a new `.patio` name and
+  never writes over the old file. PutiaCNC tool libraries, exported machines, setup backups and recovery snapshots import too. Each
+  is translated to the current format in one step when it is read; nothing is written in an old format.
+- **The PutiaCNC setup comes along.** On its first start PatioCNC copies the machines, tool libraries, preferences, workspaces and
+  recovery snapshots from PutiaCNC's folder (`~/.config/putiacnc`, `%APPDATA%\PutiaCNC` or
+  `~/Library/Application Support/PutiaCNC`) into its own, says so in a banner, and leaves PutiaCNC's folder as it is. A pre-0.8
+  `machines.json` is left out, as before.
+- **Installers**: `patiocnc-<version>-x86_64.AppImage`, `PatioCNC-<version>-macos.dmg`, `PatioCNC-<version>-windows-x86_64.zip`
+  and `.msi`. The Windows installer is a new product: it installs beside an installed PutiaCNC rather than replacing it, so remove
+  PutiaCNC in *Apps & features* yourself. On Linux and macOS, `.patio` files open PatioCNC, and it offers to open `.putia` and
+  `.putiacnc` files too.
+- **A new icon and look of its own**: a geometric P with a jade accent on a petrol tile, in every size from 16 px (hand-hinted
+  for the smallest sizes) to 512 px, on the window, in About, the installers, the menu entry and the website, which also gets
+  the PatioCNC colours.
+- **The app wears it too.** Calm neutral surfaces with petrol (light) or jade (dark) for the selection, the focus ring and the
+  main button; Inter for the interface and IBM Plex Mono for G-code, both built in; the mark in the header bar, About and the
+  Setup welcome. Text and outlines meet the WCAG contrast levels in both themes (warning and secondary text are darker than
+  before). *Preferences → Appearance* has *Colours: PatioCNC / Desktop* (the desktop's accent on grey, the look before) and
+  *Use desktop fonts*.
+- **Clearer controls.** Every text field shows a focus ring while you type in it, and keyboard focus on other controls is drawn in
+  the same colour. Text on the accent (the main button, the selection, a chosen option) is readable at 4.5:1 in every mode,
+  including *Colours: Desktop*: a light desktop accent is darkened a little, or gets dark text. Disabled icons are greyed like
+  disabled text. Buttons, icons and text follow one set of sizes, and a larger UI font makes the side panels, the number fields
+  and the operation cards larger with it.
+- **A quieter workspace.** The panels and the window are neutral greys in both themes, and petrol or jade appears only where it
+  means something: the main action, the selection, the focus ring, the chosen tool and workspace. Buttons, cards and toolbars
+  lose their outlines (fields, check boxes and radio buttons keep theirs), and the floating toolbars over the drawing are lighter.
+  An operation card has a neutral header with the operation's colour as a stripe on its left edge; the selected card is tinted
+  and outlined in the accent. The default operation colours are softer and stay apart from each other and readable on the
+  stock, and the default stock in the 2D drawing is a light sand instead of brown. Colours you gave a layer, the 3D materials and
+  the G-code are unchanged.
+- **The sample projects say PatioCNC.** The name plate engraves "PatioCNC"; the oval sign carries "PatioCNC", "design and CAM"
+  and "free open source software" in Inter.
 
 ### Designing and editing
 

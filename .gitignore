@@ -1,5 +1,5 @@
 target/
 *.AppImage
-putiacnc-gui.zip
+patiocnc-gui.zip
 /shot-sweep/
 __pycache__/

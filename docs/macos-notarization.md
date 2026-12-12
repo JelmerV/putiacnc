@@ -5,7 +5,7 @@ described here has been run:** no build was signed with a Developer ID, nothing 
 Every command below is the documented one, but the parts marked "to be checked on a real Mac" are exactly that.
 
 Today's build is the one [`packaging/build-dmg.sh`](../packaging/build-dmg.sh) makes: a universal binary, ad-hoc signed
-(`codesign --force --deep --sign - "$APP"`), not notarized, released as `PutiaCNC-<version>-macos.dmg` by the `macos-dmg` job in
+(`codesign --force --deep --sign - "$APP"`), not notarized, released as `PatioCNC-<version>-macos.dmg` by the `macos-dmg` job in
 [`.github/workflows/release.yml`](../.github/workflows/release.yml). The README says it in one line: "The released disk image is
 ad-hoc signed but not notarized, so on first launch right-click the app and choose Open (or allow it in System Settings → Privacy
 & Security)."
@@ -14,14 +14,14 @@ ad-hoc signed but not notarized, so on first launch right-click the app and choo
 
 macOS checks an app the first time it is opened from Finder (Gatekeeper). For a download that arrived with the quarantine
 attribute, it wants a signature it recognises *and* a notarization ticket from Apple. An ad-hoc signature (`-`) has no identity
-behind it, so Gatekeeper refuses the app: "PutiaCNC cannot be opened because the developer cannot be verified" (the exact wording
+behind it, so Gatekeeper refuses the app: "PatioCNC cannot be opened because the developer cannot be verified" (the exact wording
 differs between macOS versions — to be checked on a real Mac). The user then has to right-click the app and choose Open, or clear
 the quarantine attribute by hand, or allow it in System Settings → Privacy & Security.
 
 Notarization is the two-part answer: the app is signed with a **Developer ID Application** certificate (Apple-issued, tied to a
 team), and Apple's notary service scans the signed app and issues a ticket that macOS finds. With the ticket stapled to the dmg,
 the download opens with a double click on a stock macOS, with no right-click and no warning. Notarization does not change what the
-program does: the same universal binary, the same bundle id `io.github.jelmerv.putiacnc`, the same `Info.plist` from
+program does: the same universal binary, the same bundle id `io.github.jelmerv.patiocnc`, the same `Info.plist` from
 `build-dmg.sh`. It only changes who signs it and whether Apple has seen it.
 
 ## What is needed
@@ -50,13 +50,13 @@ The order matters: sign first, notarize, staple, and only then check the downloa
 `build-dmg.sh` already uses; keep them so the rest of the release stays the same.
 
 1. **Build the app as today.** `sh ./packaging/build-dmg.sh` up to (and including) the `lipo` step produces
-   `target/dmg/PutiaCNC.app`. In a real change the script would stop before its `codesign … --sign -` line, or that line would be
+   `target/dmg/PatioCNC.app`. In a real change the script would stop before its `codesign … --sign -` line, or that line would be
    replaced by step 2. Version and paths:
 
    ```sh
    VER=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml | head -1)
-   APP=target/dmg/PutiaCNC.app
-   OUT="PutiaCNC-$VER-macos.dmg"
+   APP=target/dmg/PatioCNC.app
+   OUT="PatioCNC-$VER-macos.dmg"
    ```
 
 2. **Sign with the Developer ID certificate instead of `-`**, with the hardened runtime and a secure timestamp:
@@ -93,8 +93,8 @@ The order matters: sign first, notarize, staple, and only then check the downloa
    archive, not a folder:
 
    ```sh
-   ditto -c -k --keepParent "$APP" "PutiaCNC-$VER-macos.zip"
-   xcrun notarytool submit "PutiaCNC-$VER-macos.zip" \
+   ditto -c -k --keepParent "$APP" "PatioCNC-$VER-macos.zip"
+   xcrun notarytool submit "PatioCNC-$VER-macos.zip" \
      --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
      --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait
    xcrun stapler staple "$APP"
@@ -113,7 +113,7 @@ The order matters: sign first, notarize, staple, and only then check the downloa
    cp LICENSE THIRD-PARTY-LICENSES.txt target/dmg/
    ln -s /Applications target/dmg/Applications
    rm -f "$OUT"
-   hdiutil create -volname "PutiaCNC $VER" -srcfolder target/dmg -ov -format UDZO "$OUT"
+   hdiutil create -volname "PatioCNC $VER" -srcfolder target/dmg -ov -format UDZO "$OUT"
    ```
 
    The dmg does not carry the app's signature, so signing the dmg itself with the same certificate is the recommended extra step
@@ -185,7 +185,7 @@ If it is done, the shape would be:
   without the paid membership and the certificate is not possible.
 - It does not sandbox the app, does not review it for malware in the sense a store does, and does not lower the minimum macOS
   (the `Info.plist` keeps `LSMinimumSystemVersion` 11.0).
-- It does not stop a user from running the app another way: starting `PutiaCNC.app/Contents/MacOS/putiacnc` from a terminal is not
+- It does not stop a user from running the app another way: starting `PatioCNC.app/Contents/MacOS/patiocnc` from a terminal is not
   a Finder launch, and Gatekeeper's assessment is a Finder/LaunchServices check, so that route keeps working whatever the
   signature says (to be checked on a real Mac).
 - It also needs upkeep: the certificate expires and the notary service can reject a build, so a release now has an extra step that
@@ -195,14 +195,14 @@ If it is done, the shape would be:
 
 The current dmg keeps working for anyone willing to get past one dialog, and that is a complete answer for a hobby project:
 
-1. Open the dmg and drag `PutiaCNC` to Applications (or run it from the dmg).
+1. Open the dmg and drag `PatioCNC` to Applications (or run it from the dmg).
 2. In Finder, **right-click the app and choose Open** (or Control-click → Open), then confirm **Open** in the dialog. This is
    needed once; afterwards the app opens normally.
 3. If the dialog does not offer Open, open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to
-   the message about PutiaCNC.
+   the message about PatioCNC.
 4. The alternative for a terminal user is to clear the quarantine attribute on the copy that is installed:
    ```sh
-   xattr -dr com.apple.quarantine /Applications/PutiaCNC.app
+   xattr -dr com.apple.quarantine /Applications/PatioCNC.app
    ```
 
 The README already documents the right-click route; this page is the longer version, and the reason the app cannot simply be
@@ -213,13 +213,13 @@ double-clicked.
 For a dmg you downloaded:
 
 ```sh
-xcrun stapler validate PutiaCNC-<version>-macos.dmg
-spctl --assess --type open --context context:primary-signature -v PutiaCNC-<version>-macos.dmg
+xcrun stapler validate PatioCNC-<version>-macos.dmg
+spctl --assess --type open --context context:primary-signature -v PatioCNC-<version>-macos.dmg
 ```
 
 A pass on the first prints `The validate action worked!` (the ticket is stapled, so it works offline). A pass on the second prints
 `accepted` followed by a source line that names the notarized Developer ID; a rejection usually says `source=no usable signature`
 or that the code is not signed with a Developer ID. For the app inside the dmg, use `spctl --assess --type execute -v` on
-`PutiaCNC.app` and `codesign -dv --verbose=4` (look for `Authority=Developer ID Application:` and `Timestamp=`); ad-hoc shows
+`PatioCNC.app` and `codesign -dv --verbose=4` (look for `Authority=Developer ID Application:` and `Timestamp=`); ad-hoc shows
 `Signature=adhoc` and no authority. An ad-hoc build answers `stapler validate` with an error, because there is no ticket at all.
 The exact messages are worth capturing on a real Mac once, so the page can quote them.

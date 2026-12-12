@@ -2,9 +2,9 @@
 use crate::app::App;
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::model::{GridArray, ProjectData};
-use putiacnc_core::{arrays, shapes};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::model::{GridArray, ProjectData};
+use patiocnc_core::{arrays, shapes};
 use std::collections::{BTreeSet, HashMap};
 
 /// Most copies one array may make (a guard against typing a huge count).
@@ -160,11 +160,11 @@ impl App {
             return Some(tr("Select one or more shapes first.").into());
         }
         let a = self.tools.array.clone();
-        let src: Vec<usize> = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection());
+        let src: Vec<usize> = patiocnc_core::ids::positions(self.doc.data(), self.doc.selection());
         let src_ids: Vec<u64> = self.doc.selection().iter().copied().collect();
         let sel = self.doc.selection().clone();
-        let insts = putiacnc_core::parts::selected_instances(self.doc.data(), &sel);
-        let Some(b) = putiacnc_core::parts::selection_bbox(self.doc.data(), &sel) else {
+        let insts = patiocnc_core::parts::selected_instances(self.doc.data(), &sel);
+        let Some(b) = patiocnc_core::parts::selection_bbox(self.doc.data(), &sel) else {
             return Some(tr("Nothing to copy.").into());
         };
         // placed Parts are copied as placements of their Part, in a grid; a circle or a path needs shapes
@@ -411,7 +411,7 @@ impl App {
                 }
             }
             // the copies came in with their originals' ids: give them fresh ones, then carry their tabs over
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
             let made: Vec<u64> = d.loops[first_new..].iter().map(|l| l.id).collect();
             for (b, &to) in made.iter().enumerate() {
                 let from = d.loops[src[b % src.len()]].id;
@@ -528,7 +528,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 crate::toolmgr::rlabel(ui, l1, tr("Copies")); field(ui, &mut a.pcount, 1.0, 200.0, 0, "");
                 ui.horizontal(|ui| {
                     let label = if a.picking { tr("Click a shape\u{2026}") } else { tr("Pick path") };
-                    if ui.add(egui::Button::new(label).selected(a.picking)).on_hover_text(tr("Then click the line or curve the copies should follow")).clicked() { a.picking = !a.picking; }
+                    if ui.add(crate::theme::components::toggle(ui, label, a.picking)).on_hover_text(tr("Then click the line or curve the copies should follow")).clicked() { a.picking = !a.picking; }
                     ui.weak(match path_pos { Some(i) => tr_f("shape {n}", &[("n", &(i + 1))]), None => tr("none chosen").to_string() });
                 });
                 ui.end_row();
@@ -638,7 +638,7 @@ mod tests {
                 .push(shapes::new_rect([0.0, 0.0], [10.0, 4.0], 0.0, 0));
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.doc
             .set_selection([a.doc.data().loops[0].id].into_iter().collect());
@@ -676,12 +676,12 @@ mod tests {
         assert_eq!(a.doc.data().arrays.len(), 1);
         assert_eq!(a.doc.data().loops.len(), 1);
         let id = a.doc.data().arrays[0].id;
-        assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).loops.len(), 4);
+        assert_eq!(patiocnc_core::expand::cutting(a.doc.data()).loops.len(), 4);
         a.tools.array.load_from(a.doc.data(), a.doc.selection());
         assert_eq!(a.tools.array.editing, Some(id));
         a.tools.array.cols = 3.0;
         assert!(a.run_tool("array", |x| x.array_selection()));
-        assert_eq!(putiacnc_core::expand::cutting(a.doc.data()).loops.len(), 6);
+        assert_eq!(patiocnc_core::expand::cutting(a.doc.data()).loops.len(), 6);
         a.flatten_array(id);
         assert!(a.doc.data().arrays.is_empty());
         assert_eq!(a.doc.data().loops.len(), 6);
@@ -716,7 +716,7 @@ mod tests {
         let mut l =
             shapes::new_poly(&[[0.0, 50.0], [100.0, 50.0], [100.0, 150.0]], false, 0).unwrap();
         a.edit(None, |d| {
-            l.id = putiacnc_core::ids::fresh(d);
+            l.id = patiocnc_core::ids::fresh(d);
         });
         let path_id = l.id;
         a.edit(None, |d| {

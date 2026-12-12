@@ -1,5 +1,5 @@
 //! Pocket rings that start beside the ring just cut are reached at depth, without lifting the tool and plunging again.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 use std::path::PathBuf;
 
 #[test]

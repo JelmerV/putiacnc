@@ -2,13 +2,13 @@
 #![allow(dead_code)]
 pub mod vcarve_clamps;
 
-use putiacnc_core::model::ProjectData;
-use putiacnc_core::model::{Operation, Relief};
-use putiacnc_core::replay::{replay, Kind};
-use putiacnc_core::{shapes, Output, Units};
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::model::{Operation, Relief};
+use patiocnc_core::replay::{replay, Kind};
+use patiocnc_core::{shapes, Output, Units};
 use std::collections::BTreeMap;
 
-fn len(m: &putiacnc_core::toolpath::Move) -> f64 {
+fn len(m: &patiocnc_core::toolpath::Move) -> f64 {
     ((m.to[0] - m.from[0]).powi(2) + (m.to[1] - m.from[1]).powi(2) + (m.to[2] - m.from[2]).powi(2))
         .sqrt()
 }
@@ -17,7 +17,7 @@ pub fn replay_problems(d: &ProjectData, o: &Output, units: Units) -> Vec<String>
     let mut bad = Vec::new();
     let r = replay(&o.lines, d);
     let arcs = d.machine.as_ref().is_some_and(|m| {
-        m.post_props.get("arcs") == Some(&putiacnc_core::post::PropValue::Bool(true))
+        m.post_props.get("arcs") == Some(&patiocnc_core::post::PropValue::Bool(true))
     });
     if !r.unknown.is_empty() {
         bad.push(format!(
@@ -93,7 +93,7 @@ pub fn replay_problems(d: &ProjectData, o: &Output, units: Units) -> Vec<String>
         }
     }
     // per operation: the passes and the lowest Z of each, the second tool, the levelling lap
-    let summary = |ms: &[putiacnc_core::toolpath::Move]| {
+    let summary = |ms: &[patiocnc_core::toolpath::Move]| {
         let mut passes: BTreeMap<(usize, usize), f64> = BTreeMap::new();
         let (mut alt, mut lap): (BTreeMap<usize, f64>, f64) = (BTreeMap::new(), 0.0);
         for m in ms.iter().filter(|m| m.cut) {
@@ -213,7 +213,7 @@ pub fn pyramid() -> ProjectData {
         .id
         .clone();
     let mut p = shapes::default_op_params(&ball);
-    p.kind = putiacnc_core::opkind::OpKind::Relief;
+    p.kind = patiocnc_core::opkind::OpKind::Relief;
     p.depth = 6.0;
     p.d_man = true;
     p.pass_depth = Some(1.5);

@@ -3,7 +3,7 @@
 use crate::panels::{dl_w, tw};
 use crate::toolmgr::rlabel;
 use eframe::egui::{self, Ui};
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 /// X, Y, width and height of an imported thing. Returns the new (x, y, width, height) when a field was edited.
 /// `zero` is the XY zero of the stock: X and Y are shown (and typed) relative to it, like the rulers.

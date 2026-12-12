@@ -6,7 +6,7 @@
 //! with an *Open folder* button.
 use crate::app::Level;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -28,7 +28,7 @@ pub fn format_report(thread: &str, main: bool, msg: &str, place: &str, backtrace
         " (worker thread)"
     };
     format!(
-        "PutiaCNC crash report\n\
+        "PatioCNC crash report\n\
          Version: {}\n\
          OS: {} ({})\n\
          Timestamp (UTC unix): {}\n\
@@ -66,9 +66,9 @@ pub fn record_panic(
     };
     let path = dir.join(&name);
     let body = format_report(thread, main, msg, place, backtrace);
-    putiacnc_core::persist::write_atomic(&path, body.as_bytes()).ok()?;
+    patiocnc_core::persist::write_atomic(&path, body.as_bytes()).ok()?;
     if main {
-        let _ = putiacnc_core::persist::write_atomic(&dir.join(MARKER), name.as_bytes());
+        let _ = patiocnc_core::persist::write_atomic(&dir.join(MARKER), name.as_bytes());
     }
     Some(path)
 }
@@ -83,7 +83,7 @@ pub fn record_worker_start_failure(name: &str, err: &std::io::Error) {
     if let Some(dir) = REPORT_DIR.get() {
         let _ = record_worker_start_failure_in(dir, name, err);
     }
-    eprintln!("PutiaCNC: could not start the \"{name}\" worker thread: {err}");
+    eprintln!("PatioCNC: could not start the \"{name}\" worker thread: {err}");
 }
 
 /// The testable half of [`record_worker_start_failure`]: writes the report into `dir` and leaves no startup marker
@@ -178,7 +178,7 @@ pub fn bar(ui: &mut egui::Ui, crash_report: &mut Option<PathBuf>, dark: bool) {
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(tr_f(
-                        "PutiaCNC closed unexpectedly last time. A crash report ({file}) was saved.",
+                        "PatioCNC closed unexpectedly last time. A crash report ({file}) was saved.",
                         &[("file", &file)],
                     ))
                     .color(col),
@@ -210,7 +210,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let d = std::env::temp_dir().join(format!("putia-crash-{tag}-{}-{n}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("patio-crash-{tag}-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
     }

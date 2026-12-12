@@ -1,6 +1,6 @@
 # The TX-35 program as phase 4a wrote it
 
-`rack_two_tools.nc` is what `putia-gcode tests/data/rack_two_tools.project.json --machine <folder> -o …` wrote at the end of
+`rack_two_tools.nc` is what `patio-gcode tests/data/rack_two_tools.project.json --machine <folder> -o …` wrote at the end of
 phase 4a (commit dd8dd5e), with the folder made of `machine.json` (the project's two tools in the rack as T11 and T10) and
 `post.toml` (the TX-35 manifest exactly as the spec,
 [`docs/devlog/post-processors-and-machines/spec.md`](../../../docs/devlog/post-processors-and-machines/spec.md), showed it then). Bytes as written: CRLF on every line.

@@ -1,8 +1,8 @@
 //! Combine dialog: union, subtract, intersect or exclude the selected shapes.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_n};
-use putiacnc_core::shapes::BoolOp;
+use patiocnc_core::i18n::{tr, tr_n};
+use patiocnc_core::shapes::BoolOp;
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if !app.tools.combine.open {
@@ -54,7 +54,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             (BoolOp::Intersect, tr("Intersect"), tr("Keep only the part all the shapes share")),
             (BoolOp::Exclude, tr("Exclude"), tr("Keep the parts that belong to only one shape (overlaps are removed)")),
         ] {
-            if ui.radio(app.tools.combine.op == op, name).on_hover_text(tip).clicked() { app.tools.combine.op = op; }
+            if crate::theme::components::field(ui, egui::RadioButton::new(app.tools.combine.op == op, name)).on_hover_text(tip).clicked() { app.tools.combine.op = op; }
             // the choice of base belongs to Subtract, so it sits right under it (greyed out while another operation is chosen)
             if op == BoolOp::Subtract {
                 ui.indent("combine_sub", |ui| {

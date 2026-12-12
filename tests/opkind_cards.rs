@@ -1,9 +1,9 @@
 //! Phase 5 of the three-step workflow: the operation card asks the core which rows it draws. The rows the card drew before the
 //! card rules moved into `opkind` are recorded in `tests/data/op_card_rows.json`; the core's table must give the same rows, the
 //! same greyed-out rows and the same "Advanced options" count, for every kind (Plug included) and every recorded case.
-use putiacnc_core::model::{OpParams, Tool};
-use putiacnc_core::opkind::{self, OpKind, Setting};
-use putiacnc_core::shapes;
+use patiocnc_core::model::{OpParams, Tool};
+use patiocnc_core::opkind::{self, OpKind, Setting};
+use patiocnc_core::shapes;
 use serde_json::Value;
 use std::collections::BTreeSet;
 

@@ -2,9 +2,9 @@
 //! unit and type. Typing narrows the list (all words must match the name, type or size); Enter takes the first match.
 use crate::csd::ShowFollowing;
 use eframe::egui::{self, Ui};
-use putiacnc_core::i18n::tr;
-use putiacnc_core::model::Tool;
-use putiacnc_core::toollib;
+use patiocnc_core::i18n::tr;
+use patiocnc_core::model::Tool;
+use patiocnc_core::toollib;
 
 /// What the user chose in the panel.
 pub enum Picked {
@@ -116,7 +116,7 @@ pub fn picker(
         ui.set_min_width(width.max(280.0));
         let first = !ui.data(|d| d.get_temp::<bool>(oid)).unwrap_or(false);
         let mut q: String = ui.data(|d| d.get_temp(qid)).unwrap_or_default();
-        let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text(tr("Search tools (name, type, size)")).desired_width(f32::INFINITY));
+        let te = crate::theme::components::field(ui, egui::TextEdit::singleline(&mut q).hint_text(tr("Search tools (name, type, size)")).desired_width(f32::INFINITY));
         if first { te.request_focus(); ui.data_mut(|d| d.insert_temp(oid, true)); }
         ui.add_space(4.0);
         let w = words(&q);
@@ -207,7 +207,7 @@ mod tests {
     use super::*;
 
     fn tool(name: &str, shape: &str, dia: f64, sys: &str) -> Tool {
-        let mut t = putiacnc_core::toollib::seed_tools()
+        let mut t = patiocnc_core::toollib::seed_tools()
             .into_iter()
             .next()
             .unwrap();

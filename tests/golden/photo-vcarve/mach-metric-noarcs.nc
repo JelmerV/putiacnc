@@ -1,11 +1,11 @@
-(Summary, written by PutiaCNC)
+(Summary, written by PatioCNC)
 (Zero:                   XY0 = lower-left corner of stock, Z0 = top surface, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X21.405)
 (                        Y30.4.)
 (Tools:                  30 engraving bit -1/8in-. No tool change.)
 (Cutting:                Down to Z -1.5 mm. 2994 mm of cutting, about 4 min 51 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)
-(PutiaCNC - Mach3 / LinuxCNC)
+(PatioCNC - Mach3 / LinuxCNC)
 (Stock 100 x 100 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 G21 G90 G17 G94
 G40 G49 G80

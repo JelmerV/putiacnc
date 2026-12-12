@@ -46,12 +46,12 @@ pub(super) struct DrawEval {
     pub a: [f64; 2],
     pub b: [f64; 2],
     /// The new shapes, empty when the drag is too small to make one.
-    pub loops: Vec<putiacnc_core::model::LoopData>,
+    pub loops: Vec<patiocnc_core::model::LoopData>,
     pub hud: DrawHud,
 }
 
 /// The centre of a drill point (its octagon's box), not its first vertex.
-pub(super) fn point_centre(l: &putiacnc_core::model::LoopData) -> Option<[f64; 2]> {
+pub(super) fn point_centre(l: &patiocnc_core::model::LoopData) -> Option<[f64; 2]> {
     shapes::bbox(l).map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
 }
 
@@ -247,7 +247,7 @@ pub(super) fn line_point(app: &App, view: &View, raw: [f64; 2], keys: Keys) -> (
         && (!keys.constrain() || {
             let last = poly[poly.len() - 1];
             let d = [poly[0][0] - last[0], poly[0][1] - last[1]];
-            let c = putiacnc_core::alignment::constrain(d).0;
+            let c = patiocnc_core::alignment::constrain(d).0;
             (c[0] - d[0]).abs() < 1e-6 && (c[1] - d[1]).abs() < 1e-6
         });
     (r, close)
@@ -288,7 +288,7 @@ pub(super) fn hover_target(app: &App, view: &View, raw: [f64; 2], keys: Keys) ->
     match app.canvas.mode {
         Mode::Select | Mode::Node | Mode::Trim => None,
         Mode::Text
-            if app.tools.text.open && app.tools.text.flow == putiacnc_core::text::Flow::Shape =>
+            if app.tools.text.open && app.tools.text.flow == patiocnc_core::text::Flow::Shape =>
         {
             None
         }
@@ -317,14 +317,14 @@ pub(super) fn move_target(
 ) -> [f64; 2] {
     let delta = [cur[0] - start[0], cur[1] - start[1]];
     // the box of the selection (its shapes and its placed Parts), already moved by `applied`
-    let sel_box = || putiacnc_core::parts::selection_bbox(app.doc.data(), app.doc.selection());
+    let sel_box = || patiocnc_core::parts::selection_bbox(app.doc.data(), app.doc.selection());
     if keys.constrain() {
-        let (delta, axis) = putiacnc_core::alignment::constrain(delta);
+        let (delta, axis) = patiocnc_core::alignment::constrain(delta);
         let target = [anchor[0] + delta[0], anchor[1] + delta[1]];
         if keys.free() {
             return target;
         }
-        use putiacnc_core::alignment::DragAxis;
+        use patiocnc_core::alignment::DragAxis;
         // only the coordinate that moves follows the grid and the alignment guides: the other stays where the drag started
         let mut target = constrained_grid(app, target, axis);
         if app.canvas.snap.osnap_on
@@ -340,7 +340,7 @@ pub(super) fn move_target(
                     b[a] += offset[a];
                     b[a + 2] += offset[a];
                 }
-                let c = putiacnc_core::alignment::correction(
+                let c = patiocnc_core::alignment::correction(
                     b,
                     &alignment_boxes(app),
                     app.canvas.snap.tol_mm,
@@ -397,7 +397,7 @@ pub(super) fn move_target(
                         b[axis] += offset[axis];
                         b[axis + 2] += offset[axis];
                     }
-                    let c = putiacnc_core::alignment::correction(
+                    let c = patiocnc_core::alignment::correction(
                         b,
                         &alignment_boxes(app),
                         app.canvas.snap.tol_mm,
@@ -435,11 +435,11 @@ pub(super) fn paint_alignment(
     {
         return;
     }
-    let Some(b) = putiacnc_core::parts::selection_bbox(app.doc.data(), app.doc.selection()) else {
+    let Some(b) = patiocnc_core::parts::selection_bbox(app.doc.data(), app.doc.selection()) else {
         return;
     };
     let col = app.ui.theme.shape_selected();
-    for g in putiacnc_core::alignment::guides(b, &alignment_boxes(app), 0.01) {
+    for g in patiocnc_core::alignment::guides(b, &alignment_boxes(app), 0.01) {
         let a = view.w2s(g.from);
         let b = view.w2s(g.to);
         egui::Shape::dashed_line(&[a, b], Stroke::new(1.0_f32, col), 5.0, 4.0)

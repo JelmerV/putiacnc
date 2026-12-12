@@ -1,7 +1,7 @@
 //! Flute operations, read back from the G-code text: the depth follows the profile along the path, passes go down one pass depth at
 //! a time, and a pattern lifts and swings the tool as it says. The text is read here on its own (no generator code).
-use putiacnc_core::model::ProjectFile;
-use putiacnc_core::{generate, load_project, verify, Units};
+use patiocnc_core::model::ProjectFile;
+use patiocnc_core::{generate, load_project, verify, Units};
 
 fn project() -> ProjectFile {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -191,8 +191,8 @@ fn a_constant_flute_on_a_straight_line_is_one_move_per_pass() {
     f.data.ops.truncate(1);
     f.data.loops.retain(|l| l.ops.contains(&1));
     f.data.loops.truncate(1);
-    f.data.ops[0].p.flute = Some(putiacnc_core::flute::Flute {
-        profile: putiacnc_core::flute::Profile::Constant,
+    f.data.ops[0].p.flute = Some(patiocnc_core::flute::Flute {
+        profile: patiocnc_core::flute::Profile::Constant,
         ..Default::default()
     });
     let l = generate(&f.data, Units::Metric).unwrap().lines;
@@ -207,10 +207,10 @@ fn a_constant_flute_on_a_straight_line_is_one_move_per_pass() {
 fn a_rise_taller_than_the_groove_lifts_the_tool_out_of_the_stock() {
     let mut f = project();
     f.data.ops.truncate(1);
-    f.data.ops[0].p.flute = Some(putiacnc_core::flute::Flute {
-        profile: putiacnc_core::flute::Profile::Constant,
-        rise: Some(putiacnc_core::flute::Wave {
-            shape: putiacnc_core::flute::Shape::Square,
+    f.data.ops[0].p.flute = Some(patiocnc_core::flute::Flute {
+        profile: patiocnc_core::flute::Profile::Constant,
+        rise: Some(patiocnc_core::flute::Wave {
+            shape: patiocnc_core::flute::Shape::Square,
             amp: 10.0,
             len: 5.0,
             phase: 0.0,
@@ -222,10 +222,10 @@ fn a_rise_taller_than_the_groove_lifts_the_tool_out_of_the_stock() {
     let z = zs(&out.lines, 0..out.lines.len());
     assert!(z.iter().any(|z| *z > 0.0) && z.iter().any(|z| (*z + 4.0).abs() < 1e-9));
     f.data.ops[0].p.depth = 0.01;
-    f.data.ops[0].p.flute = Some(putiacnc_core::flute::Flute {
-        profile: putiacnc_core::flute::Profile::Ramp {
+    f.data.ops[0].p.flute = Some(patiocnc_core::flute::Flute {
+        profile: patiocnc_core::flute::Profile::Ramp {
             start: 0.0,
-            curve: putiacnc_core::flute::Curve::Linear,
+            curve: patiocnc_core::flute::Curve::Linear,
         },
         ..Default::default()
     });

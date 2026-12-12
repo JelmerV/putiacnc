@@ -3,8 +3,8 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 /// The icon of an operation kind in the operation list.
-pub fn kind_icon(k: putiacnc_core::opkind::OpKind) -> Icon {
-    use putiacnc_core::opkind::OpKind as K;
+pub fn kind_icon(k: patiocnc_core::opkind::OpKind) -> Icon {
+    use patiocnc_core::opkind::OpKind as K;
     match k {
         K::Pocket => Icon::Pocket,
         K::VCarve => Icon::VCarve,
@@ -16,8 +16,8 @@ pub fn kind_icon(k: putiacnc_core::opkind::OpKind) -> Icon {
 }
 
 /// The geometry/unit icon of an object row in the unified Objects panel.
-pub fn row_kind_icon(k: putiacnc_core::objects::RowKind) -> Icon {
-    use putiacnc_core::objects::RowKind as K;
+pub fn row_kind_icon(k: patiocnc_core::objects::RowKind) -> Icon {
+    use patiocnc_core::objects::RowKind as K;
     match k {
         K::Point => Icon::Point,
         K::Circle => Icon::Circle,
@@ -624,16 +624,23 @@ fn button_impl(
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 6.0, bg);
+    ui.painter().rect_filled(rect, crate::theme::radius::M, bg);
     let mut fg = if selected {
-        Color32::WHITE
+        vis.selection.stroke.color
     } else {
         vis.widgets.inactive.fg_stroke.color
     };
     if !enabled {
-        fg = fg.gamma_multiply(0.35);
+        // greyed out like egui's own disabled widgets (half way to the fade colour), not see-through
+        fg = vis.gray_out(fg);
     }
-    paint_icon(ui.painter(), icon, rect.center(), fg, size / 36.0);
+    paint_icon(
+        ui.painter(),
+        icon,
+        rect.center(),
+        fg,
+        crate::theme::icon::for_button(size),
+    );
     if tip.is_empty() {
         resp
     } else {
@@ -641,13 +648,12 @@ fn button_impl(
     }
 }
 
-/// Tool-palette sized (36 px) icon button; undo/redo use a slightly smaller one.
 /// A small button that stays pressed while `on`.
 pub fn small_toggle_button(ui: &mut Ui, icon: Icon, on: bool, tip: &str) -> egui::Response {
-    button_impl(ui, icon, 26.0, on, true, tip)
+    button_impl(ui, icon, crate::theme::button::MEDIUM, on, true, tip)
 }
 
-/// Compact (22 px) toggle button for dense tree rows.
+/// Compact toggle button ([`crate::theme::button::SMALL`]) for dense tree rows.
 /// When `muted` is true (inherited from layer or locked import), draws dimmed and non-clickable with a clear hover tooltip.
 pub fn row_toggle_button(
     ui: &mut Ui,
@@ -656,7 +662,7 @@ pub fn row_toggle_button(
     muted: bool,
     tip: &str,
 ) -> egui::Response {
-    let size = 22.0;
+    let size = crate::theme::button::SMALL;
     let (rect, resp) = ui.allocate_exact_size(
         Vec2::splat(size),
         if muted {
@@ -676,18 +682,24 @@ pub fn row_toggle_button(
         Color32::TRANSPARENT
     };
     if bg != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, 5.0, bg);
+        ui.painter().rect_filled(rect, crate::theme::radius::M, bg);
     }
     let fg = if muted {
         vis.widgets.inactive.fg_stroke.color.gamma_multiply(0.32)
     } else if on {
-        Color32::WHITE
+        vis.selection.stroke.color
     } else if resp.hovered() {
         vis.text_color()
     } else {
         vis.widgets.inactive.fg_stroke.color.gamma_multiply(0.65)
     };
-    paint_icon(ui.painter(), icon, rect.center(), fg, size / 36.0);
+    paint_icon(
+        ui.painter(),
+        icon,
+        rect.center(),
+        fg,
+        crate::theme::icon::SMALL,
+    );
     if tip.is_empty() {
         resp
     } else {
@@ -702,24 +714,26 @@ pub fn icon_button(
     enabled: bool,
     tip: &str,
 ) -> egui::Response {
-    let size = if matches!(icon, Icon::Undo | Icon::Redo) {
-        30.0
-    } else {
-        36.0
-    };
-    button_impl(ui, icon, size, selected, enabled, tip)
+    button_impl(
+        ui,
+        icon,
+        crate::theme::button::LARGE,
+        selected,
+        enabled,
+        tip,
+    )
 }
 
-/// Compact (26 px) icon button for list rows.
+/// Compact icon button ([`crate::theme::button::MEDIUM`]) for list rows.
 pub fn small_icon_button(ui: &mut Ui, icon: Icon, enabled: bool, tip: &str) -> egui::Response {
-    button_impl(ui, icon, 26.0, false, enabled, tip)
+    button_impl(ui, icon, crate::theme::button::MEDIUM, false, enabled, tip)
 }
 
 /// The tip of a button that may be greyed out: on a greyed-out one, the reason it cannot be used after what it does.
 fn tip_why(tip: &str, why: Option<&str>) -> String {
     match why {
         Some(w) if tip.is_empty() => w.to_string(),
-        Some(w) => format!("{tip}\n\n{} {w}", putiacnc_core::i18n::tr("Unavailable:")),
+        Some(w) => format!("{tip}\n\n{} {w}", patiocnc_core::i18n::tr("Unavailable:")),
         None => tip.to_string(),
     }
 }
@@ -731,12 +745,14 @@ pub fn icon_button_why(
     why: Option<&str>,
     tip: &str,
 ) -> egui::Response {
-    let size = if matches!(icon, Icon::Undo | Icon::Redo) {
-        30.0
-    } else {
-        36.0
-    };
-    button_impl(ui, icon, size, selected, why.is_none(), &tip_why(tip, why))
+    button_impl(
+        ui,
+        icon,
+        crate::theme::button::LARGE,
+        selected,
+        why.is_none(),
+        &tip_why(tip, why),
+    )
 }
 /// `small_icon_button`, greyed out with its reason when `why` gives one.
 pub fn small_icon_button_why(
@@ -745,7 +761,14 @@ pub fn small_icon_button_why(
     why: Option<&str>,
     tip: &str,
 ) -> egui::Response {
-    button_impl(ui, icon, 26.0, false, why.is_none(), &tip_why(tip, why))
+    button_impl(
+        ui,
+        icon,
+        crate::theme::button::MEDIUM,
+        false,
+        why.is_none(),
+        &tip_why(tip, why),
+    )
 }
 
 /// A regular-looking button with an icon in front of its text.
@@ -781,7 +804,7 @@ pub fn icon_text_button(
             rect.center().y,
         ),
         v.fg_stroke.color,
-        0.6,
+        crate::theme::icon::SMALL,
     );
     ui.painter().galley(
         Pos2::new(

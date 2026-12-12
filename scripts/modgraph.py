@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Module-level dependency graph of the putiacnc core crate (src/) and the GUI's use of core modules.
+"""Module-level dependency graph of the patiocnc core crate (src/) and the GUI's use of core modules.
 
 Method (reproducible):
   * Every .rs file under src/ (except src/bin) belongs to the top-level module named by its first path component
@@ -10,7 +10,7 @@ Method (reproducible):
     and inline `crate::B::f()`), plus `super::B` in files directly under src/ (super == crate root there).
     Intra-module edges (A == B) are dropped.
   * SCCs by Tarjan. One example edge (file:line) is kept per edge.
-  * GUI: counts `putiacnc_core::X` tokens (and `use putiacnc_core::{X, ..}` groups) per top-level core module X, in
+  * GUI: counts `patiocnc_core::X` tokens (and `use patiocnc_core::{X, ..}` groups) per top-level core module X, in
     gui/src/**/*.rs, production code only (cfg(test) mod blocks removed).
 Usage: python3 -I scripts/modgraph.py <repo root> [edges.json]
 """
@@ -195,7 +195,7 @@ gfiles = glob.glob(os.path.join(root, "gui/src/**/*.rs"), recursive=True)
 gc = collections.Counter(); gf = collections.defaultdict(set)
 for f in gfiles:
     t = drop_tests(strip(open(f, encoding="utf-8").read()))
-    for nm, _ in path_refs(t, "putiacnc_core"):
+    for nm, _ in path_refs(t, "patiocnc_core"):
         gc[nm] += 1; gf[nm].add(os.path.relpath(f, root))
 print("## GUI -> core (production): module, token count, files")
 for nm, n in gc.most_common():

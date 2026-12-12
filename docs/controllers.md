@@ -8,7 +8,7 @@ Nothing on this page has been run on a controller or on a machine. Every new sty
 "untested on a machine" until someone runs it on the hardware; that rule is in `TODO.md`. Where a fact could not
 be sourced it is marked **not confirmed** rather than guessed.
 
-## What PutiaCNC's post engine can already say
+## What PatioCNC's post engine can already say
 
 A post is a package: a `post.toml` manifest plus templates. The built-ins live under `src/post/builtin/` and are
 chosen by the `Dialect` enum in `src/post/builtin.rs` (line 9, with `ALL` at line 12):
@@ -135,7 +135,7 @@ comments through `comments = "paren"`. A first package could be the GRBL manifes
 ### Representative future golden cases
 
 1. **Two operations, one manual tool change.** A project with a pocket and an outside profile, two different tools,
-   arcs on. Expected shape: one `(PutiaCNC - …)` header, `G21 G90`, a `G54`, an `M3 S…`, `G2`/`G3` with `I`/`J`,
+   arcs on. Expected shape: one `(PatioCNC - …)` header, `G21 G90`, a `G54`, an `M3 S…`, `G2`/`G3` with `I`/`J`,
    a stop with the tool name, and `M5` before the end. This exercises `wcs_count`, `arcs`, `spindle` and the manual
    tool-change path.
 2. **Inch export of the same project.** The same file with inches selected: `G20` in `on_open`, coordinates to four

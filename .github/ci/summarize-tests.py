@@ -31,7 +31,7 @@ def read_junit(path, counts, times, problems):
     cases = 0
     for suite in root.iter("testsuite"):
         name = suite.get("name", "")
-        totals = counts["GUI" if name.startswith("putiacnc-gui") else "Core"]
+        totals = counts["GUI" if name.startswith("patiocnc-gui") else "Core"]
         for case in suite.iter("testcase"):
             cases += 1
             seconds = float(case.get("time") or 0)

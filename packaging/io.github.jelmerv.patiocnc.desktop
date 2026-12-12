@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PatioCNC
+Comment=Design and CAM software for CNC routers
+Exec=patiocnc %f
+Icon=io.github.jelmerv.patiocnc
+Categories=Graphics;Engineering;
+MimeType=application/x-patiocnc-project;application/x-putiacnc-project;
+Terminal=false
+StartupWMClass=io.github.jelmerv.patiocnc

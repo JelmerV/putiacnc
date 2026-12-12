@@ -11,6 +11,6 @@ fn main() {
         o.fontdb.faces().count()
     );
     let t = std::time::Instant::now();
-    let i = putiacnc_core::svg::import(&b).unwrap();
+    let i = patiocnc_core::svg::import(&b).unwrap();
     println!("whole import: {:?}, {} loops", t.elapsed(), i.loops.len());
 }

@@ -1,11 +1,11 @@
-//! The window of File → Import machine…: what a `.putiamachine` holds before anything is imported (the machine, its post and
+//! The window of File → Import machine…: what a `.patiomachine` holds before anything is imported (the machine, its post and
 //! whether it loads, its settings, its tool rack by tool name), and, when the list has a machine with the same id, whether to replace it
 //! or add the file's as a new machine. Reading and importing are the core's (`machines::preview_import`, `Store::import`,
 //! `Store::import_replacing`); a post that does not load is imported as it is and the machine is marked in the list.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::machines::{self as machs, ImportPreview};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::machines::{self as machs, ImportPreview};
 
 /// A machine file read and waiting for the person's answer.
 #[derive(Debug, Clone)]
@@ -16,7 +16,7 @@ pub struct Pending {
 }
 
 impl App {
-    /// Reads a `.putiamachine` for the import window (nothing is imported yet).
+    /// Reads a `.patiomachine` for the import window (nothing is imported yet).
     pub fn read_mach_import(&mut self, path: std::path::PathBuf) {
         match std::fs::read(&path)
             .map_err(|e| e.to_string())
@@ -151,10 +151,10 @@ pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<b
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 match &v.same_id {
                     Some(other) => {
-                        if ui.add(egui::Button::new(tr_f("Replace \"{name}\"", &[("name", &crate::widgets::elide_text(ui, other, 160.0))])).fill(ui.visuals().selection.bg_fill)).clicked() { go = Some(true); }
+                        if ui.add(crate::theme::components::primary(ui, tr_f("Replace \"{name}\"", &[("name", &crate::widgets::elide_text(ui, other, 160.0))]))).clicked() { go = Some(true); }
                         if ui.button(tr("Add as a new machine")).clicked() { go = Some(false); }
                     }
-                    None => { if ui.add(egui::Button::new(tr("Import")).fill(ui.visuals().selection.bg_fill)).clicked() { go = Some(false); } }
+                    None => { if ui.add(crate::theme::components::primary(ui, tr("Import"))).clicked() { go = Some(false); } }
                 }
                 if ui.button(tr("Cancel")).clicked() { cancel = true; }
             });

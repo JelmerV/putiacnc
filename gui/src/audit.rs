@@ -4,7 +4,7 @@
 use crate::app::App;
 use crate::update::{Release, Status};
 use eframe::egui::{self, Pos2, Rect};
-use putiacnc_core::shapes;
+use patiocnc_core::shapes;
 
 /// What a dialog's header says about itself (written by `csd::dialog_header` in test builds).
 #[derive(Clone, Debug)]
@@ -54,11 +54,11 @@ fn project() -> App {
         d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
     });
     a.edit(None, |d| {
-        putiacnc_core::ids::normalize(d);
+        patiocnc_core::ids::normalize(d);
     });
     let sel: std::collections::BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
     let _ = a.edit(None, |d| {
-        shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Outside)
+        shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside)
     });
     a.after_doc_edit();
     let _ = crate::fuzz::settle(&mut a);
@@ -284,17 +284,17 @@ type Setup = fn(&mut App);
 
 /// A release as the update window shows it: notes with long lines and a list, and a download for this platform (or not).
 fn release(asset: bool) -> Release {
-    Release { version: "0.9.0".into(), page: "https://github.com/JelmerV/putiacnc/releases/tag/v0.9.0".into(),
+    Release { version: "0.9.0".into(), page: "https://github.com/JelmerV/patiocnc/releases/tag/v0.9.0".into(),
         notes: "## What's new in 0.9.0 (a sample release for the screenshots)\n\n### New\n- **A long first entry.** It runs on past the width of the window, so that the screenshot shows how the notes wrap: two lines or more, with the bullet hanging.\n- **A second entry.** Short.\n\n### Fixed\n- A third entry, under its own heading.".into(),
-        asset: if asset { Some(("putiacnc-0.9.0-x86_64.AppImage".into(), "https://example.invalid/putiacnc-0.9.0-x86_64.AppImage".into())) } else { None } }
+        asset: if asset { Some(("patiocnc-0.9.0-x86_64.AppImage".into(), "https://example.invalid/patiocnc-0.9.0-x86_64.AppImage".into())) } else { None } }
 }
 
 /// The TX-35 of `examples/machines/tx35` in the app's machine list (read from its folder, kept in memory only: these apps never write
 /// the machine folders the other tests of this process share), selected in the machine manager. Returns its id.
 pub fn with_tx35(a: &mut App) -> String {
-    a.libs.mach_store = putiacnc_core::machines::Store::none();
+    a.libs.mach_store = patiocnc_core::machines::Store::none();
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/machines/tx35");
-    let (m, _) = putiacnc_core::machines::read_folder(&dir, "machines/tx35").unwrap();
+    let (m, _) = patiocnc_core::machines::read_folder(&dir, "machines/tx35").unwrap();
     let id = m.id.clone();
     if a.libs.machines.get(&id).is_none() {
         a.libs.machines.list.push(m);
@@ -319,7 +319,7 @@ pub fn with_broken_post(a: &mut App) {
     let mut m = a.libs.machines.get("tx35").unwrap().clone();
     m.id = "broken".into();
     m.name = "Broken post".into();
-    m.post_package = Some(putiacnc_core::model::PostPackage::new(
+    m.post_package = Some(patiocnc_core::model::PostPackage::new(
         "machines/broken",
         [(
             "post.toml".to_string(),
@@ -331,15 +331,15 @@ pub fn with_broken_post(a: &mut App) {
     a.libs.mach_sel = "broken".into();
 }
 
-/// The TX-35's own `.putiamachine`, written to the temp folder.
+/// The TX-35's own `.patiomachine`, written to the temp folder.
 pub fn tx35_file() -> std::path::PathBuf {
     let p = std::env::temp_dir().join(format!(
-        "putiacnc-audit-tx35-{}.putiamachine",
+        "patiocnc-audit-tx35-{}.patiomachine",
         std::process::id()
     ));
     std::fs::write(
         &p,
-        putiacnc_core::machines::export_folder(
+        patiocnc_core::machines::export_folder(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/machines/tx35"),
         )
         .unwrap(),
@@ -350,15 +350,15 @@ pub fn tx35_file() -> std::path::PathBuf {
 
 /// A setup backup waiting in the import window: a tool library with a tool, a machine with a rack and a post of its own.
 fn setup_backup_pending() -> crate::backup::Pending {
-    use putiacnc_core::backup::{Bundle, Manifest};
+    use patiocnc_core::backup::{Bundle, Manifest};
     let mut b = Bundle::new();
     b.put(
-        putiacnc_core::backup::MANIFEST,
+        patiocnc_core::backup::MANIFEST,
         &Manifest::now("0.8.0").to_json(),
     );
-    b.put(putiacnc_core::backup::SETTINGS, r#"{"update_check":true}"#);
-    b.put(putiacnc_core::backup::TOOL_LIBS, r#"{"app":"putia-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
-    b.put(putiacnc_core::backup::WORKSPACES, r#"{"projects":{}}"#);
+    b.put(patiocnc_core::backup::SETTINGS, r#"{"update_check":true}"#);
+    b.put(patiocnc_core::backup::TOOL_LIBS, r#"{"app":"patio-cnc-toollibs","v":1,"cur":"l","libs":[{"id":"l","name":"My tools","tools":[{"id":"t","dia":3.0,"rpm":1000,"feed":100,"plunge":50,"so":50,"pd":1}]}]}"#);
+    b.put(patiocnc_core::backup::WORKSPACES, r#"{"projects":{}}"#);
     b.put(
         "machines/index.json",
         r#"{"v":2,"def":"shop","order":["shop"]}"#,
@@ -371,7 +371,7 @@ fn setup_backup_pending() -> crate::backup::Pending {
     let manifest = Manifest::now("0.8.0");
     let summary = crate::backup::Summary::of(&b, &manifest);
     crate::backup::Pending {
-        path: std::path::PathBuf::from("setup.putiabackup"),
+        path: std::path::PathBuf::from("setup.patiobackup"),
         bundle: b,
         summary,
     }
@@ -441,22 +441,22 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         // the machine manager's posts: the Post tab (a built-in with its settings, the TX-35's own post, a post that does not load), Test post, the Tool rack
         // tab (empty, filled, with a slot twice), the question about the project's post, the export window of a tool changer, the import
         ("post tab GRBL", |a| {
-            a.libs.mach_store = putiacnc_core::machines::Store::none();
+            a.libs.mach_store = patiocnc_core::machines::Store::none();
             a.ui.win.machines = true;
             a.libs.mach_tab = MachTab::Post;
             let id = a.libs.machines.def.clone();
             a.libs.mach_sel = id.clone();
             let m = a.libs.machines.get_mut(&id).unwrap();
-            putiacnc_core::machines::set_post(m, "builtin:grbl");
-            putiacnc_core::machines::set_prop(
+            patiocnc_core::machines::set_post(m, "builtin:grbl");
+            patiocnc_core::machines::set_prop(
                 m,
-                putiacnc_core::post::LINE_NUMBERS,
-                putiacnc_core::post::PropValue::Bool(true),
+                patiocnc_core::post::LINE_NUMBERS,
+                patiocnc_core::post::PropValue::Bool(true),
             );
-            putiacnc_core::machines::set_prop(
+            patiocnc_core::machines::set_prop(
                 m,
-                putiacnc_core::post::START_CODE,
-                putiacnc_core::post::PropValue::Text("M8\nG4 P1".into()),
+                patiocnc_core::post::START_CODE,
+                patiocnc_core::post::PropValue::Text("M8\nG4 P1".into()),
             );
         }),
         ("post tab TX-35", |a| {
@@ -470,7 +470,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             a.libs.mach_tab = MachTab::Post;
         }),
         ("post tab customise asks", |a| {
-            a.libs.mach_store = putiacnc_core::machines::Store::none();
+            a.libs.mach_store = patiocnc_core::machines::Store::none();
             a.ui.win.machines = true;
             a.libs.mach_tab = MachTab::Post;
             a.libs.customise_ask = true;
@@ -504,12 +504,12 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             a.libs.mach_sel = "tx35".into();
             let t = a.libs.tool_libs.current().tools[0].id.clone();
             let m = a.libs.machines.get_mut("tx35").unwrap();
-            m.tool_table.push(putiacnc_core::model::ToolSlot {
+            m.tool_table.push(patiocnc_core::model::ToolSlot {
                 tool_id: t.clone(),
                 number: 11,
                 length_offset: Some(21),
             });
-            m.tool_table.push(putiacnc_core::model::ToolSlot {
+            m.tool_table.push(patiocnc_core::model::ToolSlot {
                 tool_id: t,
                 number: 0,
                 length_offset: None,
@@ -523,15 +523,15 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             let src = copy.post_package.as_ref().unwrap().files["post.toml"]
                 .replace("name = \"TX-35 ATC\"", "name = \"TX-35 (an older copy)\"")
                 .replace("default = 29.52", "default = 40.0");
-            copy.post_package = Some(putiacnc_core::model::PostPackage::new(
+            copy.post_package = Some(patiocnc_core::model::PostPackage::new(
                 "machines/tx35",
                 [("post.toml".to_string(), src)].into(),
             ));
             copy.post_props.insert(
                 "park_z".into(),
-                putiacnc_core::post::PropValue::Number(31.0),
+                patiocnc_core::post::PropValue::Number(31.0),
             );
-            let diff = putiacnc_core::machines::post_difference(&copy, &a.libs.machines).unwrap();
+            let diff = patiocnc_core::machines::post_difference(&copy, &a.libs.machines).unwrap();
             a.libs.post_question = Some(crate::postask::Question { diff, copy });
         }),
         ("export tool changer", |a| {
@@ -539,7 +539,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
             a.ui.win.export = true;
         }),
         ("import machine", |a| {
-            a.libs.mach_store = putiacnc_core::machines::Store::none();
+            a.libs.mach_store = patiocnc_core::machines::Store::none();
             a.read_mach_import(tx35_file());
         }),
         ("import machine replacing", |a| {
@@ -567,8 +567,8 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         ("before you export", |a| {
             a.tp.state.checks.set(vec![(
                 0,
-                putiacnc_core::checks::Finding {
-                    kind: putiacnc_core::checks::Kind::OutOfArea,
+                patiocnc_core::checks::Finding {
+                    kind: patiocnc_core::checks::Kind::OutOfArea,
                     op: Some(0),
                     mv: Some(0),
                     at: [0.0; 3],
@@ -594,7 +594,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("import 3d model", |a| {
             // a pyramid, as an ASCII STL
-            let p = std::env::temp_dir().join("putiacnc_audit_pyramid.stl");
+            let p = std::env::temp_dir().join("patiocnc_audit_pyramid.stl");
             let tri = |a: [f32; 3], b: [f32; 3], c: [f32; 3]| {
                 format!("facet normal 0 0 1\nouter loop\nvertex {} {} {}\nvertex {} {} {}\nvertex {} {} {}\nendloop\nendfacet\n", a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2])
             };
@@ -644,7 +644,7 @@ fn dialogs() -> Vec<(&'static str, Setup)> {
         }),
         ("updates failed", |a| {
             a.ui.updater.open = true;
-            a.ui.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/JelmerV/putiacnc/releases/latest): connection timed out".into());
+            a.ui.updater.status = Status::Failed("Could not reach github.com: error sending request for url (https://api.github.com/repos/JelmerV/patiocnc/releases/latest): connection timed out".into());
         }),
         ("unsaved changes", |a| {
             a.doc.mark_dirty();
@@ -737,9 +737,9 @@ fn long_names_do_not_run_out_of_the_panels() {
             } else {
                 a.ui.show_export_tab(tab);
             }
-            a.doc.set_path(format!("{long}.putia"));
+            a.doc.set_path(format!("{long}.patio"));
             a.edit(None, |d| {
-                d.groups.push(putiacnc_core::model::ShapeGroup {
+                d.groups.push(patiocnc_core::model::ShapeGroup {
                     id: 77,
                     name: long.clone(),
                     locked: false,
@@ -883,11 +883,11 @@ fn cards_fit_the_panel(code: &str, inches: bool) {
     let units = if inches { "in" } else { "mm" };
     let out = std::process::Command::new(&exe)
         .args(["--exact", "audit::cards_in_one_language", "--nocapture"])
-        .env("PUTIACNC_CARDS_LANG", code)
-        .env("PUTIACNC_CARDS_INCHES", if inches { "1" } else { "0" })
+        .env("PATIOCNC_CARDS_LANG", code)
+        .env("PATIOCNC_CARDS_INCHES", if inches { "1" } else { "0" })
         .env(
-            "PUTIACNC_CONFIG_DIR",
-            std::env::temp_dir().join(format!("putiacnc-cards-{code}-{units}")),
+            "PATIOCNC_CONFIG_DIR",
+            std::env::temp_dir().join(format!("patiocnc-cards-{code}-{units}")),
         )
         .output()
         .unwrap();
@@ -917,26 +917,26 @@ fn operation_cards_do_not_run_out_of_the_panel_it_in() {
 }
 
 /// The child process of `operation_cards_do_not_run_out_of_the_panel_*`: does nothing unless it is told which language to try.
-/// `PUTIACNC_CARDS_INCHES` picks millimetres (`0`) or inches (`1`); without it, both.
+/// `PATIOCNC_CARDS_INCHES` picks millimetres (`0`) or inches (`1`); without it, both.
 #[test]
 fn cards_in_one_language() {
-    let Ok(code) = std::env::var("PUTIACNC_CARDS_LANG") else {
+    let Ok(code) = std::env::var("PATIOCNC_CARDS_LANG") else {
         return;
     };
-    putiacnc_core::i18n::set_language(&code);
-    let units: &[bool] = match std::env::var("PUTIACNC_CARDS_INCHES").as_deref() {
+    patiocnc_core::i18n::set_language(&code);
+    let units: &[bool] = match std::env::var("PATIOCNC_CARDS_INCHES").as_deref() {
         Ok("0") => &[false],
         Ok("1") => &[true],
         _ => &[false, true],
     };
     let mut problems = vec![];
-    for kind in putiacnc_core::opkind::OpKind::ALL {
+    for kind in patiocnc_core::opkind::OpKind::ALL {
         // 0: plain, 1: every option on, 2: a flat depth with no end mill (an older project; its hint line is the longest text), 3: a plug cut
         // from a separate piece (its own size and position fields), 4: the same piece taking the main stock's place
         for state in 0..5 {
             let (busy, flat_only, piece) = (state == 1, state == 2, state >= 3);
-            if flat_only && kind != putiacnc_core::opkind::OpKind::VCarve
-                || piece && kind != putiacnc_core::opkind::OpKind::Plug
+            if flat_only && kind != patiocnc_core::opkind::OpKind::VCarve
+                || piece && kind != patiocnc_core::opkind::OpKind::Plug
             {
                 continue;
             }
@@ -956,9 +956,9 @@ fn cards_in_one_language() {
                         let o = &mut d.ops[0];
                         o.p.kind = kind;
                         o.p.tool = match kind {
-                            putiacnc_core::opkind::OpKind::VCarve
-                            | putiacnc_core::opkind::OpKind::Photo => vbit.clone(),
-                            putiacnc_core::opkind::OpKind::Relief => ball.clone(),
+                            patiocnc_core::opkind::OpKind::VCarve
+                            | patiocnc_core::opkind::OpKind::Photo => vbit.clone(),
+                            patiocnc_core::opkind::OpKind::Relief => ball.clone(),
                             _ => flat.clone(),
                         }
                         .unwrap_or_default();
@@ -973,7 +973,7 @@ fn cards_in_one_language() {
                             o.p.flat = Some(1.0);
                             o.p.tool2 = flat.clone();
                             o.p.rest = flat.clone();
-                            o.p.custom = Some(putiacnc_core::model::CustomFeeds {
+                            o.p.custom = Some(patiocnc_core::model::CustomFeeds {
                                 rpm: Some(9000.0),
                                 feed: Some(700.0),
                                 plunge: Some(200.0),
@@ -982,14 +982,14 @@ fn cards_in_one_language() {
                             o.p.custom2 = o.p.custom.clone();
                         } else if flat_only {
                             o.p.flat = Some(1.0);
-                        } else if kind == putiacnc_core::opkind::OpKind::VCarve
-                            || kind == putiacnc_core::opkind::OpKind::Inlay
-                            || kind == putiacnc_core::opkind::OpKind::Plug
+                        } else if kind == patiocnc_core::opkind::OpKind::VCarve
+                            || kind == patiocnc_core::opkind::OpKind::Inlay
+                            || kind == patiocnc_core::opkind::OpKind::Plug
                         {
                             o.p.tool2 = flat.clone();
                         }
                         if piece {
-                            o.p.piece = Some(putiacnc_core::model::PlugPiece {
+                            o.p.piece = Some(patiocnc_core::model::PlugPiece {
                                 x: 1234.5678,
                                 y: -1234.5678,
                                 w: 1234.5678,
@@ -1163,7 +1163,7 @@ fn survey_of_number_fields() {
                 setup(&mut a);
                 run(&mut a, egui::vec2(sw, sh));
             }
-            for kind in putiacnc_core::opkind::OpKind::ALL {
+            for kind in patiocnc_core::opkind::OpKind::ALL {
                 let mut a = project();
                 a.ui.disp_in = inches;
                 a.ui.frac_in = inches;
@@ -1178,9 +1178,9 @@ fn survey_of_number_fields() {
                     let o = &mut d.ops[0];
                     o.p.kind = kind;
                     o.p.tool = match kind {
-                        putiacnc_core::opkind::OpKind::VCarve
-                        | putiacnc_core::opkind::OpKind::Photo => vbit.clone(),
-                        putiacnc_core::opkind::OpKind::Relief => ball.clone(),
+                        patiocnc_core::opkind::OpKind::VCarve
+                        | patiocnc_core::opkind::OpKind::Photo => vbit.clone(),
+                        patiocnc_core::opkind::OpKind::Relief => ball.clone(),
                         _ => flat.clone(),
                     }
                     .unwrap_or_default();
@@ -1194,7 +1194,7 @@ fn survey_of_number_fields() {
                     o.p.flat = Some(1.0);
                     o.p.tool2 = flat.clone();
                     o.p.rest = flat.clone();
-                    o.p.custom = Some(putiacnc_core::model::CustomFeeds {
+                    o.p.custom = Some(patiocnc_core::model::CustomFeeds {
                         rpm: Some(9000.0),
                         feed: Some(700.0),
                         plunge: Some(200.0),

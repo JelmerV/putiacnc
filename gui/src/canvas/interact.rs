@@ -2,7 +2,7 @@
 
 use crate::app::{App, Drag, Mode, NodeDrag, View};
 use eframe::egui::{self, PointerButton, Rect, Response};
-use putiacnc_core::shapes;
+use patiocnc_core::shapes;
 
 use super::backdrop::{backdrop_resize, bd_press};
 use super::draw::{
@@ -29,7 +29,7 @@ pub(super) struct InteractOut {
 
 /// Per-frame viewport and input snapshot shared between interaction and rendering.
 pub(super) struct CanvasFrame {
-    pub policy: putiacnc_core::workflow::CanvasPolicy,
+    pub policy: patiocnc_core::workflow::CanvasPolicy,
     pub rect: Rect,
     pub sw: f64,
     pub sh: f64,
@@ -255,7 +255,7 @@ impl App {
                                     }
                                     app.doc.sel_mut().extend(sib);
                                 }
-                                if let Some(b) = putiacnc_core::parts::selection_bbox(
+                                if let Some(b) = patiocnc_core::parts::selection_bbox(
                                     app.doc.data(),
                                     app.doc.selection(),
                                 ) {
@@ -352,14 +352,14 @@ impl App {
                         app.edit_continuous(None, |d| {
                             let orig_map: std::collections::HashMap<
                                 u64,
-                                &putiacnc_core::model::LoopData,
+                                &patiocnc_core::model::LoopData,
                             > = orig.iter().map(|(id, l)| (*id, l)).collect();
                             for s in &mut d.loops {
                                 if let Some(l) = orig_map.get(&s.id) {
                                     *s = (*l).clone();
                                 }
                             }
-                            let mut refs: Vec<&mut putiacnc_core::model::LoopData> =
+                            let mut refs: Vec<&mut patiocnc_core::model::LoopData> =
                                 d.loops.iter_mut().filter(|l| sel.contains(&l.id)).collect();
                             shapes::fit_to_bbox(&mut refs, sb, nb);
                         });
@@ -386,13 +386,13 @@ impl App {
                             deg += 360.0;
                         }
                         if keys.constrain() {
-                            deg = putiacnc_core::alignment::snap_angle(deg, 15.0);
+                            deg = patiocnc_core::alignment::snap_angle(deg, 15.0);
                         }
                         let sel = app.doc.selection().clone();
                         app.edit_continuous(None, |d| {
                             let orig_map: std::collections::HashMap<
                                 u64,
-                                &putiacnc_core::model::LoopData,
+                                &patiocnc_core::model::LoopData,
                             > = orig.iter().map(|(id, l)| (*id, l)).collect();
                             for s in &mut d.loops {
                                 if let Some(l) = orig_map.get(&s.id) {
@@ -517,7 +517,7 @@ impl App {
                         if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                             let sel = app.doc.selection().clone();
                             app.edit_continuous(None, |d| {
-                                putiacnc_core::parts::translate_selection(d, &sel, step[0], step[1])
+                                patiocnc_core::parts::translate_selection(d, &sel, step[0], step[1])
                             });
                             if let Some(p) = app.canvas.rot_pivot.as_mut() {
                                 p[0] += step[0];
@@ -559,13 +559,13 @@ impl App {
                         app.doc.sel_mut().extend(boxed);
                         // placed Parts: whole instances, or in Operations their features
                         let insts = if policy.features {
-                            putiacnc_core::parts::features_in_box(
+                            patiocnc_core::parts::features_in_box(
                                 app.doc.data(),
                                 r,
                                 end[0] < start[0],
                             )
                         } else {
-                            putiacnc_core::parts::instances_in_box(
+                            patiocnc_core::parts::instances_in_box(
                                 app.doc.data(),
                                 r,
                                 end[0] < start[0],
@@ -594,7 +594,7 @@ impl App {
                             if policy.move_shapes {
                                 app.enter_part_edit(h);
                             }
-                        } else if putiacnc_core::parts::part_of_shape(app.doc.data(), h).is_some() {
+                        } else if patiocnc_core::parts::part_of_shape(app.doc.data(), h).is_some() {
                             // a Part's feature in Operations: its shape is edited in the Part editor (Design)
                         } else {
                             // placed text opens in the Text window; everything else in the node editor
@@ -626,7 +626,7 @@ impl App {
                 if resp.clicked_by(prim) && (!resp.double_clicked() || cycle_pick) {
                     if let Some(w) = hover_w {
                         let hit = if cycle_pick {
-                            let hits = putiacnc_core::selection::pick_stack(app.doc.data(), w, tol);
+                            let hits = patiocnc_core::selection::pick_stack(app.doc.data(), w, tol);
                             let next = app
                                 .canvas
                                 .pick_cycle
@@ -637,7 +637,7 @@ impl App {
                                 .map_or(0, |(_, _, n)| (n + 1) % hits.len().max(1));
                             let hit = hits.get(next).copied();
                             if hits.len() > 1 {
-                                app.ui.note = Some(putiacnc_core::i18n::tr_f(
+                                app.ui.note = Some(patiocnc_core::i18n::tr_f(
                                     "Selected overlapping object {n} of {total}",
                                     &[("n", &(next + 1)), ("total", &hits.len())],
                                 ));
@@ -651,7 +651,7 @@ impl App {
                         // a feature remembers the instance it was clicked on (its start marker and tabs are shown there)
                         if let Some(h) = hit.filter(|_| policy.features) {
                             if let Some((_, i)) =
-                                putiacnc_core::parts::pick_feature(app.doc.data(), w, tol)
+                                patiocnc_core::parts::pick_feature(app.doc.data(), w, tol)
                                     .filter(|(s, _)| *s == h)
                             {
                                 app.canvas.feature_inst = Some(i);
@@ -740,7 +740,7 @@ impl App {
             Some(Mode::Text) => {
                 if resp.clicked_by(prim)
                     && app.tools.text.open
-                    && app.tools.text.flow == putiacnc_core::text::Flow::Shape
+                    && app.tools.text.flow == patiocnc_core::text::Flow::Shape
                 {
                     // along a shape the click chooses the shape to follow (the place comes from the shape, not from the click)
                     if let Some(h) = hover_w.and_then(|w| app.pick_shape(w, tol)) {

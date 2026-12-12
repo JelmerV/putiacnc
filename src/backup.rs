@@ -1,7 +1,7 @@
 //! The app's setup in one file: the settings, the tool libraries, the machines with their tool racks and their own posts, and the
 //! remembered window arrangements. *Export app setup…* writes it, *Import app setup…* restores it.
 //!
-//! The file is a zip (like a `.putiamachine`), so a machine folder travels as it is on disk, with its post files beside it. Every
+//! The file is a zip (like a `.patiomachine`), so a machine folder travels as it is on disk, with its post files beside it. Every
 //! path in it is checked before anything is written: a path that could point outside the config folder, a file that is too big, a
 //! file that is not text, a name the app could not have written: the whole file is refused and nothing is imported.
 //!
@@ -15,12 +15,12 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-/// The `app` of the manifest: the file is a PutiaCNC setup backup.
-pub const APP: &str = "putiacnc-setup";
+/// The `app` of the manifest: the file is a PatioCNC setup backup.
+pub const APP: &str = "patiocnc-setup";
 /// The format version this build writes and reads.
 pub const V: u32 = 1;
 /// The file's extension.
-pub const EXTENSION: &str = "putiabackup";
+pub const EXTENSION: &str = "patiobackup";
 /// The manifest: what kind of file this is and when it was made.
 pub const MANIFEST: &str = "manifest.json";
 /// The settings (`settings.json` in the config folder).
@@ -80,11 +80,12 @@ impl Manifest {
                 &[("e", &e)],
             )
         })?;
-        if m.app != APP {
-            return Err(tr("This is not a PutiaCNC setup backup.").into());
+        // compat(L-PUTIA-06): a PutiaCNC setup backup restores like one of PatioCNC's
+        if crate::legacy::current_tag(&m.app) != APP {
+            return Err(tr("This is not a PatioCNC setup backup.").into());
         }
         if m.v > V {
-            return Err(tr("This setup backup is from a newer version of PutiaCNC.").into());
+            return Err(tr("This setup backup is from a newer version of PatioCNC.").into());
         }
         Ok(m)
     }
@@ -221,7 +222,7 @@ impl Bundle {
         }
         Manifest::parse(
             self.get(MANIFEST)
-                .ok_or_else(|| tr("This is not a PutiaCNC setup backup.").to_string())?,
+                .ok_or_else(|| tr("This is not a PatioCNC setup backup.").to_string())?,
         )?;
         if PARTS.iter().all(|part| !self.includes(part)) {
             return Err("The setup backup contains no configuration components.".into());
@@ -665,7 +666,7 @@ fn finish_rollback(config: &Path, journal: &Path, interrupted: bool) -> Result<P
 }
 
 fn recovery_error(journal: &Path, error: &str) -> String {
-    format!("Could not recover the previous setup: {error}. Keep {} and close other PutiaCNC windows. Resolve the filesystem error and restart PutiaCNC to retry.",
+    format!("Could not recover the previous setup: {error}. Keep {} and close other PatioCNC windows. Resolve the filesystem error and restart PatioCNC to retry.",
         journal.display())
 }
 
@@ -693,7 +694,7 @@ pub fn recover(config: &Path) -> Result<Option<PathBuf>, String> {
 pub fn ensure_ready(config: &Path) -> Result<(), String> {
     let journal = config.join(JOURNAL);
     if metadata(&journal)?.is_some() {
-        return Err(format!("Setup restoration is pending in {}. Close other PutiaCNC windows and restart to recover.", journal.display()));
+        return Err(format!("Setup restoration is pending in {}. Close other PatioCNC windows and restart to recover.", journal.display()));
     }
     Ok(())
 }
@@ -798,7 +799,7 @@ mod tests {
     use super::*;
 
     fn temp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("putiacnc-backup-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("patiocnc-backup-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -942,7 +943,7 @@ mod tests {
         let mut b = Bundle::new();
         b.put(
             MANIFEST,
-            r#"{"app":"putiacnc-setup","v":99,"created":0,"app_version":"9.9.9"}"#,
+            r#"{"app":"patiocnc-setup","v":99,"created":0,"app_version":"9.9.9"}"#,
         );
         assert!(Bundle::from_zip(&b.encode_zip().unwrap()).is_err());
     }
@@ -961,7 +962,7 @@ mod tests {
     fn collect_reads_the_setup_and_leaves_the_rest_out() {
         let dir = temp("collect");
         std::fs::write(dir.join(SETTINGS), r#"{"update_check":true}"#).unwrap();
-        std::fs::write(dir.join(TOOL_LIBS), r#"{"app":"putia-cnc-toollibs"}"#).unwrap();
+        std::fs::write(dir.join(TOOL_LIBS), r#"{"app":"patio-cnc-toollibs"}"#).unwrap();
         std::fs::write(dir.join(WORKSPACES), r#"{"projects":{}}"#).unwrap();
         std::fs::create_dir_all(dir.join("machines/shop")).unwrap();
         std::fs::write(dir.join("machines/index.json"), r#"{"v":2}"#).unwrap();
@@ -969,7 +970,7 @@ mod tests {
         std::fs::write(dir.join("machines/shop/post.toml"), "[post]\n").unwrap();
         // not part of the setup
         std::fs::create_dir_all(dir.join("recovery")).unwrap();
-        std::fs::write(dir.join("recovery/x.putia-recovery"), "x").unwrap();
+        std::fs::write(dir.join("recovery/x.patio-recovery"), "x").unwrap();
         std::fs::write(dir.join("crash-1.txt"), "x").unwrap();
         std::fs::write(dir.join("last-crash.txt"), "x").unwrap();
         std::fs::create_dir_all(dir.join("machines/.deleted/old")).unwrap();
@@ -1084,7 +1085,7 @@ mod tests {
             (TOOL_LIBS, r#"{"app":"other"}"#),
             (
                 TOOL_LIBS,
-                r#"{"app":"putia-cnc-toollibs","v":1,"cur":"missing","libs":[]}"#,
+                r#"{"app":"patio-cnc-toollibs","v":1,"cur":"missing","libs":[]}"#,
             ),
             (WORKSPACES, r#"{"projects":false}"#),
             (MACHINE_INDEX, r#"{"v":2,"order":["missing"]}"#),

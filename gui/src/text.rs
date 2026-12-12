@@ -3,11 +3,11 @@ use crate::app::{App, Mode};
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::linetext::line_text_loops;
-use putiacnc_core::model::LoopData;
-use putiacnc_core::shapes;
-use putiacnc_core::text::{apply_affine, fit_affine, text_loops, Affine, Align, Flow, TextStyle};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::linetext::line_text_loops;
+use patiocnc_core::model::LoopData;
+use patiocnc_core::shapes;
+use patiocnc_core::text::{apply_affine, fit_affine, text_loops, Affine, Align, Flow, TextStyle};
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -15,13 +15,13 @@ pub struct FontEntry {
     pub label: String,
     /// None for the fonts built into the app (the label tells which one).
     id: Option<fontdb::ID>,
-    /// A single-line (stroke) font built into the app: its id in `putiacnc_core::linetext`.
+    /// A single-line (stroke) font built into the app: its id in `patiocnc_core::linetext`.
     line: Option<&'static str>,
 }
 
 /// The single-line fonts, first in the list.
 fn line_entries() -> Vec<FontEntry> {
-    putiacnc_core::linetext::fonts()
+    patiocnc_core::linetext::fonts()
         .into_iter()
         .map(|(id, label)| FontEntry {
             label: label.into(),
@@ -263,7 +263,7 @@ impl TextTool {
         }
         let ppp = ctx.pixels_per_point() as f64;
         let draw = |data: &[u8], idx: u32| {
-            putiacnc_core::text::name_bitmap(
+            patiocnc_core::text::name_bitmap(
                 data,
                 idx,
                 &e.label,
@@ -320,7 +320,7 @@ impl TextTool {
                 text_loops(&data, idx, text, flat, [0.0, 0.0], 0)
             };
             return Some(r.and_then(|l| {
-                let mut out = putiacnc_core::text::along_shape(
+                let mut out = patiocnc_core::text::along_shape(
                     &l,
                     &self.path,
                     style.size_mm,
@@ -538,7 +538,7 @@ impl TextTool {
 }
 
 /// The outline of the shape with id `id` as a path to set text along: one closed outline that is not a point or a letter.
-pub fn shape_path(d: &putiacnc_core::ProjectData, id: impl TryInto<u64>) -> Option<Vec<[f64; 2]>> {
+pub fn shape_path(d: &patiocnc_core::ProjectData, id: impl TryInto<u64>) -> Option<Vec<[f64; 2]>> {
     let id = id.try_into().ok()?;
     let l = d.loops.iter().find(|l| l.id == id)?;
     if !l.closed()
@@ -566,7 +566,7 @@ pub fn place(app: &mut App) {
         return;
     }
     let t = &app.tools.text;
-    let spec = putiacnc_core::model::TextSpec {
+    let spec = patiocnc_core::model::TextSpec {
         content: t.content.clone(),
         font: t
             .fonts
@@ -610,9 +610,9 @@ pub fn place(app: &mut App) {
         .collect::<String>();
     let name = format!("Text: {first}");
     let edit_gid = app.tools.text.edit;
-    let layer = app.new_shape_layer();
+    let layer = app.new_shape_layer().map(patiocnc_core::ids::LayerId::get);
     let new_sel: std::collections::BTreeSet<u64> =
-        app.edit(Some(putiacnc_core::i18n::tr("Place text")), |d| {
+        app.edit(Some(patiocnc_core::i18n::tr("Place text")), |d| {
             if let Some(gid) = edit_gid {
                 let old: Vec<usize> = d
                     .loops
@@ -640,7 +640,7 @@ pub fn place(app: &mut App) {
                         l.id = d.loops[old[k]].id;
                         d.loops[old[k]] = l;
                     }
-                    putiacnc_core::ids::normalize(d);
+                    patiocnc_core::ids::normalize(d);
                     old.iter()
                         .filter_map(|&i| d.loops.get(i).map(|l| l.id))
                         .collect()
@@ -667,7 +667,7 @@ pub fn place(app: &mut App) {
             } else {
                 let op = 0;
                 let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
-                d.groups.push(putiacnc_core::model::ShapeGroup {
+                d.groups.push(patiocnc_core::model::ShapeGroup {
                     id: gid,
                     name,
                     locked: false,
@@ -735,7 +735,7 @@ impl App {
     /// Drops the link to the settings: the letters stay as they are, as plain outlines.
     pub fn text_to_outlines(&mut self, gid: i64) {
         self.edit(
-            Some(putiacnc_core::i18n::tr("Convert text to outlines")),
+            Some(patiocnc_core::i18n::tr("Convert text to outlines")),
             |d| {
                 for l in d.loops.iter_mut().filter(|l| l.grp == Some(gid)) {
                     l.grp = None;
@@ -754,11 +754,11 @@ impl App {
     /// Edit > Group: the selected shapes (a placed text counts as one) become one group.
     /// When the selection spans multiple layers, opens the destination-layer prompt rather than silently moving shapes.
     pub fn group_selection(&mut self) {
-        if !putiacnc_core::selection::can_group(self.doc.data(), self.doc.selection()) {
+        if !patiocnc_core::selection::can_group(self.doc.data(), self.doc.selection()) {
             return;
         }
         let sel = self.doc.selection().clone();
-        let layers = putiacnc_core::selection::group_layers(self.doc.data(), &sel);
+        let layers = patiocnc_core::selection::group_layers(self.doc.data(), &sel);
         if layers.len() > 1 {
             let active = self.doc.data().active_layer;
             let target = if layers.contains(&active) {
@@ -772,7 +772,7 @@ impl App {
             });
             return;
         }
-        if let Some(sel) = self.edit(None, |d| putiacnc_core::selection::group(d, &sel)) {
+        if let Some(sel) = self.edit(None, |d| patiocnc_core::selection::group(d, &sel)) {
             self.doc.set_selection(sel);
         }
     }
@@ -783,16 +783,16 @@ impl App {
             return;
         }
         let sel = self.doc.selection().clone();
-        self.edit(None, |d| putiacnc_core::selection::ungroup(d, &sel));
+        self.edit(None, |d| patiocnc_core::selection::ungroup(d, &sel));
     }
 
     /// The selection is exactly one group already, so grouping it again would change nothing.
     pub fn group_is_whole_selection(&self) -> bool {
-        putiacnc_core::selection::is_whole_group(self.doc.data(), self.doc.selection())
+        patiocnc_core::selection::is_whole_group(self.doc.data(), self.doc.selection())
     }
 
     pub fn sel_in_group(&self) -> bool {
-        putiacnc_core::selection::in_group(self.doc.data(), self.doc.selection())
+        patiocnc_core::selection::in_group(self.doc.data(), self.doc.selection())
     }
 
     pub fn expand_text_selection(&mut self) {
@@ -956,13 +956,15 @@ fn section(
     ui.add_space(2.0);
     ui.separator();
     let is_open = open.contains(key);
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        egui::Sense::click(),
+    );
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     if resp.hovered() {
         ui.painter().rect_filled(
             rect.shrink2(egui::vec2(0.0, 2.0)),
-            5.0,
+            crate::theme::radius::M,
             ui.visuals().widgets.hovered.bg_fill.gamma_multiply(0.5),
         );
     }
@@ -976,7 +978,7 @@ fn section(
         },
         egui::pos2(rect.min.x + 12.0, rect.center().y),
         ink,
-        0.55,
+        crate::theme::icon::SMALL,
     );
     let g = ui.painter().layout_no_wrap(
         title.to_string(),
@@ -1058,8 +1060,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     if let Some(gid) = app.tools.text.edit_req {
         if begin_edit(app, gid) {
             app.tools.text.edit_req = None;
-            // PUTIACNC_EDIT_SIZE=mm: the height is changed as editing starts, so the preview differs from the text (for screenshots)
-            if let Some(h) = std::env::var("PUTIACNC_EDIT_SIZE")
+            // PATIOCNC_EDIT_SIZE=mm: the height is changed as editing starts, so the preview differs from the text (for screenshots)
+            if let Some(h) = std::env::var("PATIOCNC_EDIT_SIZE")
                 .ok()
                 .and_then(|v| v.parse::<f64>().ok())
             {
@@ -1102,7 +1104,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         if crate::csd::dialog_header_help(ui, if editing { tr("Edit text") } else { tr("Text") }, true, |ui| help_text(ui, editing, found)) { cancel = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
         let t = &mut app.tools.text;
-        let te = ui.add(egui::TextEdit::multiline(&mut t.content).desired_rows(3).desired_width(f32::INFINITY).hint_text(tr("Type your text")));
+        let te = crate::theme::components::field(ui, egui::TextEdit::multiline(&mut t.content).desired_rows(3).desired_width(f32::INFINITY).hint_text(tr("Type your text")));
         if t.focus { te.request_focus(); t.focus = false; }
         ui.add_space(6.0);
         let (zx, zy) = stock.work_zero_xy();
@@ -1115,12 +1117,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             // a long name is shortened, so the box keeps its width
             let cur = crate::widgets::combo_elide(ui, &cur, 190.0);
             let mut keep = false;
-            // PUTIACNC_FONT_LIST[=text]: the font list stays open, filtered by the text (for screenshots)
-            if let Ok(q) = std::env::var("PUTIACNC_FONT_LIST") { if t.filter.is_empty() && q != "1" { t.filter = q; } crate::widgets::reopen_combo(ui, "text_font"); }
+            // PATIOCNC_FONT_LIST[=text]: the font list stays open, filtered by the text (for screenshots)
+            if let Ok(q) = std::env::var("PATIOCNC_FONT_LIST") { if t.filter.is_empty() && q != "1" { t.filter = q; } crate::widgets::reopen_combo(ui, "text_font"); }
             egui::ComboBox::from_id_source("text_font").width(190.0).height(400.0).selected_text(cur).show_ui(ui, |ui| {
                 let mut picked = false;
                 ui.set_min_width(NAME_W as f32 + 40.0);
-                ui.add(egui::TextEdit::singleline(&mut t.filter).hint_text(tr("Search fonts")).desired_width(f32::INFINITY));
+                crate::theme::components::field(ui, egui::TextEdit::singleline(&mut t.filter).hint_text(tr("Search fonts")).desired_width(f32::INFINITY));
                 ui.add_space(2.0);
                 let q = t.filter.to_lowercase();
                 egui::ScrollArea::vertical().max_height(340.0).show_following(ui, |ui| {
@@ -1302,7 +1304,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.end_row();
             });
         });
-        if let Some(e) = &t.err { ui.add_space(4.0); ui.colored_label(egui::Color32::from_rgb(0xe0, 0x8a, 0x2a), e); }
+        if let Some(e) = &t.err { ui.add_space(4.0); ui.colored_label(ui.visuals().warn_fg_color, e); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.add_enabled(!t.preview.is_empty(), egui::Button::new(if editing { tr("Update") } else { tr("Place") })).on_disabled_hover_text(tr("Type some text first")).clicked() { do_place = true; }
@@ -2026,7 +2028,7 @@ mod tests {
     /// Writes the V-carve flat floor sample project (run it by hand: `cargo test --release make_vcarve_flat_sample -- --ignored`).
     #[test]
     fn a_line_of_text_is_one_thing_in_the_counts_not_one_per_outline() {
-        use putiacnc_core::model::ProjectData;
+        use patiocnc_core::model::ProjectData;
         let mut a = App::new(None);
         a.tools.text.content = "WOOD".into();
         a.tools.text.flow = Flow::Straight;
@@ -2042,7 +2044,7 @@ mod tests {
         );
         assert_eq!(ProjectData::object_count(&a.doc.data().loops), 1);
         // a plain shape next to it counts as one more, and so does a group the person makes
-        let mut r = putiacnc_core::shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
+        let mut r = patiocnc_core::shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
         r.lay = None;
         a.edit(None, |d| {
             d.loops.push(r);
@@ -2097,13 +2099,13 @@ mod tests {
                 .unwrap()
                 .id
                 .clone();
-            let mut p = putiacnc_core::shapes::default_op_params(&v);
-            p.kind = putiacnc_core::opkind::OpKind::VCarve;
+            let mut p = patiocnc_core::shapes::default_op_params(&v);
+            p.kind = patiocnc_core::opkind::OpKind::VCarve;
             p.depth = 3.0;
             p.flat = Some(1.0);
             p.tool2 = Some(flat);
             d.ops.clear();
-            d.ops.push(putiacnc_core::model::Operation {
+            d.ops.push(patiocnc_core::model::Operation {
                 name: String::new(),
                 id: 1,
                 p,
@@ -2115,8 +2117,8 @@ mod tests {
             }
             d.clone()
         });
-        let f = putiacnc_core::ProjectFile {
-            app: "putia-cnc".into(),
+        let f = patiocnc_core::ProjectFile {
+            app: "patio-cnc".into(),
             v: 2,
             name: "V-carve flat floor".into(),
             data: d,

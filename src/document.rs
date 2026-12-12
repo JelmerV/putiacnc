@@ -504,7 +504,7 @@ impl Document {
     }
 
     /// The layer a new shape goes on (none = the first layer).
-    pub fn new_shape_layer(&self) -> Option<i64> {
+    pub fn new_shape_layer(&self) -> Option<ids::LayerId> {
         new_shape_layer_in(&self.file.data)
     }
 
@@ -550,14 +550,15 @@ pub fn loop_locked_ref_in(d: &ProjectData, l: &LoopData) -> bool {
 }
 
 /// The layer a new shape goes on in `d` (none = the first layer).
-pub fn new_shape_layer_in(d: &ProjectData) -> Option<i64> {
-    (d.active_layer != 0 && d.layers.iter().any(|l| l.id == d.active_layer))
-        .then_some(d.active_layer)
+pub fn new_shape_layer_in(d: &ProjectData) -> Option<ids::LayerId> {
+    let active = ids::LayerId::from_wire(d.active_layer);
+    (active != ids::LayerId::FIRST && d.layers.iter().any(|l| l.id == active.get()))
+        .then_some(active)
 }
 
 /// Puts new shapes on the layer new shapes go on in `d`: for use inside an edit, where only the data is at hand.
 pub fn stamp_layer_in(d: &ProjectData, ls: &mut [LoopData]) {
-    let lay = new_shape_layer_in(d);
+    let lay = new_shape_layer_in(d).map(ids::LayerId::get);
     for l in ls {
         l.lay = lay;
     }

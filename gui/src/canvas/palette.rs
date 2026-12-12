@@ -1,6 +1,6 @@
 //! The tool palette, the options bar under it, and the overlays (zoom card, hint line).
 use super::*;
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 pub(super) fn tool_options_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     if !matches!(
@@ -15,7 +15,7 @@ pub(super) fn tool_options_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
         .order(egui::Order::Middle)
         .fixed_pos(rect.min + Vec2::new(10.0, 62.0 + app.canvas.palette_extra))
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
+            crate::theme::components::floating_bar(ui)
                 .inner_margin(egui::Margin::symmetric(8.0, 4.0))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -255,7 +255,7 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
             ui,
             Icon::Combine,
             app.tools.combine.open,
-            putiacnc_core::why::combine(app.doc.data(), app.doc.selection()).map(tr),
+            patiocnc_core::why::combine(app.doc.data(), app.doc.selection()).map(tr),
             tr("Combine the selected shapes: union, subtract, intersect, exclude"),
         )
         .clicked()
@@ -266,12 +266,12 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
             app.open_tool_window(crate::app::ToolWin::Align);
         }
         // only offered when the selection has a corner to round (not for circles and ellipses)
-        if crate::icons::icon_button_why(ui, Icon::Fillet, app.tools.corners.open, putiacnc_core::why::corners(app.doc.data(), app.doc.selection(), fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
+        if crate::icons::icon_button_why(ui, Icon::Fillet, app.tools.corners.open, patiocnc_core::why::corners(app.doc.data(), app.doc.selection(), fillet).map(tr), tr("Round or bevel the corners of the selected shapes: fillet and chamfer (select a shape with corners)")).clicked() { app.toggle_tool_window(crate::app::ToolWin::Corners); }
         if crate::icons::icon_button_why(
             ui,
             Icon::Offset,
             app.tools.offset.open,
-            putiacnc_core::why::offset(app.doc.data(), app.doc.selection()).map(tr),
+            patiocnc_core::why::offset(app.doc.data(), app.doc.selection()).map(tr),
             tr("Offset: a copy of the selection grown or shrunk by a distance"),
         )
         .clicked()
@@ -282,7 +282,7 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
             ui,
             Icon::Array,
             app.tools.array.open,
-            putiacnc_core::why::selection(app.doc.data(), app.doc.selection()).map(tr),
+            patiocnc_core::why::selection(app.doc.data(), app.doc.selection()).map(tr),
             tr("Array and copy: rows and columns, a circle of copies, or a spacing along a line"),
         )
         .clicked()
@@ -297,7 +297,7 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
                 .history()
                 .next_label(app.doc.data(), crate::app::Scope::Drawing, true)
             {
-                Some(l) => putiacnc_core::i18n::tr_f(
+                Some(l) => patiocnc_core::i18n::tr_f(
                     "Undo drawing change: {step} (Edit menu: undo anything)",
                     &[("step", &l)],
                 ),
@@ -309,7 +309,7 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
                 .history()
                 .next_label(app.doc.data(), crate::app::Scope::Drawing, false)
             {
-                Some(l) => putiacnc_core::i18n::tr_f(
+                Some(l) => patiocnc_core::i18n::tr_f(
                     "Redo drawing change: {step} (Edit menu: redo anything)",
                     &[("step", &l)],
                 ),
@@ -319,7 +319,7 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
             ui,
             Icon::Undo,
             false,
-            putiacnc_core::why::drawing_step(app.doc.history(), true).map(tr),
+            patiocnc_core::why::drawing_step(app.doc.history(), true).map(tr),
             &undo_tip,
         )
         .clicked()
@@ -330,7 +330,7 @@ pub(super) fn palette_group(ui: &mut Ui, app: &mut App, g: usize, fillet: bool) 
             ui,
             Icon::Redo,
             false,
-            putiacnc_core::why::drawing_step(app.doc.history(), false).map(tr),
+            patiocnc_core::why::drawing_step(app.doc.history(), false).map(tr),
             &redo_tip,
         )
         .clicked()
@@ -350,7 +350,7 @@ pub(super) fn overlays(ctx: &egui::Context, app: &mut App, rect: Rect, zoom_frac
         .show(ctx, |ui| {
             // a narrow canvas wraps the palette onto a second row instead of running under the side panel
             ui.set_max_width((rect.width() - 28.0 - crate::zoomcard::CARD_W - 12.0).max(240.0));
-            egui::Frame::popup(ui.style())
+            crate::theme::components::floating_bar(ui)
                 .inner_margin(4.0)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
@@ -556,7 +556,7 @@ fn submenu(
     let sub_id = egui::Id::new(("sub_open", key));
     let mut open =
         ctx.data(|d| d.get_temp::<bool>(sub_id)).unwrap_or(false) || m.hovered() || m.clicked();
-    if std::env::var("PUTIACNC_SUBMENU").is_ok_and(|v| v == key) {
+    if std::env::var("PATIOCNC_SUBMENU").is_ok_and(|v| v == key) {
         open = true;
     } // for screenshots
     let mut chosen = None;
@@ -677,7 +677,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                         let selected: Vec<_> = app.doc.selection().iter().copied().collect();
                         if layers.len() > 1 {
                             if let Some(unit) =
-                                putiacnc_core::objects::layer_move_sources(data, &selected)
+                                patiocnc_core::objects::layer_move_sources(data, &selected)
                             {
                                 let current = data
                                     .loops
@@ -691,7 +691,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                                     .iter()
                                     .filter(|l| {
                                         Some(l.id) != single
-                                            && putiacnc_core::objects::layer_accepts_objects(
+                                            && patiocnc_core::objects::layer_accepts_objects(
                                                 data, l.id,
                                             )
                                     })
@@ -713,7 +713,7 @@ pub(super) fn selection_menu(ctx: &egui::Context, app: &mut App) {
                         }
                     }
                     if let Some(arr_id) =
-                        putiacnc_core::arrays::array_of(app.doc.data(), app.doc.selection())
+                        patiocnc_core::arrays::array_of(app.doc.data(), app.doc.selection())
                             .map(|g| g.id)
                     {
                         if row(ui, tr("Edit grid array\u{2026}"), "") {

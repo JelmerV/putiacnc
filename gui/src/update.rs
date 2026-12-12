@@ -6,13 +6,13 @@ use crate::icons::Icon;
 use crate::jobs::{Job, Poll};
 use crate::panels::dlg_button;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 /// This fork's repository: its releases are the only ones checked (never upstream's).
-pub const REPO: &str = "JelmerV/putiacnc";
+pub const REPO: &str = "JelmerV/patiocnc";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// Release notes (GitHub markdown) as plain text: headings without their #, bullets as •, no ** or `, links as their text.
@@ -173,12 +173,12 @@ fn agent(read_secs: u64) -> Result<ureq::Agent, String> {
         .tls_connector(Arc::new(tls))
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(read_secs))
-        .user_agent(&format!("PutiaCNC/{CURRENT}"))
+        .user_agent(&format!("PatioCNC/{CURRENT}"))
         .build())
 }
 
 fn fetch_latest() -> Result<Option<Release>, String> {
-    let url = std::env::var("PUTIACNC_UPDATE_URL").unwrap_or_else(|_| latest_url());
+    let url = std::env::var("PATIOCNC_UPDATE_URL").unwrap_or_else(|_| latest_url());
     match agent(20)?
         .get(&url)
         .set("Accept", "application/vnd.github+json")
@@ -238,7 +238,7 @@ fn install(url: &str, target: &std::path::Path) -> Result<(), String> {
             Self::Io(e)
         }
     }
-    putiacnc_core::persist::write_atomic_with(target, |f| -> Result<(), ErrKind> {
+    patiocnc_core::persist::write_atomic_with(target, |f| -> Result<(), ErrKind> {
         let n = std::io::copy(&mut resp.into_reader().take(500 * 1024 * 1024), f)
             .map_err(|e| ErrKind::Msg(tr_f("Download failed: {e}", &[("e", &e)])))?;
         if n < 1024 * 1024 {
@@ -335,7 +335,7 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
 // ---------------------------------------------------------------------------- window
 
 pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
-    let accent = chrome.theme.accent;
+    let accent = chrome.theme.accent();
     let up = &mut chrome.updater;
     if !up.open {
         return;
@@ -363,7 +363,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                     close = true;
                 }
                 crate::csd::scroll(ui, 90.0, |ui| {
-                    ui.label(tr_f("You are using PutiaCNC {v}.", &[("v", &CURRENT)]));
+                    ui.label(tr_f("You are using PatioCNC {v}.", &[("v", &CURRENT)]));
                     ui.add_space(6.0);
                     match &up.status {
                         Status::Idle => {
@@ -392,7 +392,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                         }
                         Status::Installed(r) => {
                             ui.label(tr_f(
-                                "Version {v} is installed. Restart PutiaCNC to use it.",
+                                "Version {v} is installed. Restart PatioCNC to use it.",
                                 &[("v", &r.version)],
                             ));
                         }
@@ -418,7 +418,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                                             Icon::Import,
                                             tr("Download and install"),
                                             Some(accent),
-                                            Some(egui::Color32::WHITE),
+                                            Some(ui.visuals().selection.stroke.color),
                                             true,
                                         )
                                         .on_hover_text(tr(
@@ -434,7 +434,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                                             Icon::Import,
                                             tr("Download"),
                                             Some(accent),
-                                            Some(egui::Color32::WHITE),
+                                            Some(ui.visuals().selection.stroke.color),
                                             true,
                                         )
                                         .on_hover_text(name.as_str())
@@ -464,7 +464,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                     crate::widgets::check(
                         ui,
                         &mut auto,
-                        tr("Check for updates when PutiaCNC starts"),
+                        tr("Check for updates when PatioCNC starts"),
                     );
                     ui.add_space(2.0);
                     ui.add_space(6.0);
@@ -536,7 +536,7 @@ mod tests {
     fn only_this_repositorys_releases_are_checked() {
         assert_eq!(
             latest_url(),
-            "https://api.github.com/repos/JelmerV/putiacnc/releases/latest"
+            "https://api.github.com/repos/JelmerV/patiocnc/releases/latest"
         );
         // a release without a page links this repository's releases
         let r = parse_release(r#"{"tag_name":"v0.8.0","assets":[]}"#).unwrap();
@@ -544,7 +544,7 @@ mod tests {
             (r.version.as_str(), r.page.as_str(), r.asset),
             (
                 "0.8.0",
-                "https://github.com/JelmerV/putiacnc/releases",
+                "https://github.com/JelmerV/patiocnc/releases",
                 None
             )
         );
@@ -553,8 +553,8 @@ mod tests {
     #[test]
     fn release_json() {
         let j = r#"{"tag_name":"v0.2.0","html_url":"https://github.com/x/y/releases/tag/v0.2.0","body":" Fixes \n","assets":[
-            {"name":"PutiaCNC-0.2.0-x86_64.AppImage","browser_download_url":"https://e/a.AppImage"},
-            {"name":"PutiaCNC-0.2.0.zip","browser_download_url":"https://e/a.zip"}]}"#;
+            {"name":"PatioCNC-0.2.0-x86_64.AppImage","browser_download_url":"https://e/a.AppImage"},
+            {"name":"PatioCNC-0.2.0.zip","browser_download_url":"https://e/a.zip"}]}"#;
         let r = parse_release(j).unwrap();
         assert_eq!(r.version, "0.2.0");
         assert_eq!(r.notes, "Fixes");
@@ -591,13 +591,13 @@ mod tests {
 
     #[test]
     fn install_replaces_the_file() {
-        let dir = std::env::temp_dir().join(format!("putia-upd-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patio-upd-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let target = dir.join("PutiaCNC.AppImage");
+        let target = dir.join("PatioCNC.AppImage");
         std::fs::write(&target, b"old").unwrap();
         install(&serve(vec![7u8; 2 * 1024 * 1024]), &target).unwrap();
         assert_eq!(std::fs::metadata(&target).unwrap().len(), 2 * 1024 * 1024);
-        assert!(!dir.join("PutiaCNC.AppImage.new").exists());
+        assert!(!dir.join("PatioCNC.AppImage.new").exists());
         // too small a file is refused and the old one is kept
         std::fs::write(&target, b"old").unwrap();
         assert!(install(&serve(vec![1u8; 100]), &target).is_err());

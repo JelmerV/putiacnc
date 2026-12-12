@@ -2,7 +2,7 @@
 //! Click a face for that view, an edge for the 45 degree view between two faces, a corner for an
 //! isometric view; drag it to orbit. The camera glides to the new view.
 use crate::app::App;
-use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 type V3 = [f32; 3];
@@ -61,7 +61,7 @@ pub fn angles_for(d: [i32; 3]) -> (f32, f32) {
 pub fn fit_dist(
     yaw: f32,
     pitch: f32,
-    stock: &putiacnc_core::model::Stock,
+    stock: &patiocnc_core::model::Stock,
     aspect: f32,
     ortho: bool,
 ) -> f32 {
@@ -116,12 +116,12 @@ const SIZE: f32 = 108.0;
 // the cell borders along a face: edge, middle, edge
 const CUT: [f32; 4] = [-1.0, -0.42, 0.42, 1.0];
 const FACES: [(usize, f32, &str); 6] = [
-    (2, 1.0, putiacnc_core::i18n::n_("TOP")),
-    (1, -1.0, putiacnc_core::i18n::n_("FRONT")),
-    (0, 1.0, putiacnc_core::i18n::n_("RIGHT")),
-    (1, 1.0, putiacnc_core::i18n::n_("BACK")),
-    (0, -1.0, putiacnc_core::i18n::n_("LEFT")),
-    (2, -1.0, putiacnc_core::i18n::n_("BOTTOM")),
+    (2, 1.0, patiocnc_core::i18n::n_("TOP")),
+    (1, -1.0, patiocnc_core::i18n::n_("FRONT")),
+    (0, 1.0, patiocnc_core::i18n::n_("RIGHT")),
+    (1, 1.0, patiocnc_core::i18n::n_("BACK")),
+    (0, -1.0, patiocnc_core::i18n::n_("LEFT")),
+    (2, -1.0, patiocnc_core::i18n::n_("BOTTOM")),
 ];
 
 struct Cell {
@@ -195,7 +195,7 @@ fn inside(q: &[Pos2; 4], p: Pos2) -> bool {
 
 /// Draws the cube and its two small buttons in the top right corner of `rect`, and acts on clicks and drags.
 pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    let accent = app.ui.theme.accent;
+    let accent = app.ui.theme.accent();
     let text = app.ui.theme.text();
     // what the pointer is over, explained to the left of the cube (a tooltip would run over the right panel)
     let mut tip: Option<&'static str> = None;
@@ -224,7 +224,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
             for c in list.iter().filter(|c| c.centre) {
                 let mid = Pos2::new(c.quad.iter().map(|p| p.x).sum::<f32>() / 4.0, c.quad.iter().map(|p| p.y).sum::<f32>() / 4.0);
                 let hot = !dragging && hover == Some(c.dir);
-                ui.painter().text(mid, egui::Align2::CENTER_CENTER, putiacnc_core::i18n::tr(FACES[c.face].2), FontId::proportional(9.5), if hot { Color32::WHITE } else { text });
+                ui.painter().text(mid, egui::Align2::CENTER_CENTER, patiocnc_core::i18n::tr(FACES[c.face].2), crate::theme::font(ui.ctx(), crate::theme::type_scale::MICRO), if hot { ui.visuals().selection.stroke.color } else { text });
             }
             if hover.is_some() || dragging { ui.ctx().set_cursor_icon(if dragging { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand }); }
             if dragging {
@@ -244,17 +244,17 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
                     ctx.request_repaint();
                 }
             }
-            if resp.hovered() && !dragging { tip = Some(putiacnc_core::i18n::tr("Click a face, an edge or a corner to look from there. Drag the cube to orbit.")); }
+            if resp.hovered() && !dragging { tip = Some(patiocnc_core::i18n::tr("Click a face, an edge or a corner to look from there. Drag the cube to orbit.")); }
             // perspective or orthographic, side by side under the cube
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::splat(2.0);
                 let w = crate::zoomcard::BW3;
                 let (clicked, hov) = crate::zoomcard::segmented(ui, Vec2::new(w, 30.0), app.ui.v3.ortho as usize, [crate::icons::Icon::Persp, crate::icons::Icon::Ortho]);
-                let what = [putiacnc_core::i18n::tr("Perspective view: things farther away look smaller."), putiacnc_core::i18n::tr("Orthographic view: parallel lines stay parallel and sizes do not shrink with distance.")];
+                let what = [patiocnc_core::i18n::tr("Perspective view: things farther away look smaller."), patiocnc_core::i18n::tr("Orthographic view: parallel lines stay parallel and sizes do not shrink with distance.")];
                 if let Some(h) = hov { tip = Some(what[h]); }
                 if let Some(c) = clicked { app.ui.v3.ortho = c == 1; }
                 ui.add_space(10.0);
-                let r = crate::zoomcard::button(ui, Vec2::new(w, 30.0), false, putiacnc_core::i18n::tr("Fit the stock in view (F)"), |p, rc, fg| crate::icons::paint_icon(p, crate::icons::Icon::Fit, rc.center(), fg, 0.8));
+                let r = crate::zoomcard::button(ui, Vec2::new(w, 30.0), false, patiocnc_core::i18n::tr("Fit the stock in view (F)"), |p, rc, fg| crate::icons::paint_icon(p, crate::icons::Icon::Fit, rc.center(), fg, crate::theme::icon::MEDIUM));
                 if r.clicked() { fit_click = true; }
             });
             // zoom out and in, the zoom level and Fit, in the same card
@@ -372,7 +372,7 @@ mod tests {
 
     #[test]
     fn fitting_matches_the_old_top_view_rule() {
-        let stk = putiacnc_core::model::Stock {
+        let stk = patiocnc_core::model::Stock {
             w: 200.0,
             h: 150.0,
             t: 12.0,

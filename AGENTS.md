@@ -1,7 +1,7 @@
 # AGENTS.md
 
-PutiaCNC fork (JelmerV/putiacnc, app id `io.github.jelmerv.putiacnc`): 2.5D CAM in Rust. Core crate (`src/`, lib
-`putiacnc_core`, CLI `putia-gcode`) and the egui desktop app (`gui/`, binary `putiacnc`). The sprints, their specs and their
+PatioCNC fork (JelmerV/patiocnc, app id `io.github.jelmerv.patiocnc`): 2.5D CAM in Rust. Core crate (`src/`, lib
+`patiocnc_core`, CLI `patio-gcode`) and the egui desktop app (`gui/`, binary `patiocnc`). The sprints, their specs and their
 status: `docs/devlog/README.md`. Read `ARCHITECTURE.md` and `docs/testing.md` before changing generation code.
 
 ## Build and test
@@ -24,8 +24,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ### The agent loop
 
-Four kinds of command, in this order. Run them from the repository root without `-p putiacnc-core`: `default-members` makes a
-plain command select the whole workspace, so it reuses what `cargo test --workspace` built, while `-p putiacnc-core` resolves
+Four kinds of command, in this order. Run them from the repository root without `-p patiocnc-core`: `default-members` makes a
+plain command select the whole workspace, so it reuses what `cargo test --workspace` built, while `-p patiocnc-core` resolves
 fewer dependency features and builds part of the dependencies and the core a second time (about a minute the first time).
 
 1. **Once per environment**: `bash scripts/agent-setup.sh` (Linux). It installs the system libraries and `cargo-nextest` when
@@ -41,7 +41,7 @@ fewer dependency features and builds part of the dependencies and the core a sec
 | `cargo test --lib` | the core's unit tests | 6 s |
 | `cargo test --test integration cli::` | one file of `tests/` (here `tests/cli.rs`): a module of the `integration` binary | 9 s |
 | `cargo test --test integration golden::` | the G-code snapshots in `tests/data` and the matrix in `tests/golden` | 29 s |
-| `cargo test -p putiacnc-gui panels::` | some of the GUI's tests; only when `gui/` (or what it shows) changed | 43 s for all |
+| `cargo test -p patiocnc-gui panels::` | some of the GUI's tests; only when `gui/` (or what it shows) changed | 43 s for all |
 | `cargo clippy --all-targets -- -D warnings` | Clippy as CI runs it | 8 s |
 
    An edit to a file in `tests/` only rebuilds the `integration` binary (1 s). While a long command runs, keep reading or
@@ -61,11 +61,11 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 4. **Optional, expensive** (only when the change is about them): the ignored stress and benchmark tests, in release:
    `cargo test --release --test integration random_projects:: -- --ignored`, `hostile::` likewise,
    `cargo test --release --test integration vcarve_optimization::vcarve_benchmarks -- --ignored --nocapture`,
-   `cargo run --release --example bench_baseline`, `cargo test --release -p putiacnc-gui fuzz:: -- --ignored`. CI's
+   `cargo run --release --example bench_baseline`, `cargo test --release -p patiocnc-gui fuzz:: -- --ignored`. CI's
    **Extended fuzz** workflow runs the three fuzz suites weekly.
 
 ```bash
-cargo run --bin putia-gcode -- tests/data/two_ops_toolchange.project.json -o /tmp/out.nc
+cargo run --bin patio-gcode -- tests/data/two_ops_toolchange.project.json -o /tmp/out.nc
 ```
 
 The build profile is `[profile.dev]` in `Cargo.toml` (opt-level 1, debug assertions and overflow checks on, line tables for
@@ -95,7 +95,7 @@ of a similar commit first (Cargo then rebuilds only what differs). Share `~/.car
 the checkout, before the session starts:
 
 ```bash
-if [ -d putiacnc ]; then (cd putiacnc && bash scripts/agent-setup.sh); fi
+if [ -d patiocnc ]; then (cd patiocnc && bash scripts/agent-setup.sh); fi
 ```
 
 Without it, the first test command of a fresh checkout builds from nothing (`cargo test --test integration golden::`: 101 s,
@@ -106,9 +106,9 @@ Without it, the first test command of a fresh checkout builds from nothing (`car
 CI (`.github/workflows/ci.yml`, explained in `.github/ci/README.md`) runs every command with `--locked` (dependencies pinned to
 `Cargo.lock`). Three Linux jobs run side by side, and the required `test` check fails unless all three pass:
 
-- `core`: `cargo nextest run --profile ci --workspace --lib --bin putia-gcode --bin putia-i18n --test integration --test i18n`,
+- `core`: `cargo nextest run --profile ci --workspace --lib --bin patio-gcode --bin patio-i18n --test integration --test i18n`,
   then the doc tests `cargo test --workspace --doc`.
-- `gui`: `cargo nextest run --profile ci --workspace --bin putiacnc`.
+- `gui`: `cargo nextest run --profile ci --workspace --bin patiocnc`.
 - `clippy`: `cargo clippy --locked --workspace --all-targets -- -D warnings`.
 
 The Windows build and smoke job must pass too. `cargo test --workspace` runs the same tests locally.
@@ -128,6 +128,9 @@ The Windows build and smoke job must pass too. `cargo test --workspace` runs the
   an old `machines.json` is not read, and a machine's post is only `"builtin:<name>"` or `"local"` (see the devlog,
   `docs/devlog/post-processors-and-machines/phase-4c-machine-manager.md`, "After the sprint"). Do not add a reader that turns an
   old value into a current one; refuse it with a message that names it.
+  **One exception, the PutiaCNC names:** files and the config folder PutiaCNC wrote (`"putia-cnc"`, `.putia`, `.putiamachine`,
+  `.putiabackup`, `~/.config/putiacnc`, …) are read as PatioCNC's, translated in one step at load by the table in `src/legacy.rs`
+  (rows L-PUTIA-01 to 07 of `docs/legacy.md`). It translates names only; nothing ever writes an old name. Add no other rule there.
 - **No parity with the old browser app, no backwards compatibility.** Matching the browser (JavaScript) app is not a goal anywhere in
   the code, and compatibility with older versions may be dropped. Comments saying "like the browser app" describe history, not a requirement.
 - Phases of a sprint land in order, each only when the gate its spec gives passes.
@@ -144,11 +147,11 @@ The Windows build and smoke job must pass too. `cargo test --workspace` runs the
 Test efficiently, but to the level a user would hit it. In this order:
 
 1. **Unit / integration tests** for the logic (`cargo test`), including the case that failed.
-2. **CLI flow**: run `putia-gcode` on a real project (`tests/data/*.project.json`, `examples/projects/`), read the
+2. **CLI flow**: run `patio-gcode` on a real project (`tests/data/*.project.json`, `examples/projects/`), read the
    G-code it writes, and for TX-35 work diff it against `tests/data/tx35/vcarve/*.nc`. Check the exit code and the
    `note:` lines, not just that a file appeared.
-3. **UI**: build the app (`cargo build -p putiacnc-gui`) and look at the affected window with `scripts/shot.sh`
-   (Xvfb + ImageMagick, no screen needed; see `docs/testing.md` for options and `PUTIACNC_*` variables). Open the
+3. **UI**: build the app (`cargo build -p patiocnc-gui`) and look at the affected window with `scripts/shot.sh`
+   (Xvfb + ImageMagick, no screen needed; see `docs/testing.md` for options and `PATIOCNC_*` variables). Open the
    screenshot and check it. `shot.sh` exits non-zero and writes no picture when the app dies or the window never
    draws, so a missing picture is a failure, never a pass. Use `scripts/shot-sweep.py` when a change touches many windows.
 

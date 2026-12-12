@@ -2,16 +2,16 @@
 //! A layer only organizes the drawing. Hiding one hides its shapes from the canvas (they cannot be picked either), but
 //! operations still cut them; locking one keeps its shapes where they are.
 use eframe::egui;
-use putiacnc_core::i18n::{n_, tr, tr_nf};
-use putiacnc_core::model::ProjectData;
-use putiacnc_core::objects;
+use patiocnc_core::i18n::{n_, tr, tr_nf};
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::objects;
 
 pub const HIDDEN_TIP: &str = n_("Hides this layer from the drawing. Operations still cut its shapes: the eye changes what you see, never what is cut.");
 
 /// What is on a layer, by layer id: a line of text or a group counts once (matching the unified Objects tree).
 #[cfg(test)]
 pub fn count(d: &ProjectData, id: i64) -> usize {
-    putiacnc_core::objects::layer_object_count(d, id)
+    patiocnc_core::objects::layer_object_count(d, id)
 }
 
 pub const MOVE_UNAVAILABLE: &str =
@@ -150,7 +150,7 @@ impl crate::app::App {
 mod tests {
     use super::*;
     use crate::app::App;
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
 
     fn app() -> App {
         let mut a = App::new(None);
@@ -161,7 +161,7 @@ mod tests {
             ];
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a
     }
@@ -176,10 +176,10 @@ mod tests {
             let target = d.add_layer("New machining");
             let ids = [id].into_iter().collect();
             for layer in [old, target] {
-                putiacnc_core::shapes::add_operation(
+                patiocnc_core::shapes::add_operation(
                     d,
                     &ids,
-                    putiacnc_core::opkind::OpKind::Outside,
+                    patiocnc_core::opkind::OpKind::Outside,
                 );
                 let op = d.ops.last_mut().unwrap();
                 op.p.layers = vec![layer];
@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(on_b, 2, "the copy stays on its source's layer");
         let c = shapes::combine(
             &[&a.doc.data().loops[0], &a.doc.data().loops[1]],
-            putiacnc_core::shapes::BoolOp::Union,
+            patiocnc_core::shapes::BoolOp::Union,
             false,
         );
         assert!(c.iter().all(|l| l.lay == Some(b)));
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn the_tools_leave_the_shapes_of_a_locked_layer_alone() {
-        use putiacnc_core::shapes::CornerKind;
+        use patiocnc_core::shapes::CornerKind;
         let mut a = app();
         let b = a.edit(None, |d| d.add_layer("Box"));
         a.edit(None, |d| {
@@ -403,7 +403,7 @@ mod tests {
         );
         let fresh = {
             let mut f = shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 0);
-            f.id = a.edit(None, putiacnc_core::ids::fresh);
+            f.id = a.edit(None, patiocnc_core::ids::fresh);
             f
         };
         a.doc.set_selection([fresh.id].into_iter().collect());
@@ -425,7 +425,7 @@ mod tests {
             ];
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let b = a.edit(None, |d| d.add_layer("Box"));
         a.edit(None, |d| {
@@ -527,7 +527,7 @@ mod tests {
         a.edit(None, |d| {
             d.loops.clear();
         });
-        let imp = putiacnc_core::dxf::import(&dxf_two_layers()).unwrap();
+        let imp = patiocnc_core::dxf::import(&dxf_two_layers()).unwrap();
         a.place_import(imp, "parts".into());
         let d = a.doc.data();
         let names: Vec<&str> = d.layers.iter().map(|l| l.name.as_str()).collect();
@@ -547,7 +547,7 @@ mod tests {
         a.edit(None, |d| {
             d.layer_mut(guide_id).unwrap().hidden = false;
         });
-        let imp = putiacnc_core::dxf::import(&dxf_two_layers()).unwrap();
+        let imp = patiocnc_core::dxf::import(&dxf_two_layers()).unwrap();
         a.place_import(imp, "again".into());
         let d = a.doc.data();
         assert_eq!(d.layers.len(), 3, "no duplicates");
@@ -568,7 +568,7 @@ mod tests {
         a.edit(None, |d| {
             d.active_layer = b;
         });
-        let imp = putiacnc_core::dxf::import(
+        let imp = patiocnc_core::dxf::import(
             b"0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n5\n20\n5\n40\n2\n0\nENDSEC\n0\nEOF\n",
         )
         .unwrap();

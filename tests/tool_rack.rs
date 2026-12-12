@@ -1,13 +1,13 @@
 //! Tool numbers from the machine's tool rack, the tool or the order of first use; the rack keys in project files; and the read-back checks that stop an export (the motion cross-check and the tool-changer checks), with test
 //! posts that must fail.
-use putiacnc_core::machines::Machines;
-use putiacnc_core::model::{ProjectData, ToolSlot, Units};
-use putiacnc_core::post::{
+use patiocnc_core::machines::Machines;
+use patiocnc_core::model::{ProjectData, ToolSlot, Units};
+use patiocnc_core::post::{
     builtin, Caps, Dialect, Package, Post, PostCtx, PostError, PropDef, PropValue, Rendered,
 };
-use putiacnc_core::program::{Event, NumberFrom, Program};
-use putiacnc_core::verify::ReadBack;
-use putiacnc_core::{generate, generate_with, load_project, save_project, Output};
+use patiocnc_core::program::{Event, NumberFrom, Program};
+use patiocnc_core::verify::ReadBack;
+use patiocnc_core::{generate, generate_with, load_project, save_project, Output};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -131,8 +131,8 @@ fn the_new_fields_are_saved_under_their_names_and_load_back() {
     // a machine's folder keeps the rack too
     let mut m = Machines::default().list[0].clone();
     m.tool_table = d.machine.unwrap().tool_table;
-    let back: putiacnc_core::model::Machine =
-        serde_json::from_str(&putiacnc_core::machines::machine_json(&m)).unwrap();
+    let back: patiocnc_core::model::Machine =
+        serde_json::from_str(&patiocnc_core::machines::machine_json(&m)).unwrap();
     assert_eq!(back.tool_table, m.tool_table);
 }
 
@@ -583,9 +583,9 @@ fn the_cross_check_reads_every_move_of_a_real_program() {
         .count();
     let mut rb = builtin(Dialect::Grbl).read_back(Units::Metric);
     rb.numbered = false;
-    let tol = putiacnc_core::crosscheck::Tol::new(&rb, 1.0);
-    let mut c = putiacnc_core::crosscheck::Checker::new(&o.program.events, &[], &rb, tol);
-    putiacnc_core::verify::read(&o.lines, &rb, &mut |f| c.fact(f));
+    let tol = patiocnc_core::crosscheck::Tol::new(&rb, 1.0);
+    let mut c = patiocnc_core::crosscheck::Checker::new(&o.program.events, &[], &rb, tol);
+    patiocnc_core::verify::read(&o.lines, &rb, &mut |f| c.fact(f));
     let checked = c.checked;
     assert_eq!(c.finish(), Ok(()));
     // every move line but the feed-only `G1 F…` ones is a text move
@@ -606,7 +606,7 @@ fn the_spindle_stop_property_comes_from_the_machine() {
     let mut d = rack();
     let m = d.machine.as_mut().unwrap();
     m.post = Some("local".into());
-    m.post_package = Some(putiacnc_core::model::PostPackage::new(
+    m.post_package = Some(patiocnc_core::model::PostPackage::new(
         "machines/test-atc",
         [("post.toml".to_string(), atc_src(TOOL, command))].into(),
     ));
@@ -623,15 +623,15 @@ fn the_spindle_stop_property_comes_from_the_machine() {
     assert!(o.lines.contains(&"M06T5".to_string()) && o.lines.contains(&"G43H5".to_string()));
     // and the whole program, its split files and its plug pieces all write with it
     assert!(
-        putiacnc_core::pieces::generate_parts(&d, Units::Metric).unwrap()[0]
+        patiocnc_core::pieces::generate_parts(&d, Units::Metric).unwrap()[0]
             .out
             .lines
             .contains(&"M06T5".to_string())
     );
-    let files = putiacnc_core::split::generate_files(
+    let files = patiocnc_core::split::generate_files(
         &d,
         Units::Metric,
-        putiacnc_core::split::Split::PerOperation,
+        patiocnc_core::split::Split::PerOperation,
     )
     .unwrap();
     assert!(

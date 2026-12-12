@@ -73,7 +73,6 @@ pub(in crate::toolpath::strategy::vcarve) struct TransitionFailure {
 
 impl std::fmt::Display for TransitionFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-
         use crate::i18n::tr_f;
         let n2 = |v: f64| format!("{v:.2}");
         let at = tr_f(

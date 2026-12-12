@@ -1,7 +1,7 @@
 //! The menu bar. Every row is an action of the action list (`app::actions`), apart from the list of recent projects.
 use super::*;
 use crate::app::actions::ActionId as A;
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 /// Roomier, rounded menu buttons like a GNOME header bar (`menu::bar` sets tight defaults).
 pub fn menu_style(ui: &mut Ui) {
@@ -9,7 +9,7 @@ pub fn menu_style(ui: &mut Ui) {
     st.spacing.button_padding = egui::vec2(12.0, 6.0);
     st.spacing.item_spacing.x = 4.0;
     st.spacing.interact_size.y = 32.0;
-    let r = egui::Rounding::same(7.0);
+    let r = egui::Rounding::same(crate::theme::radius::M);
     st.visuals.widgets.hovered.rounding = r;
     st.visuals.widgets.active.rounding = r;
     st.visuals.widgets.open.rounding = r;

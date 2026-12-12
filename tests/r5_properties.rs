@@ -12,22 +12,22 @@
 //! - Operational robustness: deterministic repeated execution, pre-cancelled and mid-flight
 //!   cancellation without partial output, empty inputs, and cache recovery after rejected inputs.
 
-use putiacnc_core::cleanup;
-use putiacnc_core::clip::{self, BoolKind};
-use putiacnc_core::dxf;
-use putiacnc_core::expand;
-use putiacnc_core::ids;
-use putiacnc_core::model::{
+use patiocnc_core::cleanup;
+use patiocnc_core::clip::{self, BoolKind};
+use patiocnc_core::dxf;
+use patiocnc_core::expand;
+use patiocnc_core::ids;
+use patiocnc_core::model::{
     Clamp, GridArray, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
     Units,
 };
-use putiacnc_core::opkind::OpKind;
-use putiacnc_core::parts;
-use putiacnc_core::sample::{fill_kind, Kind as SampleKind};
-use putiacnc_core::shapes::{self, S};
-use putiacnc_core::svg;
-use putiacnc_core::toolpath::{self, Cache, Cancel, GenError};
-use putiacnc_core::{generate, load_project, replay, save_project, verify};
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::parts;
+use patiocnc_core::sample::{fill_kind, Kind as SampleKind};
+use patiocnc_core::shapes::{self, S};
+use patiocnc_core::svg;
+use patiocnc_core::toolpath::{self, Cache, Cancel, GenError};
+use patiocnc_core::{generate, load_project, replay, save_project, verify};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -906,9 +906,9 @@ fn resource_budgets_cap_grid_arrays_and_number_expressions() {
         sy: 10.0,
         ..GridArray::default()
     };
-    assert_eq!(huge.cell_count(), putiacnc_core::arrays::MAX_CELLS);
-    let cells = putiacnc_core::arrays::cells(&huge, [0.0, 0.0, 10.0, 10.0]);
-    assert_eq!(cells.len(), putiacnc_core::arrays::MAX_CELLS - 1);
+    assert_eq!(huge.cell_count(), patiocnc_core::arrays::MAX_CELLS);
+    let cells = patiocnc_core::arrays::cells(&huge, [0.0, 0.0, 10.0, 10.0]);
+    assert_eq!(cells.len(), patiocnc_core::arrays::MAX_CELLS - 1);
 
     // 2. Number expression parser enforces length (>4096), depth (>=64), and finiteness budgets without panicking.
     let deep = format!("{}1{}", "(".repeat(80), ")".repeat(80));
@@ -922,12 +922,12 @@ fn resource_budgets_cap_grid_arrays_and_number_expressions() {
         "",
     ] {
         assert!(
-            putiacnc_core::number::evaluate(bad).is_none(),
+            patiocnc_core::number::evaluate(bad).is_none(),
             "hostile expression must return None: len={}",
             bad.len()
         );
     }
-    assert_eq!(putiacnc_core::number::evaluate("(80-2*6)/2"), Some(34.0));
+    assert_eq!(patiocnc_core::number::evaluate("(80-2*6)/2"), Some(34.0));
 }
 
 // -----------------------------------------------------------------------------
@@ -937,8 +937,8 @@ fn resource_budgets_cap_grid_arrays_and_number_expressions() {
 // -----------------------------------------------------------------------------
 
 mod reference {
-    use putiacnc_core::model::LoopData;
-    use putiacnc_core::shapes::S;
+    use patiocnc_core::model::LoopData;
+    use patiocnc_core::shapes::S;
 
     pub fn points(l: &LoopData) -> Vec<[f64; 2]> {
         l.pts

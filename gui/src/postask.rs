@@ -4,9 +4,9 @@
 //! an answer, the installed post is in use, and the banner says so.
 use crate::app::Libraries;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::machines::PostDifference;
-use putiacnc_core::model::Machine;
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::machines::PostDifference;
+use patiocnc_core::model::Machine;
 
 /// The question and what it needs: the facts, and the project's copy of the machine (to keep its post).
 #[derive(Debug, Clone)]
@@ -54,7 +54,7 @@ pub fn window(ctx: &egui::Context, libs: &Libraries) -> Option<Answer> {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(tr("Use the machine's current post")).fill(ui.visuals().selection.bg_fill)).on_hover_text(tr("The post installed with the machine, as in its folder now")).clicked() { answer = Some(Answer::UseMachine); }
+                if ui.add(crate::theme::components::primary(ui, tr("Use the machine's current post"))).on_hover_text(tr("The post installed with the machine, as in its folder now")).clicked() { answer = Some(Answer::UseMachine); }
                 if ui.button(tr("Keep the project's post")).on_hover_text(tr("The copy saved with this project: the G-code stays as it was")).clicked() { answer = Some(Answer::KeepProject); }
             });
         });

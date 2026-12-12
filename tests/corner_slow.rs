@@ -1,5 +1,5 @@
 //! "Slow down in tight corners": the moves next to a sharp corner run at a lower feed, a smooth curve is left alone.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 use std::path::PathBuf;
 
 fn run(slow: Option<f64>) -> Vec<String> {

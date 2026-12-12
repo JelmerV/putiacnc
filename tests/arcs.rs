@@ -1,4 +1,4 @@
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 
 fn sample(name: &str) -> String {
     std::fs::read_to_string(format!(
@@ -71,16 +71,16 @@ fn arcs_keep_the_path_and_shorten_the_file() {
         "two_ops_toolchange",
     ] {
         let mut p = load_project(&sample(name)).unwrap();
-        putiacnc_core::machines::set_prop(
+        patiocnc_core::machines::set_prop(
             p.data.machine.get_or_insert_with(Default::default),
             "arcs",
-            putiacnc_core::post::PropValue::Bool(false),
+            patiocnc_core::post::PropValue::Bool(false),
         );
         let plain = generate(&p.data, Units::Metric).unwrap();
-        putiacnc_core::machines::set_prop(
+        patiocnc_core::machines::set_prop(
             p.data.machine.get_or_insert_with(Default::default),
             "arcs",
-            putiacnc_core::post::PropValue::Bool(true),
+            patiocnc_core::post::PropValue::Bool(true),
         );
         let arc = generate(&p.data, Units::Metric).unwrap();
         let (lp, _, n0) = walk(&plain.gcode());
@@ -112,10 +112,10 @@ fn off_by_default_and_in_inches() {
         .unwrap()
         .gcode()
         .contains("G2 "));
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         p.data.machine.get_or_insert_with(Default::default),
         "arcs",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     let g = generate(&p.data, Units::Imperial).unwrap().gcode();
     let (_, gap, n) = walk(&g);

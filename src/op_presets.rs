@@ -177,8 +177,7 @@ impl Preset {
             return None;
         }
         let p = self.settings_for(d)?;
-        d.oid = d.oid.max(d.ops.iter().map(|o| o.id).max().unwrap_or(0)) + 1;
-        let id = d.oid;
+        let id = d.new_operation_id().get();
         d.ops.push(Operation {
             id,
             name: self.name.clone(),

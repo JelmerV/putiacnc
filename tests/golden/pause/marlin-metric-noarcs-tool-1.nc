@@ -1,4 +1,4 @@
-; Summary, written by PutiaCNC
+; Summary, written by PatioCNC
 ; Zero:                   XY0 = lower-left corner of stock, Z0 = top surface
 ; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
 ; speed shown, and again before a tool change and at the end to stop it.
@@ -14,7 +14,7 @@
 ; End:                    Lifts to Z 15 mm, goes to X0 Y0.
 ; Air cut (!):            Operations 1, 2 run 10 mm above the stock: nothing is cut.
 ; File 1 of 2: 1/8in flat end mill operations 1, 2
-; PutiaCNC - Marlin (no spindle control)
+; PatioCNC - Marlin (no spindle control)
 ; Stock 100 x 80 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface
 G21 G90
 ; Marlin: jog the tool to the zero of the job and set it there with G92 X0 Y0 Z0 before you run this file

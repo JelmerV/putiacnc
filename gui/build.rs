@@ -3,12 +3,12 @@ fn main() {
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../assets/putiacnc.ico");
-        res.set("ProductName", "PutiaCNC");
-        res.set("FileDescription", "PutiaCNC");
+        res.set_icon("../assets/patiocnc.ico");
+        res.set("ProductName", "PatioCNC");
+        res.set("FileDescription", "PatioCNC");
         if let Err(e) = res.compile() {
             println!("cargo:warning=could not embed the icon: {e}");
         }
     }
-    println!("cargo:rerun-if-changed=../assets/putiacnc.ico");
+    println!("cargo:rerun-if-changed=../assets/patiocnc.ico");
 }

@@ -5,9 +5,9 @@ use crate::panels::{clean, dl_r, dl_w, dv_w, tw};
 use crate::toolmgr::rlabel;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Ui};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::model::OpParams;
-use putiacnc_core::opkind::{self, Group, Setting};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::model::OpParams;
+use patiocnc_core::opkind::{self, Group, Setting};
 
 #[cfg(test)]
 use super::super::CARD_ROWS;
@@ -21,8 +21,8 @@ use super::{CardCtx, CardLayout, CardOut};
 pub(super) fn custom_rows(
     ui: &mut Ui,
     id: impl std::hash::Hash,
-    cf: &mut putiacnc_core::model::CustomFeeds,
-    t0: &putiacnc_core::model::Tool,
+    cf: &mut patiocnc_core::model::CustomFeeds,
+    t0: &patiocnc_core::model::Tool,
     l1: f32,
     sp: f32,
     accent: Color32,
@@ -147,7 +147,7 @@ pub(super) fn show_advanced(
                         let text = if n_on > 0 && !adv { tr_n(n_on as u64, "Advanced options ({n} on)", "Advanced options ({n} on)") } else { tr("Advanced options").to_string() };
                         let (rect, resp) = ui.allocate_exact_size(egui::vec2(tw(ui, &text) + 20.0, 20.0), egui::Sense::click());
                         let col = if resp.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().weak_text_color() };
-                        paint_icon(ui.painter(), if adv { Icon::ChevD } else { Icon::ChevR }, egui::pos2(rect.min.x + 7.0, rect.center().y), col, 0.5);
+                        paint_icon(ui.painter(), if adv { Icon::ChevD } else { Icon::ChevR }, egui::pos2(rect.min.x + 7.0, rect.center().y), col, crate::theme::icon::SMALL);
                         ui.painter().text(egui::pos2(rect.min.x + 18.0, rect.center().y), egui::Align2::LEFT_CENTER, &text, egui::TextStyle::Body.resolve(ui.style()), col);
                         resp
                     }).inner.tip(tr("Show or hide the options most jobs do not need: helical entry, clearing strategy, slowing in corners, lead-in, air cut, a pause afterwards and this operation's own feeds and speeds. An option that is on is always shown. The choice is the same for every operation"));
@@ -372,13 +372,13 @@ pub(super) fn show_advanced(
         if let Some(msg) = p.pause.as_mut() {
             ui.horizontal(|ui| {
                 ui.add_space(26.0);
-                changed |= ui
-                    .add(
-                        egui::TextEdit::singleline(msg)
-                            .hint_text(tr("Message, e.g. Flip the stock"))
-                            .desired_width((ui.available_width() - 22.0).max(60.0)),
-                    )
-                    .changed();
+                changed |= crate::theme::components::field(
+                    ui,
+                    egui::TextEdit::singleline(msg)
+                        .hint_text(tr("Message, e.g. Flip the stock"))
+                        .desired_width((ui.available_width() - 22.0).max(60.0)),
+                )
+                .changed();
             });
         }
     }
@@ -391,7 +391,7 @@ pub(super) fn show_advanced(
         let two = opkind::two_tools(p);
         let mut on = p.custom.is_some() || p.custom2.is_some();
         if ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut on, tr("Custom feeds and speeds")).tip(tr("Use other spindle speed, feeds and stepover than the tool's for this operation only. Values you leave alone keep following the tool.")).changed() }).inner {
-                        p.custom = if on { Some(putiacnc_core::model::CustomFeeds::default()) } else { None };
+                        p.custom = if on { Some(patiocnc_core::model::CustomFeeds::default()) } else { None };
                         opkind::on_change(k, Setting::Custom, p);
                         changed = true;
                     }
@@ -412,18 +412,18 @@ pub(super) fn show_advanced(
                 .and_then(|tid| tools.iter().find(|t| &t.id == tid))
                 .cloned();
             // numbers from the material: filled in as this operation's own values, to be changed freely
-            let rigid = putiacnc_core::feeds::Rigidity::parse(
+            let rigid = patiocnc_core::feeds::Rigidity::parse(
                 machine_now.map(|m| m.rigid.as_str()).unwrap_or(""),
             );
-            let mat = putiacnc_core::feeds::material(cut_mat);
+            let mat = patiocnc_core::feeds::material(cut_mat);
             ui.indent(("cfs_sug", id), |ui| {
                             ui.horizontal(|ui| {
-                                let r = ui.add_enabled(mat.is_some() && t1.is_some(), egui::Button::new(match mat { Some(m) => tr_f("Suggest for {material}", &[("material", &putiacnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase())]), None => tr("Suggest from material").into() })).on_disabled_hover_text(if mat.is_none() { tr("Choose the stock material first (Stock panel)") } else { tr("Choose a tool first") });
+                                let r = ui.add_enabled(mat.is_some() && t1.is_some(), egui::Button::new(match mat { Some(m) => tr_f("Suggest for {material}", &[("material", &patiocnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase())]), None => tr("Suggest from material").into() })).on_disabled_hover_text(if mat.is_none() { tr("Choose the stock material first (Stock panel)") } else { tr("Choose a tool first") });
                                 let r = if mat.is_none() { r.on_disabled_hover_text(tr("Choose what you are cutting under Material in the Stock section first")) } else { r.on_hover_text(tr("Fills in spindle speed, feed, plunge and stepover (and the depth per pass) from the material, the tool and how stiff the machine is. A starting point for a test cut: change any value afterwards")) };
                                 if r.clicked() {
-                                    let fill = |cf: &mut Option<putiacnc_core::model::CustomFeeds>, t0: &putiacnc_core::model::Tool| -> Option<putiacnc_core::feeds::Suggestion> {
-                                        let s = putiacnc_core::feeds::suggest(cut_mat, t0, rigid, machine_now)?;
-                                        *cf = Some(putiacnc_core::model::CustomFeeds { rpm: Some(s.rpm), feed: Some(s.feed), plunge: Some(s.plunge), so: Some(s.so) });
+                                    let fill = |cf: &mut Option<patiocnc_core::model::CustomFeeds>, t0: &patiocnc_core::model::Tool| -> Option<patiocnc_core::feeds::Suggestion> {
+                                        let s = patiocnc_core::feeds::suggest(cut_mat, t0, rigid, machine_now)?;
+                                        *cf = Some(patiocnc_core::model::CustomFeeds { rpm: Some(s.rpm), feed: Some(s.feed), plunge: Some(s.plunge), so: Some(s.so) });
                                         Some(s)
                                     };
                                     if let Some(t0) = t1.as_ref() {
@@ -440,13 +440,13 @@ pub(super) fn show_advanced(
                             if let (Some(m), Some(t0)) = (mat, t1.as_ref()) {
                                 let asked = p.custom.as_ref().map(|cf| cf.apply(t0)).unwrap_or_else(|| t0.clone());
                                 let held = machine_now.map(|mc| mc.hold(&asked)).unwrap_or(asked);
-                                if let (Some(c), Some((lo, hi))) = (putiacnc_core::toollib::chip_load(&held), putiacnc_core::feeds::chip_range(cut_mat, t0, rigid)) {
+                                if let (Some(c), Some((lo, hi))) = (patiocnc_core::toollib::chip_load(&held), patiocnc_core::feeds::chip_range(cut_mat, t0, rigid)) {
                                     let (word, col) = if c < lo * 0.9 { (tr("light: it may rub and heat the cutter"), None) } else if c > hi * 1.1 { (tr("heavy: more strain on the cutter and the machine"), Some(true)) } else { (tr("in the usual range"), None) };
-                                    let line = tr_f("Chip load {c} mm per tooth, {word} (usual in {material}: {lo} to {hi})", &[("c", &format!("{:.3}", c)), ("word", &word), ("material", &putiacnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase()), ("lo", &format!("{:.3}", lo)), ("hi", &format!("{:.3}", hi))]);
+                                    let line = tr_f("Chip load {c} mm per tooth, {word} (usual in {material}: {lo} to {hi})", &[("c", &format!("{:.3}", c)), ("word", &word), ("material", &patiocnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase()), ("lo", &format!("{:.3}", lo)), ("hi", &format!("{:.3}", hi))]);
                                     match col { Some(_) => { crate::checkui::warn_line(ui, crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode), &line); } None => { ui.weak(line); } }
                                 }
-                                if let Some(s) = putiacnc_core::feeds::suggest(cut_mat, t0, rigid, machine_now) {
-                                    for n in s.notes.iter().filter(|n| n.as_str() != putiacnc_core::feeds::starting_point_note()) { ui.add(egui::Label::new(egui::RichText::new(n).weak()).wrap(true)); }
+                                if let Some(s) = patiocnc_core::feeds::suggest(cut_mat, t0, rigid, machine_now) {
+                                    for n in s.notes.iter().filter(|n| n.as_str() != patiocnc_core::feeds::starting_point_note()) { ui.add(egui::Label::new(egui::RichText::new(n).weak()).wrap(true)); }
                                 }
                             }
                         });

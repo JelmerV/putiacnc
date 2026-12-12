@@ -7,13 +7,13 @@
 //! polygon loops and the independently replayed G-code (`replay::replay`), without
 //! sharing geometry or tool-profile helpers with `toolpath`.
 
-use putiacnc_core::model::{Clamp, Machine, Operation, ProjectData, Tool};
-use putiacnc_core::moves::Move;
-use putiacnc_core::opkind::OpKind;
-use putiacnc_core::replay::replay;
-use putiacnc_core::toolpath::{generate_cached, Cache, Cancel, GenError};
-use putiacnc_core::verify::trace;
-use putiacnc_core::{generate, machines, shapes, Output, Units};
+use patiocnc_core::model::{Clamp, Machine, Operation, ProjectData, Tool};
+use patiocnc_core::moves::Move;
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::replay::replay;
+use patiocnc_core::toolpath::{generate_cached, Cache, Cancel, GenError};
+use patiocnc_core::verify::trace;
+use patiocnc_core::{generate, machines, shapes, Output, Units};
 use serde::Serialize;
 use std::time::Instant;
 
@@ -330,7 +330,7 @@ impl OracleTool {
         }
     }
 
-    fn flat_mill(t: &Tool, op: &putiacnc_core::model::OpParams) -> Self {
+    fn flat_mill(t: &Tool, op: &patiocnc_core::model::OpParams) -> Self {
         let pd = op.vcarve_clear_pass(t);
         Self {
             is_flat: true,
@@ -765,8 +765,8 @@ fn evaluate_sharp_vcarve_lines(
         1.0
     };
     let machine_ref = d.machine.as_ref();
-    let v_holder = putiacnc_core::checks::holder_of(d, 0, 0);
-    let m_holder = putiacnc_core::checks::holder_of(d, 0, 1);
+    let v_holder = patiocnc_core::checks::holder_of(d, 0, 0);
+    let m_holder = patiocnc_core::checks::holder_of(d, 0, 1);
     let v_body_r = (v_raw.shank * 0.5).max(v_raw.dia * 0.5);
     let v_actual_shank_r = if v_raw.shank > 0.0 {
         v_raw.shank * 0.5
@@ -804,12 +804,12 @@ fn evaluate_sharp_vcarve_lines(
         // Independent clamp, holder-vs-clamp, holder-vs-stock, and machine XY/Z checks on EVERY move.
         let body_r = if mv.alt { m_body_r } else { v_body_r } + slack;
         let holder =
-            if mv.alt { m_holder } else { v_holder }.map(|h| putiacnc_core::checks::Holder {
+            if mv.alt { m_holder } else { v_holder }.map(|h| patiocnc_core::checks::Holder {
                 r: h.r + slack,
                 stick: h.stick,
             });
         for c in &d.clamps {
-            if putiacnc_core::checks::clamp_contact_seg(c, mv.from, mv.to, body_r, holder).is_some()
+            if patiocnc_core::checks::clamp_contact_seg(c, mv.from, mv.to, body_r, holder).is_some()
             {
                 report.clamp_holder_violations += 1;
             }
@@ -2709,7 +2709,7 @@ fn phase4_legal_links_and_obstacle_clamp_holder_safety() {
         free_links >= 1,
         "without obstacles, a validated >0.45 mm feed link should replace full retract"
     );
-    let free_findings = putiacnc_core::checks::run(&d, &out_free);
+    let free_findings = patiocnc_core::checks::run(&d, &out_free);
     assert!(
         free_findings.is_empty(),
         "unexpected findings without clamps: {free_findings:?}"
@@ -2726,7 +2726,7 @@ fn phase4_legal_links_and_obstacle_clamp_holder_safety() {
         height: 8.0,
     });
     let out_clamp = generate(&d_clamp, Units::Metric).unwrap();
-    let clamp_findings: Vec<_> = putiacnc_core::checks::run(&d_clamp, &out_clamp)
+    let clamp_findings: Vec<_> = patiocnc_core::checks::run(&d_clamp, &out_clamp)
         .into_iter()
         .filter(|f| f.kind.about_clamps())
         .collect();
@@ -2788,7 +2788,7 @@ fn phase4_legal_links_and_obstacle_clamp_holder_safety() {
         height: 16.0,
     });
     let out_holder = generate(&d_holder, Units::Metric).unwrap();
-    let holder_findings: Vec<_> = putiacnc_core::checks::run(&d_holder, &out_holder)
+    let holder_findings: Vec<_> = patiocnc_core::checks::run(&d_holder, &out_holder)
         .into_iter()
         .filter(|f| f.kind.about_clamps())
         .collect();
@@ -2949,7 +2949,7 @@ fn phase4_cache_invalidation_for_obstacles_and_metric_imperial_replay() {
     });
 
     // Stale check marks ONLY op 0 (VCarve), leaving op 1 (Pocket) clean.
-    let stale = putiacnc_core::stale::stale_ops(&d, &d_clamped);
+    let stale = patiocnc_core::stale::stale_ops(&d, &d_clamped);
     assert_eq!(
         stale,
         [0].into(),
@@ -3191,20 +3191,21 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
             .count()
     };
 
-    // 1. Real shipped dense curved lettering project (`examples/projects/oval-sign.project.json`):
-    //    was 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
+    // 1. Dense curved lettering: the oval sign as shipped until the rebrand (`tests/data/oval_sign_phase5.project.json`, the
+    //    PutiaCNC lettering in FreeSerif and Poppins; the built-in sample now says PatioCNC in Inter). The numbers below are
+    //    measured on this geometry: 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
     //    Note: `oval-sign.project.json` has `machine: None` (no machine selected), so missing-machine
     //    safety conservatively falls back to full safe-Z retracts on unconfigured projects while still
     //    cutting commands significantly; once a machine is configured, Phase 6 cuts >=22% (noarcs)
     //    and >=25% (arcs) with zero check hazards.
-    let oval_raw = std::fs::read_to_string("examples/projects/oval-sign.project.json").unwrap();
-    let oval_proj = putiacnc_core::load_project(&oval_raw).unwrap().data;
+    let oval_raw = std::fs::read_to_string("tests/data/oval_sign_phase5.project.json").unwrap();
+    let oval_proj = patiocnc_core::load_project(&oval_raw).unwrap().data;
     assert!(
         oval_proj.machine.is_none(),
         "oval-sign fixture carries no configured machine"
     );
     let out_oval_unconfigured = generate(&oval_proj, Units::Metric).unwrap();
-    assert!(putiacnc_core::checks::run(&oval_proj, &out_oval_unconfigured).is_empty());
+    assert!(patiocnc_core::checks::run(&oval_proj, &out_oval_unconfigured).is_empty());
     let oval_unconfigured_cmds = count_cmds(&out_oval_unconfigured);
     assert!(
         oval_unconfigured_cmds <= 33_000,
@@ -3213,20 +3214,20 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
     let mut oval_configured = oval_proj.clone();
     oval_configured.machine = Some(Machine::default());
     let out_oval = generate(&oval_configured, Units::Metric).unwrap();
-    assert!(putiacnc_core::checks::run(&oval_configured, &out_oval).is_empty());
+    assert!(patiocnc_core::checks::run(&oval_configured, &out_oval).is_empty());
     let oval_cmds = count_cmds(&out_oval);
     assert!(
         oval_cmds <= (39_588.0 * 0.78) as usize,
         "oval-sign (configured machine, noarcs) exported commands must drop >=22% vs Phase 5 (39588), got {oval_cmds}"
     );
     let mut oval_arcs = oval_configured.clone();
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         oval_arcs.machine.as_mut().unwrap(),
         "arcs",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     let out_oval_arcs = generate(&oval_arcs, Units::Metric).unwrap();
-    assert!(putiacnc_core::checks::run(&oval_arcs, &out_oval_arcs).is_empty());
+    assert!(patiocnc_core::checks::run(&oval_arcs, &out_oval_arcs).is_empty());
     let oval_arc_cmds = count_cmds(&out_oval_arcs);
     assert!(
         oval_arc_cmds <= (34_241.0 * 0.82) as usize,
@@ -3313,16 +3314,16 @@ fn phase6_arcs_enabled_disabled_imperial_and_nonlinear_fallback_safe() {
     // 1. Arcs-enabled vs arcs-disabled on circle with flat floor (metric AND imperial),
     //    verifying post-level G2/G3 arc fitting stays active and envelope/stepdown proofs hold.
     let mut d_noarcs = fixture_circle_20(Some(3.0), true);
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         d_noarcs.machine.get_or_insert_with(Default::default),
         "arcs",
-        putiacnc_core::post::PropValue::Bool(false),
+        patiocnc_core::post::PropValue::Bool(false),
     );
     let mut d_arcs = d_noarcs.clone();
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         d_arcs.machine.get_or_insert_with(Default::default),
         "arcs",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     for (unit_label, units) in [("metric", Units::Metric), ("imperial", Units::Imperial)] {
         let out_noarcs = generate(&d_noarcs, units).unwrap();
@@ -3375,10 +3376,10 @@ fn phase6_arcs_enabled_disabled_imperial_and_nonlinear_fallback_safe() {
         "imperial noarcs stepdown {}",
         rep_imp_noarcs.max_stepdown_excess_mm
     );
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         d_imp.machine.get_or_insert_with(Default::default),
         "arcs",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     for (ulabel, units) in [("metric", Units::Metric), ("imperial", Units::Imperial)] {
         let out_arcs = generate(&d_imp, units).unwrap();
@@ -3419,7 +3420,7 @@ fn phase6_arcs_enabled_disabled_imperial_and_nonlinear_fallback_safe() {
         .notes
         .iter()
         .any(|n| n.text.contains("offset paths")));
-    assert!(putiacnc_core::checks::run(&d_nl, &out_nl1).is_empty());
+    assert!(patiocnc_core::checks::run(&d_nl, &out_nl1).is_empty());
 }
 
 /// Workstream E adversarial suite 1: end-to-end independent oracle verification of direct
@@ -3833,7 +3834,7 @@ fn stabilize_floor_cusp_end_to_end_residual_narrow_pinchoff_and_narrow_angle() {
     t_ball.shape = "ball".into();
     t_ball.dia = 6.0;
     let out_ball = generate(&d_ball, Units::Metric).unwrap();
-    assert!(putiacnc_core::checks::run(&d_ball, &out_ball).is_empty());
+    assert!(patiocnc_core::checks::run(&d_ball, &out_ball).is_empty());
 
     // 5. Prompt cancellation leaves no partial output.
     let cancel = Cancel::new();
@@ -4070,10 +4071,10 @@ fn oracle_negative_controls_detect_every_documented_hazard() {
     //     through its start (I/J negated, so it bows outward through the wall) is detected in both
     //     units.
     let mut d_arc = fixture_circle_20(Some(3.0), true);
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         d_arc.machine.get_or_insert_with(Default::default),
         "arcs",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     for (label, units) in [("metric", Units::Metric), ("imperial", Units::Imperial)] {
         let out_a = generate(&d_arc, units).unwrap();
@@ -4640,7 +4641,7 @@ fn integration_mixed_matrix_cold_warm_and_uncached_agree() {
             machines::set_prop(
                 d.machine.as_mut().unwrap(),
                 "arcs",
-                putiacnc_core::post::PropValue::Bool(arcs),
+                patiocnc_core::post::PropValue::Bool(arcs),
             );
             for units in [Units::Metric, Units::Imperial] {
                 let label = format!("zero {zero}, arcs {arcs}, {units:?}");
@@ -4693,7 +4694,7 @@ fn integration_mixed_matrix_cold_warm_and_uncached_agree() {
 /// guard fails this test.
 #[test]
 fn integration_guarded_render_keeps_unprovable_vcarve_arcs_linear() {
-    use putiacnc_core::program::Event;
+    use patiocnc_core::program::Event;
     let mut vbit = sharp_vbit("vr", 90.0, 12.0, 2.0);
     vbit.tip = 0.6;
     let mut d = base_project(120.0, 60.0, 12.0, vbit, 2.0, None, None);
@@ -4712,7 +4713,7 @@ fn integration_guarded_render_keeps_unprovable_vcarve_arcs_linear() {
     machines::set_prop(
         d.machine.as_mut().unwrap(),
         "arcs",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     for units in [Units::Metric, Units::Imperial] {
         let cache = Cache::new();

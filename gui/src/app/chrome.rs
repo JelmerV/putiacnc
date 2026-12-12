@@ -39,9 +39,9 @@ pub struct Chrome {
     pub prefs_saved: crate::prefs::Settings,
     /// The saved window state still being applied at start (see `sync_prefs`).
     pub win_restore: Option<session::WinRestore>,
-    /// The window arrangement of each project (`putiacnc_core::workspace`), what was last written for the open one and since when it differs.
-    pub workspaces: putiacnc_core::workspace::Store,
-    pub ws_written: Option<putiacnc_core::workspace::Workspace>,
+    /// The window arrangement of each project (`patiocnc_core::workspace`), what was last written for the open one and since when it differs.
+    pub workspaces: patiocnc_core::workspace::Store,
+    pub ws_written: Option<patiocnc_core::workspace::Workspace>,
     pub ws_dirty: Option<std::time::Instant>,
 
     // Theme
@@ -90,7 +90,6 @@ pub struct Chrome {
     pub last_title: String,
     /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).
     pub gl_info: String,
-    pub about_icon: Option<eframe::egui::TextureHandle>,
 
     // Units & display preferences
     pub imperial: bool,
@@ -127,7 +126,7 @@ pub struct Chrome {
     pub win: Windows,
     /// How the exported program is split, and the warnings the person already said "Export anyway" to (a hash, see
     /// `checks_key`). These belong to the export window but outlive it, so they stay here.
-    pub export_split: putiacnc_core::split::Split,
+    pub export_split: patiocnc_core::split::Split,
     pub export_ack: u64,
     /// The warning picked in the list: drawn larger in the 3D preview.
     pub check_sel: Option<usize>,
@@ -148,7 +147,7 @@ pub struct Chrome {
 impl Chrome {
     pub fn new() -> Self {
         let desktop = crate::theme::read_desktop();
-        let theme = crate::theme::for_mode("system", &desktop);
+        let theme = crate::theme::for_mode("system", crate::theme::Colours::Brand, &desktop);
         Self {
             prefs: Default::default(),
             prefs_saved: Default::default(),
@@ -184,7 +183,6 @@ impl Chrome {
             esc_request: false,
             last_title: String::new(),
             gl_info: String::new(),
-            about_icon: None,
 
             imperial: false,
             disp_in: false,
@@ -241,7 +239,7 @@ impl Chrome {
         } else {
             self.tool_speed_mm
         };
-        putiacnc_core::toollib::SPEED_UNITS[i.min(putiacnc_core::toollib::SPEED_UNITS.len() - 1)]
+        patiocnc_core::toollib::SPEED_UNITS[i.min(patiocnc_core::toollib::SPEED_UNITS.len() - 1)]
     }
 
     /// The setting `tool_speed` reads, for the "Speeds in" box to change.
@@ -257,8 +255,8 @@ impl Chrome {
 impl Chrome {
     /// True when the 3D preview is on screen: `Export`, or `Operations` with the split.
     /// What the canvas may do in this step (`workflow::canvas_policy`).
-    pub fn canvas_policy(&self) -> putiacnc_core::workflow::CanvasPolicy {
-        putiacnc_core::workflow::canvas_policy(self.step, self.arrange)
+    pub fn canvas_policy(&self) -> patiocnc_core::workflow::CanvasPolicy {
+        patiocnc_core::workflow::canvas_policy(self.step, self.arrange)
     }
 
     pub fn shows_3d(&self) -> bool {
@@ -274,7 +272,7 @@ impl Chrome {
     }
     /// The side panels on screen: the step's panels the user has not hidden.
     pub fn panels(&self) -> (bool, bool) {
-        let (l, r) = putiacnc_core::workflow::panels(self.step);
+        let (l, r) = patiocnc_core::workflow::panels(self.step);
         (l && self.show_left, r && self.show_right)
     }
     /// Shows the operation cards: switches to `Operations` with its panel open.

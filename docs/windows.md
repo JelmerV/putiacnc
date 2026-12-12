@@ -1,4 +1,4 @@
-# Installing PutiaCNC on Windows
+# Installing PatioCNC on Windows
 
 ## What you get
 
@@ -6,20 +6,20 @@ The releases page carries two files for Windows:
 
 | File | What it is |
 |---|---|
-| `PutiaCNC-<version>-windows-x86_64.msi` | the installer: adds PutiaCNC to the Start menu, lists it in *Apps & features* (where it can be removed again), and installs the icon, README, licence and third-party notices next to `PutiaCNC.exe` |
-| `PutiaCNC-<version>-windows-x86_64.zip` | the portable form, for a USB stick or a folder you keep yourself: unzip it and run `PutiaCNC.exe`. Nothing is installed and nothing is registered |
+| `PatioCNC-<version>-windows-x86_64.msi` | the installer: adds PatioCNC to the Start menu, lists it in *Apps & features* (where it can be removed again), and installs the icon, README, licence and third-party notices next to `PatioCNC.exe` |
+| `PatioCNC-<version>-windows-x86_64.zip` | the portable form, for a USB stick or a folder you keep yourself: unzip it and run `PatioCNC.exe`. Nothing is installed and nothing is registered |
 
-Both hold the same programme. The installer puts it in `C:\Program Files\PutiaCNC` for every account on the computer
+Both hold the same programme. The installer puts it in `C:\Program Files\PatioCNC` for every account on the computer
 (the setup asks where, and can be pointed at another folder). It needs no other runtime and no administrator beyond the
 usual "do you want to allow this app to make changes" prompt.
 
 ## How to install
 
-1. Download `PutiaCNC-<version>-windows-x86_64.msi` from the [releases page](https://github.com/JelmerV/putiacnc/releases).
+1. Download `PatioCNC-<version>-windows-x86_64.msi` from the [releases page](https://github.com/JelmerV/patiocnc/releases).
 2. Double-click it. Accept the licence, choose the folder, click *Install*.
-3. PutiaCNC appears in the Start menu. Nothing else is added: no desktop shortcut, no `PATH` entry, no background service.
+3. PatioCNC appears in the Start menu. Nothing else is added: no desktop shortcut, no `PATH` entry, no background service.
 
-To remove it, use *Settings → Apps → Installed apps → PutiaCNC → Uninstall*, or *Apps & features* on Windows 10. The
+To remove it, use *Settings → Apps → Installed apps → PatioCNC → Uninstall*, or *Apps & features* on Windows 10. The
 uninstaller removes the programme and the Start-menu entry; project files, tool libraries and settings you made in the app
 stay where they are, and a later install finds them again.
 
@@ -35,9 +35,9 @@ same programme without the Start-menu entry and the uninstaller.
 
 ## How the installer is built
 
-`packaging/windows/putiacnc.wxs` is the installer definition, in the WiX Toolset v3 dialect, and `packaging/build-msi.sh`
+`packaging/windows/patiocnc.wxs` is the installer definition, in the WiX Toolset v3 dialect, and `packaging/build-msi.sh`
 builds it. The release workflow's `windows-msi` job (in `.github/workflows/release.yml`, on `windows-latest`) runs that
-script after `cargo build --release -p putiacnc-gui` and attaches the result to the same draft release as the zip.
+script after `cargo build --release -p patiocnc-gui` and attaches the result to the same draft release as the zip.
 
 - **WiX v3** (`candle.exe` and `light.exe`), not v4/v5 and not NSIS. The `windows-latest` image carries WiX Toolset
   3.14.1.8722, and the workflow pins the Chocolatey package `wixtoolset` at 3.14.1 so the build does not depend on the

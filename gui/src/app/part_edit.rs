@@ -7,9 +7,9 @@
 //! follow every change. *Done* (or Esc, or leaving Design, saving, opening) writes the Part back as one undo step,
 //! "Edit part <name>".
 use super::{App, Document, Step};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::model::LoopData;
-use putiacnc_core::parts;
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::model::LoopData;
+use patiocnc_core::parts;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -146,7 +146,7 @@ impl App {
     /// Make Part (`Ctrl+Shift+P`): the selected shapes become a Part with one instance in their place, which is then selected.
     pub fn make_part_from_selection(&mut self) {
         let sel = self.doc.selection().clone();
-        if putiacnc_core::why::editable(self.doc.data(), &sel).is_some() {
+        if patiocnc_core::why::editable(self.doc.data(), &sel).is_some() {
             return;
         }
         let inst = self.edit(Some(tr("Make Part")), |d| parts::make_part(d, &sel, ""));
@@ -212,7 +212,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use crate::app::{App, Step};
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
     use std::collections::BTreeSet;
 
     /// An app with a rectangle and a hole, made into a Part, and a second instance of it.
@@ -224,7 +224,7 @@ mod tests {
             d.loops
                 .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 0));
             d.loops.push(shapes::new_circle([20.0, 20.0], 2.0, 0));
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(all);
@@ -232,7 +232,7 @@ mod tests {
         let first = a.selected_instance().unwrap();
         let second = a
             .edit(None, |d| {
-                putiacnc_core::parts::duplicate_instance(d, first, 100.0, 0.0)
+                patiocnc_core::parts::duplicate_instance(d, first, 100.0, 0.0)
             })
             .unwrap();
         (a, first, second)
@@ -252,7 +252,7 @@ mod tests {
     #[test]
     fn the_part_editor_changes_every_instance_and_undoes_in_one_step() {
         let (mut a, first, second) = app_with_part();
-        let before = putiacnc_core::expand::cutting(a.doc.data()).into_owned();
+        let before = patiocnc_core::expand::cutting(a.doc.data()).into_owned();
         a.enter_part_edit(first);
         assert!(a.part_editing());
         assert_eq!(
@@ -283,8 +283,8 @@ mod tests {
         a.part_edit_guard();
         assert!(!a.part_editing());
         assert_eq!(a.doc.selection(), &BTreeSet::from([first]));
-        let after = putiacnc_core::expand::cutting(a.doc.data()).into_owned();
-        let hole_x = |d: &putiacnc_core::model::ProjectData| {
+        let after = patiocnc_core::expand::cutting(a.doc.data()).into_owned();
+        let hole_x = |d: &patiocnc_core::model::ProjectData| {
             d.loops
                 .iter()
                 .filter(|l| l.cr.is_some())
@@ -304,7 +304,7 @@ mod tests {
         );
         a.do_undo_drawing();
         assert_eq!(
-            hole_x(&putiacnc_core::expand::cutting(a.doc.data())),
+            hole_x(&patiocnc_core::expand::cutting(a.doc.data())),
             vec![18.0, 118.0],
             "one step back"
         );
@@ -327,7 +327,7 @@ mod tests {
         a.toggle_skip_selection();
         assert!(a.selection_skipped());
         assert_eq!(
-            putiacnc_core::expand::cutting(a.doc.data()).loops.len(),
+            patiocnc_core::expand::cutting(a.doc.data()).loops.len(),
             2,
             "only the first is cut"
         );
@@ -350,7 +350,7 @@ mod tests {
 #[cfg(test)]
 mod tools_tests {
     use crate::app::{App, Step};
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
     use std::collections::BTreeSet;
 
     /// A Part of one 20 x 10 mm rectangle with its corner at (10, 10), one instance, selected.
@@ -361,7 +361,7 @@ mod tools_tests {
             d.loops.clear();
             d.loops
                 .push(shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0));
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc.set_selection(all);
@@ -371,7 +371,7 @@ mod tools_tests {
     }
 
     fn boxes(a: &App) -> Vec<[f64; 4]> {
-        putiacnc_core::expand::cutting(a.doc.data())
+        patiocnc_core::expand::cutting(a.doc.data())
             .loops
             .iter()
             .map(|l| {

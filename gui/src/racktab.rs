@@ -6,17 +6,17 @@
 use crate::app::{Document, Libraries};
 use crate::widgets::Tip;
 use eframe::egui::{self, Sense, Ui};
-use putiacnc_core::i18n::tr;
-use putiacnc_core::model::ToolSlot;
-use putiacnc_core::toolnum;
+use patiocnc_core::i18n::tr;
+use patiocnc_core::model::ToolSlot;
+use patiocnc_core::toolnum;
 
 /// How a rack row names its tool: the tool's line in the picker (name and size), or that it is not in the library.
-fn tool_text(tools: &[putiacnc_core::model::Tool], id: &str) -> String {
+fn tool_text(tools: &[patiocnc_core::model::Tool], id: &str) -> String {
     match tools.iter().find(|t| t.id == id) {
         Some(t) => {
             let (name, dia) = (
                 t.name.replace('″', "\""),
-                putiacnc_core::toollib::fmt_dia(t.dia, &t.sys, true),
+                patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true),
             );
             if name.contains(&dia) {
                 name
@@ -43,11 +43,11 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
     let mut changed = false;
     ui.add(egui::Label::new(egui::RichText::new(tr("Which tool sits in which slot of the tool changer. The program writes T and the slot for the tool, and with length offsets H and the slot, or the H given here. A job for a tool changer needs a slot for every tool it uses.")).weak()).wrap(true));
     ui.add_space(6.0);
-    let atc = putiacnc_core::post::for_machine(&m)
+    let atc = patiocnc_core::post::for_machine(&m)
         .ok()
         .map(|p| {
-            use putiacnc_core::post::Post;
-            p.caps().tool_change == putiacnc_core::post::ToolChangeMode::Atc
+            use patiocnc_core::post::Post;
+            p.caps().tool_change == patiocnc_core::post::ToolChangeMode::Atc
         })
         .unwrap_or(false);
     if m.tool_table.is_empty() {

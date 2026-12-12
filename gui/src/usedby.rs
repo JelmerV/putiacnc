@@ -1,6 +1,6 @@
 //! Selection-side links to every operation that uses the geometry.
 use eframe::egui;
-use putiacnc_core::{
+use patiocnc_core::{
     i18n::{tr, tr_f},
     model::ProjectData,
     shapes::{self, Membership},
@@ -61,12 +61,12 @@ mod tests {
     use super::*;
     #[test]
     fn chips_attach_detach_and_navigate_without_copying_geometry() {
-        let mut p = putiacnc_core::load_project(include_str!(
+        let mut p = patiocnc_core::load_project(include_str!(
             "../../tests/data/two_ops_toolchange.project.json"
         ))
         .unwrap();
         p.data.loops.truncate(1);
-        putiacnc_core::ids::normalize(&mut p.data);
+        patiocnc_core::ids::normalize(&mut p.data);
         let sel = [1].into_iter().collect();
         let ctx = egui::Context::default();
         let mut text = Vec::new();

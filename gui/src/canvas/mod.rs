@@ -4,7 +4,7 @@ use crate::icons::{icon_button, Icon};
 use eframe::egui::{
     self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Stroke, Ui, Vec2,
 };
-use putiacnc_core::shapes;
+use patiocnc_core::shapes;
 mod backdrop;
 mod draw;
 mod handles;
@@ -343,7 +343,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     );
     app.canvas.snap.skip = match (&app.canvas.drag, app.canvas.node_edit) {
         (Drag::Move { .. } | Drag::Resize { .. } | Drag::Rotate { .. }, _) => {
-            putiacnc_core::ids::positions(app.doc.data(), app.doc.selection())
+            patiocnc_core::ids::positions(app.doc.data(), app.doc.selection())
         }
         (_, Some(id)) => app
             .doc

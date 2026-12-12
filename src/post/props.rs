@@ -101,7 +101,7 @@ impl Package {
 }
 
 /// The property is a length in millimetres (shown and typed in the app's length units): the well-known `park_z` (work Z). A post's other
-/// numbers have no unit PutiaCNC knows, and are shown as they are.
+/// numbers have no unit PatioCNC knows, and are shown as they are.
 pub fn is_length(key: &str) -> bool {
     key == PARK_Z
 }

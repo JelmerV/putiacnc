@@ -1,10 +1,10 @@
 //! Phase 4 verification tests: per-operation cache byte-equivalence, prepare/plan reuse counters,
 //! `stale_ops` agreement with `OpKey` across random edits, bounded LRU budgets, and cancellation.
-use putiacnc_core::model::{LoopData, Machine, Operation, PlugPiece, ProjectData, Tool, Units};
-use putiacnc_core::pieces::{default_piece, generate_parts, generate_parts_cached};
-use putiacnc_core::sample::{fill_kind, Kind};
-use putiacnc_core::toolpath::{generate_cached, op_key, Cache, Cancel, GenError};
-use putiacnc_core::{generate, load_project, machines, shapes, stale};
+use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, ProjectData, Tool, Units};
+use patiocnc_core::pieces::{default_piece, generate_parts, generate_parts_cached};
+use patiocnc_core::sample::{fill_kind, Kind};
+use patiocnc_core::toolpath::{generate_cached, op_key, Cache, Cancel, GenError};
+use patiocnc_core::{generate, load_project, machines, shapes, stale};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -75,7 +75,7 @@ fn load_rel(rel: &str) -> ProjectData {
         .data
 }
 
-fn assert_outputs_identical(label: &str, a: &putiacnc_core::Output, b: &putiacnc_core::Output) {
+fn assert_outputs_identical(label: &str, a: &patiocnc_core::Output, b: &patiocnc_core::Output) {
     assert_eq!(a.lines, b.lines, "{label}: G-code lines differed");
     assert_eq!(a.notes, b.notes, "{label}: notes differed");
     assert_eq!(a.moves.len(), b.moves.len(), "{label}: move count differed");
@@ -156,9 +156,9 @@ fn cached_matches_uncached_across_samples_and_projects() {
     let d = &mut f.data;
     d.loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-    putiacnc_core::ids::normalize(d);
+    patiocnc_core::ids::normalize(d);
     let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    assert!(shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
+    assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece {
         t: 8.0,
@@ -270,9 +270,9 @@ fn only_the_edited_operation_is_prepared_again() {
     let d = &mut f.data;
     d.loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-    putiacnc_core::ids::normalize(d);
+    patiocnc_core::ids::normalize(d);
     let sel: BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
-    assert!(shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Inlay).is_none());
+    assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
     let plug_id = d.ops[1].id;
     let piece = PlugPiece {
         t: 8.0,
@@ -377,14 +377,14 @@ fn random_multi_op_project(r: &mut Rng) -> ProjectData {
         let id = (idx + 1) as i64;
         d.oid = id;
         let kind = *r.pick(&[
-            putiacnc_core::opkind::OpKind::Outside,
-            putiacnc_core::opkind::OpKind::Inside,
-            putiacnc_core::opkind::OpKind::Online,
-            putiacnc_core::opkind::OpKind::Pocket,
-            putiacnc_core::opkind::OpKind::VCarve,
-            putiacnc_core::opkind::OpKind::Drill,
+            patiocnc_core::opkind::OpKind::Outside,
+            patiocnc_core::opkind::OpKind::Inside,
+            patiocnc_core::opkind::OpKind::Online,
+            patiocnc_core::opkind::OpKind::Pocket,
+            patiocnc_core::opkind::OpKind::VCarve,
+            patiocnc_core::opkind::OpKind::Drill,
         ]);
-        let tool = if kind == putiacnc_core::opkind::OpKind::VCarve {
+        let tool = if kind == patiocnc_core::opkind::OpKind::VCarve {
             r.pick(&vbits).clone()
         } else {
             r.pick(&flats).clone()
@@ -393,10 +393,10 @@ fn random_multi_op_project(r: &mut Rng) -> ProjectData {
         p.kind = kind;
         p.depth = r.f(1.5, 6.0).round();
         p.ramp = r.chance(0.5);
-        p.tabs = kind == putiacnc_core::opkind::OpKind::Outside && r.chance(0.3);
+        p.tabs = kind == patiocnc_core::opkind::OpKind::Outside && r.chance(0.3);
         p.lead = if matches!(
             kind,
-            putiacnc_core::opkind::OpKind::Outside | putiacnc_core::opkind::OpKind::Inside
+            patiocnc_core::opkind::OpKind::Outside | patiocnc_core::opkind::OpKind::Inside
         ) && r.chance(0.3)
         {
             Some(2.0)
@@ -405,9 +405,9 @@ fn random_multi_op_project(r: &mut Rng) -> ProjectData {
         };
         p.cslow = if matches!(
             kind,
-            putiacnc_core::opkind::OpKind::Outside
-                | putiacnc_core::opkind::OpKind::Inside
-                | putiacnc_core::opkind::OpKind::Pocket
+            patiocnc_core::opkind::OpKind::Outside
+                | patiocnc_core::opkind::OpKind::Inside
+                | patiocnc_core::opkind::OpKind::Pocket
         ) && r.chance(0.3)
         {
             Some(50.0)
@@ -421,7 +421,7 @@ fn random_multi_op_project(r: &mut Rng) -> ProjectData {
         });
         let max_sz = if matches!(
             kind,
-            putiacnc_core::opkind::OpKind::Pocket | putiacnc_core::opkind::OpKind::VCarve
+            patiocnc_core::opkind::OpKind::Pocket | patiocnc_core::opkind::OpKind::VCarve
         ) {
             26.0
         } else {
@@ -429,7 +429,7 @@ fn random_multi_op_project(r: &mut Rng) -> ProjectData {
         };
         let n_shapes = r.i(1, 2);
         for _ in 0..n_shapes {
-            let l = if kind == putiacnc_core::opkind::OpKind::Drill {
+            let l = if kind == patiocnc_core::opkind::OpKind::Drill {
                 shapes::new_point([r.f(15.0, 160.0), r.f(15.0, 120.0)], id)
             } else {
                 random_shape(
@@ -437,7 +437,7 @@ fn random_multi_op_project(r: &mut Rng) -> ProjectData {
                     d.stock.w,
                     d.stock.h,
                     id,
-                    kind == putiacnc_core::opkind::OpKind::Online,
+                    kind == patiocnc_core::opkind::OpKind::Online,
                     max_sz,
                 )
             };
@@ -704,8 +704,8 @@ fn cancelled_big_vcarve_returns_within_100ms() {
 /// A V-carve with a flat clearing tool, a pocket whose tool is too wide for its shape (so the advice names library tools), and an
 /// outside profile with manual tabs and a start point: the operations whose inputs the resolver hands out.
 fn resolved_inputs_project() -> ProjectData {
-    use putiacnc_core::model::TabPt;
-    use putiacnc_core::opkind::OpKind;
+    use patiocnc_core::model::TabPt;
+    use patiocnc_core::opkind::OpKind;
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     machines::apply_to_project(d, &golden_machine());
@@ -779,7 +779,7 @@ fn resolved_inputs_project() -> ProjectData {
     f.data
 }
 
-fn outcome(r: Result<putiacnc_core::Output, GenError>) -> Result<putiacnc_core::Output, String> {
+fn outcome(r: Result<patiocnc_core::Output, GenError>) -> Result<patiocnc_core::Output, String> {
     r.map_err(|e| match e {
         GenError::Failed(s) => s,
         GenError::Cancelled => "cancelled".into(),
@@ -823,7 +823,7 @@ fn tool_mut(d: &mut ProjectData, op: usize) -> &mut Tool {
 
 #[test]
 fn cached_matches_uncached_when_each_resolved_input_changes() {
-    use putiacnc_core::model::CustomFeeds;
+    use patiocnc_core::model::CustomFeeds;
     let base = resolved_inputs_project();
     let first = generate(&base, Units::Metric).expect("the base project cuts");
     assert!(

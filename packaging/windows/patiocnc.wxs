@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Windows installer for PatioCNC, WiX Toolset v3 (candle.exe + light.exe), built by packaging/build-msi.sh.
+     It installs the same programme the portable zip carries, plus a Start-menu entry and the icon.
+     Per-machine (Program Files), so every account on the computer gets the shortcut and the uninstaller entry. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+
+  <Product Id="*"
+           Name="PatioCNC"
+           Language="1033"
+           Version="$(var.ProductVersion)"
+           Manufacturer="PatioCNC"
+           UpgradeCode="718333F1-1E52-435F-9226-5F72695F6CF0">
+    <!-- The UpgradeCode names the product line and must never change: a later version replaces an earlier one
+         only while both packages share it. The Product Id stays "*", so each build gets a fresh one.
+         PatioCNC has its own UpgradeCode, new at the rename: the PutiaCNC installer (2C630866-…) is another product
+         line, so installing PatioCNC leaves an installed PutiaCNC in place, to be removed in Apps & features. -->
+
+    <Package InstallerVersion="405"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Description="PatioCNC $(var.ProductVersion), design and CAM software for CNC routers"
+             Comments="GPL-3.0-or-later. This installer is not code-signed." />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of PatioCNC is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- InstallerVersion 405 + Compressed + perMachine: one cab in the msi, installed for all users.
+         No ALLUSERS property is written here on purpose: WiX sets ALLUSERS=1 from InstallScope="perMachine",
+         and no custom public property has to cross the elevation boundary (the folder the person picks is a
+         standard directory property, set by WixUI's SetTargetPath), so no Secure/PublicKey property is needed. -->
+
+    <Icon Id="appIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="appIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/JelmerV/patiocnc" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="APPLICATIONFOLDER" Name="PatioCNC">
+          <Component Id="MainExecutableComponent" Guid="*" Win64="yes">
+            <File Id="MainExecutable" Source="$(var.SourceDir)\PatioCNC.exe" KeyPath="yes">
+              <Shortcut Id="StartMenuShortcut"
+                        Directory="ProgramMenuShortcutFolder"
+                        Name="PatioCNC"
+                        Description="Design and CAM software for CNC routers"
+                        Advertise="yes"
+                        WorkingDirectory="APPLICATIONFOLDER" />
+            </File>
+            <RegistryValue Root="HKLM" Key="Software\PatioCNC" Name="InstallDir" Type="string" Value="[APPLICATIONFOLDER]" />
+            <RemoveFolder Id="RemoveProgramMenuShortcutFolder" Directory="ProgramMenuShortcutFolder" On="uninstall" />
+          </Component>
+          <Component Id="ReadmeComponent" Guid="*" Win64="yes">
+            <File Id="ReadmeFile" Source="$(var.SourceDir)\README.md" KeyPath="yes" />
+          </Component>
+          <Component Id="LicenseComponent" Guid="*" Win64="yes">
+            <File Id="LicenseFile" Source="$(var.SourceDir)\LICENSE" KeyPath="yes" />
+          </Component>
+          <Component Id="ThirdPartyComponent" Guid="*" Win64="yes">
+            <File Id="ThirdPartyFile" Source="$(var.SourceDir)\THIRD-PARTY-LICENSES.txt" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ProgramMenuShortcutFolder" Name="PatioCNC" />
+      </Directory>
+    </Directory>
+
+    <Feature Id="Complete" Title="PatioCNC" Level="1" Display="expand" ConfigurableDirectory="APPLICATIONFOLDER">
+      <ComponentRef Id="MainExecutableComponent" />
+      <ComponentRef Id="ReadmeComponent" />
+      <ComponentRef Id="LicenseComponent" />
+      <ComponentRef Id="ThirdPartyComponent" />
+    </Feature>
+
+    <!-- No desktop shortcut: the Start-menu entry plus the "Add or remove programs" entry are enough, and an
+         optional desktop icon would need a second feature only to be unticked. No PATH entry either: the
+         shortcut starts the app, and rewriting PATH for a GUI programme is not worth the reboot it can ask for. -->
+
+    <!-- The licence page shows a short GPL notice; the full licence is installed next to the programme. -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <Property Id="WIXUI_INSTALLDIR" Value="APPLICATIONFOLDER" />
+    <UIRef Id="WixUI_InstallDir" />
+
+  </Product>
+</Wix>

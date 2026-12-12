@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use super::super::geom::{clean_paths, off_raw, path_f, S};
 use super::super::input::PlanEnv;
-use crate::moves::Move;
 use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, run_jobs_checked, Job, OpCtx};
 use super::super::{custom_tool, num, to_fixed, ShapeKind, ToolGeo};
@@ -24,6 +23,7 @@ use super::{
 use crate::clip::{self, Path};
 use crate::i18n::{tr, tr_f};
 use crate::model::{Tool, Units};
+use crate::moves::Move;
 use crate::opkind::OpKind;
 use floor::FloorStrategies;
 use graph::MedialGraph;
@@ -786,33 +786,69 @@ impl Strategy for VCarve {
 
 /// Audit the actual operation slice, including emitter-added moves and cached paths.
 pub(in crate::toolpath) fn validate_emitted_moves(
-    moves: &[Move], tools: &ResolvedTools, input: &OpInput, prep: &Prepared, cancel: &Cancel,
+    moves: &[Move],
+    tools: &ResolvedTools,
+    input: &OpInput,
+    prep: &Prepared,
+    cancel: &Cancel,
 ) -> Result<(), GenError> {
     let Some(VCarvePrep::Ready(ready)) = prep.inner.downcast_ref::<VCarvePrep>() else {
         return Ok(());
     };
-    validate_emitted_move_segments(moves, tools, plan_env(input)?, ready.z0, ready.sz, input.k, cancel)
+    validate_emitted_move_segments(
+        moves,
+        tools,
+        plan_env(input)?,
+        ready.z0,
+        ready.sz,
+        input.k,
+        cancel,
+    )
 }
 
 fn validate_emitted_move_segments(
-    moves: &[Move], tools: &ResolvedTools, env: &PlanEnv, z0: f64, sz: f64, k: usize, cancel: &Cancel,
+    moves: &[Move],
+    tools: &ResolvedTools,
+    env: &PlanEnv,
+    z0: f64,
+    sz: f64,
+    k: usize,
+    cancel: &Cancel,
 ) -> Result<(), GenError> {
     use stock::obstacles::RetractHazard;
-    let checkers = tools.each_ref().map(|slot| slot.as_ref().map(|(tool, _)| stock::ObstacleChecker::new(env, tool, z0, sz)));
+    let checkers = tools.each_ref().map(|slot| {
+        slot.as_ref()
+            .map(|(tool, _)| stock::ObstacleChecker::new(env, tool, z0, sz))
+    });
     for (i, movement) in moves.iter().enumerate() {
         if i.is_multiple_of(256) && cancel.is_cancelled() {
             return Err(GenError::Cancelled);
         }
-        let obs = checkers[movement.which()].as_ref().ok_or_else(|| GenError::Failed(format!("Op {}: internal V-carve movement has no resolved tool", k + 1)))?;
-        let (at,to) = (movement.from,movement.to);
+        let obs = checkers[movement.which()].as_ref().ok_or_else(|| {
+            GenError::Failed(format!(
+                "Op {}: internal V-carve movement has no resolved tool",
+                k + 1
+            ))
+        })?;
+        let (at, to) = (movement.from, movement.to);
         let depth = (-at[2].min(to[2])).max(0.0);
-        if let Some(hazard) = obs.movement_hazard(at,to,depth) {
-            let (clamp,part) = match hazard {
-                RetractHazard::ClampCutter{clamp} => (clamp,tr("the tool or shank")),
-                RetractHazard::ClampHolder{clamp} => (clamp,tr("the tool holder")),
-                _ => return Err(tr_f("Op {n}: V-carve movement is unsafe: {reason}", &[("n",&(k+1)),("reason",&hazard.to_string())]).into()),
+        if let Some(hazard) = obs.movement_hazard(at, to, depth) {
+            let (clamp, part) = match hazard {
+                RetractHazard::ClampCutter { clamp } => (clamp, tr("the tool or shank")),
+                RetractHazard::ClampHolder { clamp } => (clamp, tr("the tool holder")),
+                _ => {
+                    return Err(tr_f(
+                        "Op {n}: V-carve movement is unsafe: {reason}",
+                        &[("n", &(k + 1)), ("reason", &hazard.to_string())],
+                    )
+                    .into())
+                }
             };
-            let stage = if movement.alt {tr("flat clearing")} else {tr("V-bit machining")};
+            let stage = if movement.alt {
+                tr("flat clearing")
+            } else {
+                tr("V-bit machining")
+            };
             return Err(tr_f(
                 "Op {n}: {part} would hit clamp {clamp} during {stage} between {from} and {to} (stock coordinates in mm).",
                 &[
@@ -915,6 +951,7 @@ mod tests {
     }
     #[test]
     fn emitted_secondary_tool_moves_check_cuts_plunges_and_final_retracts() {
+        use crate::model::{Clamp, Machine};
         let mut data = crate::shapes::blank_project().data;
         data.stock.t = 10.0;
         data.clamps.push(Clamp {
@@ -1004,13 +1041,26 @@ mod tests {
                 det: false,
                 lap: false,
             };
-            let result =
-                validate_emitted_move_segments(&[movement], &tools, &input, 0.0, 5.0, 0, &Cancel::never());
+            let result = validate_emitted_move_segments(
+                &[movement],
+                &tools,
+                &input,
+                0.0,
+                5.0,
+                0,
+                &Cancel::never(),
+            );
             assert!(
                 matches!(&result, Err(GenError::Failed(message)) if message.contains("clamp 1")),
                 "secondary-tool {kind:?} collision must be refused: {result:?}"
             );
         }
+
+        let obs = stock::ObstacleChecker::new(&input, &flat, 0.0, 5.0);
+        assert!(matches!(
+            obs.movement_hazard([10.0, 10.0, 5.0], [10.0, 10.0, 71.0], 0.0),
+            Some(stock::obstacles::RetractHazard::OutsideZTravel { .. })
+        ));
 
         let travel_machine = Machine {
             x: 25.0,
@@ -1032,8 +1082,15 @@ mod tests {
             det: false,
             lap: false,
         };
-        let travel_result =
-            validate_emitted_move_segments(&[travel_move], &tools, &travel_input, 0.0, 5.0, 0, &Cancel::never());
+        let travel_result = validate_emitted_move_segments(
+            &[travel_move],
+            &tools,
+            &travel_input,
+            0.0,
+            5.0,
+            0,
+            &Cancel::never(),
+        );
         assert!(
             matches!(&travel_result, Err(GenError::Failed(message)) if message.contains("outside the machine's travel")),
             "secondary-tool travel violation must be refused: {travel_result:?}"
@@ -1060,12 +1117,18 @@ mod tests {
             det: false,
             lap: false,
         };
-        let holder_result =
-            validate_emitted_move_segments(&[holder_move], &tools, &holder_input, 0.0, 5.0, 0, &Cancel::never());
+        let holder_result = validate_emitted_move_segments(
+            &[holder_move],
+            &tools,
+            &holder_input,
+            0.0,
+            5.0,
+            0,
+            &Cancel::never(),
+        );
         assert!(
             matches!(&holder_result, Err(GenError::Failed(message)) if message.contains("must plunge")),
             "secondary-tool holder collision must be refused: {holder_result:?}"
         );
     }
-}
 }

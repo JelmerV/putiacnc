@@ -1,5 +1,5 @@
 //! Data model. The structs mirror the JSON that the browser app exports, so existing
-//! project files (`"app": "putia-cnc"`) load unchanged. All lengths are millimetres,
+//! project files (`"app": "patio-cnc"`) load unchanged. All lengths are millimetres,
 //! feeds are mm/min, and loop points are integers in 1/1000 mm.
 use crate::opkind::OpKind;
 use serde::{Deserialize, Serialize};
@@ -716,7 +716,7 @@ pub struct Machine {
 /// A machine's own post package as a project carries it (`Machine.post_package`).
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct PostPackage {
-    /// Where the package was copied from ("machines/tx35", or the folder given to `putia-gcode --machine`), for messages only.
+    /// Where the package was copied from ("machines/tx35", or the folder given to `patio-gcode --machine`), for messages only.
     #[serde(default)]
     pub folder: String,
     /// The package's files by name: `post.toml` (and later `post.rhai`).

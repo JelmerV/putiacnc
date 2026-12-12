@@ -1,8 +1,8 @@
-//! Nest dialog: packs the selected shapes onto the stock in rows (see `putiacnc_core::nest`), a group or a placed text as one part.
+//! Nest dialog: packs the selected shapes onto the stock in rows (see `patiocnc_core::nest`), a group or a placed text as one part.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_n};
-use putiacnc_core::shapes;
+use patiocnc_core::i18n::{tr, tr_n};
+use patiocnc_core::shapes;
 
 pub struct NestTool {
     pub open: bool,
@@ -49,7 +49,7 @@ impl App {
         let boxes: Vec<[f64; 4]> = units
             .iter()
             .filter_map(|u| {
-                putiacnc_core::parts::selection_bbox(self.doc.data(), &u.iter().copied().collect())
+                patiocnc_core::parts::selection_bbox(self.doc.data(), &u.iter().copied().collect())
             })
             .collect();
         if boxes.len() != units.len() {
@@ -73,25 +73,25 @@ impl App {
         // each part is turned (if it turns) and put so the lower left corner of its box lands on (x, y)
         let moves: Vec<(usize, f64, f64, f64)> = if self.tools.nest.shape {
             let d = self.doc.data();
-            let parts: Vec<putiacnc_core::nest::Part> = units
+            let parts: Vec<patiocnc_core::nest::Part> = units
                 .iter()
                 .map(|u| {
-                    let placed: Vec<putiacnc_core::model::LoopData> = d
+                    let placed: Vec<patiocnc_core::model::LoopData> = d
                         .instances
                         .iter()
                         .filter(|i| u.contains(&i.id))
                         .flat_map(|i| {
-                            putiacnc_core::parts::part_of(d, i)
+                            patiocnc_core::parts::part_of(d, i)
                                 .map(|p| {
                                     p.loops
                                         .iter()
-                                        .map(|l| putiacnc_core::parts::shape_world(i, l))
+                                        .map(|l| patiocnc_core::parts::shape_world(i, l))
                                         .collect::<Vec<_>>()
                                 })
                                 .unwrap_or_default()
                         })
                         .collect();
-                    let ls: Vec<&putiacnc_core::model::LoopData> = d
+                    let ls: Vec<&patiocnc_core::model::LoopData> = d
                         .loops
                         .iter()
                         .filter(|l| u.contains(&l.id))
@@ -100,7 +100,7 @@ impl App {
                     let closed: Vec<usize> = (0..ls.len())
                         .filter(|&k| ls[k].closed() && ls[k].pts.len() >= 6)
                         .collect();
-                    let mut part = putiacnc_core::nest::Part::default();
+                    let mut part = patiocnc_core::nest::Part::default();
                     for (k, l) in ls.iter().enumerate() {
                         if !closed.contains(&k) {
                             let b = shapes::bbox(l).unwrap_or([0.0; 4]);
@@ -126,7 +126,7 @@ impl App {
                             let through = self.tools.nest.holes
                                 && d.ops.iter().any(|o| {
                                     l.uses_operation(o.id)
-                                        && o.p.kind == putiacnc_core::opkind::OpKind::Inside
+                                        && o.p.kind == patiocnc_core::opkind::OpKind::Inside
                                         && o.p.depth >= d.stock.t - 1e-6
                                 });
                             if through {
@@ -148,25 +148,25 @@ impl App {
                 vec![0.0]
             };
             // the parts are turned about the middle of their box, so turn them there for the fit as well
-            let centred: Vec<putiacnc_core::nest::Part> = parts
+            let centred: Vec<patiocnc_core::nest::Part> = parts
                 .iter()
                 .zip(&boxes)
                 .map(|(pt, b)| {
                     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
                     let mv =
-                        |ps: &Vec<putiacnc_core::nest::Poly>| -> Vec<putiacnc_core::nest::Poly> {
+                        |ps: &Vec<patiocnc_core::nest::Poly>| -> Vec<patiocnc_core::nest::Poly> {
                             ps.iter()
                                 .map(|p| p.iter().map(|q| [q[0] - c[0], q[1] - c[1]]).collect())
                                 .collect()
                         };
-                    putiacnc_core::nest::Part {
+                    patiocnc_core::nest::Part {
                         outline: mv(&pt.outline),
                         holes: mv(&pt.holes),
                         islands: mv(&pt.islands),
                     }
                 })
                 .collect();
-            let r = putiacnc_core::nest::nest_shapes(
+            let r = patiocnc_core::nest::nest_shapes(
                 &centred,
                 sheet,
                 self.tools.nest.gap,
@@ -179,7 +179,7 @@ impl App {
                 .map(|p| (p.item, p.angle, p.x, p.y))
                 .collect()
         } else {
-            let r = putiacnc_core::nest::nest(
+            let r = patiocnc_core::nest::nest(
                 &dims,
                 sheet,
                 self.tools.nest.gap,
@@ -195,7 +195,7 @@ impl App {
         if moves.is_empty() {
             return Some(tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.").into());
         }
-        self.edit(Some(putiacnc_core::i18n::tr("Nest shapes")), |d| {
+        self.edit(Some(patiocnc_core::i18n::tr("Nest shapes")), |d| {
             for &(item, angle, x, y) in &moves {
                 let unit: std::collections::BTreeSet<u64> = units[item].iter().copied().collect();
                 let b = boxes[item];
@@ -209,17 +209,17 @@ impl App {
                         angle,
                         &tabs0,
                     );
-                    putiacnc_core::parts::rotate_instances(
+                    patiocnc_core::parts::rotate_instances(
                         d,
                         &unit,
                         [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0],
                         angle,
                     );
                 }
-                let Some(nb) = putiacnc_core::parts::selection_bbox(d, &unit) else {
+                let Some(nb) = patiocnc_core::parts::selection_bbox(d, &unit) else {
                     continue;
                 };
-                putiacnc_core::parts::translate_selection(d, &unit, x - nb[0], y - nb[1]);
+                patiocnc_core::parts::translate_selection(d, &unit, x - nb[0], y - nb[1]);
             }
         });
         let k = left_out.len();
@@ -328,7 +328,7 @@ mod tests {
             ]
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
@@ -382,7 +382,7 @@ mod tests {
                 .push(shapes::new_rect([0.0, 0.0], [300.0, 10.0], 0.0, 0));
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
@@ -405,7 +405,7 @@ mod tests {
             d.loops = vec![shapes::new_rect([0.0, 0.0], [10.0, 80.0], 0.0, 0)];
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
@@ -430,7 +430,7 @@ mod tests {
             d.stock.h = 100.0;
         });
         a.edit(None, |d| {
-            d.clamps = vec![putiacnc_core::model::Clamp {
+            d.clamps = vec![patiocnc_core::model::Clamp {
                 x: 0.0,
                 y: 0.0,
                 w: 40.0,
@@ -486,7 +486,7 @@ mod tests {
             d.loops = vec![ell(200.0), ell(300.0)];
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
@@ -495,17 +495,17 @@ mod tests {
         a.tools.nest.turn = true;
         a.tools.nest.step = 90.0;
         assert!(a.nest_selection().is_none(), "both fit");
-        let to = |l: &putiacnc_core::model::LoopData| -> Vec<[i64; 2]> {
+        let to = |l: &patiocnc_core::model::LoopData| -> Vec<[i64; 2]> {
             let mut v = l.path();
-            if putiacnc_core::clip::area(&v) < 0.0 {
+            if patiocnc_core::clip::area(&v) < 0.0 {
                 v.reverse();
             }
             v
         };
         let (p, q) = (to(&a.doc.data().loops[0]), to(&a.doc.data().loops[1]));
-        let wide = putiacnc_core::clip::offset(std::slice::from_ref(&p), 3900.0, 50.0);
+        let wide = patiocnc_core::clip::offset(std::slice::from_ref(&p), 3900.0, 50.0);
         assert!(
-            putiacnc_core::clip::boolean(putiacnc_core::clip::BoolKind::Intersect, &wide, &[q])
+            patiocnc_core::clip::boolean(patiocnc_core::clip::BoolKind::Intersect, &wide, &[q])
                 .is_empty(),
             "closer than the gap"
         );
@@ -542,12 +542,12 @@ mod tests {
             shapes::add_operation(
                 d,
                 &[1].into_iter().collect(),
-                putiacnc_core::opkind::OpKind::Inside,
+                patiocnc_core::opkind::OpKind::Inside,
             );
         });
         let id = a.edit(None, |d| {
             let op = d.ops.last_mut().expect("an operation");
-            op.p.kind = putiacnc_core::opkind::OpKind::Inside;
+            op.p.kind = patiocnc_core::opkind::OpKind::Inside;
             op.p.depth = 6.0;
             op.id
         });
@@ -555,7 +555,7 @@ mod tests {
             d.loops[1].set_operation(id);
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.doc
             .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());

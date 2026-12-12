@@ -1,6 +1,6 @@
 use crate::app::{App, View};
 use eframe::egui::{self, Color32, Stroke, Vec2};
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 pub fn draw(painter: &egui::Painter, view: &View, app: &App) {
     if !app.ui.prefs.show_cut_cues.unwrap_or(true) || app.gen_stale() {
         return;
@@ -25,15 +25,15 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App) {
     let step_mm = 90.0 / app.canvas.scale.max(0.05) as f64;
     let key = (app.tp.state.out_ver, step_mm.to_bits());
     let cid = egui::Id::new("cutcues_memo");
-    let cues: std::sync::Arc<Vec<putiacnc_core::path_cues::Cue>> = match painter.ctx().data(|d| {
+    let cues: std::sync::Arc<Vec<patiocnc_core::path_cues::Cue>> = match painter.ctx().data(|d| {
         d.get_temp::<(
             (u64, u64),
-            std::sync::Arc<Vec<putiacnc_core::path_cues::Cue>>,
+            std::sync::Arc<Vec<patiocnc_core::path_cues::Cue>>,
         )>(cid)
     }) {
         Some((k, v)) if k == key => v,
         _ => {
-            let v = std::sync::Arc::new(putiacnc_core::path_cues::cues(&out.moves, step_mm, 8));
+            let v = std::sync::Arc::new(patiocnc_core::path_cues::cues(&out.moves, step_mm, 8));
             painter
                 .ctx()
                 .data_mut(|d| d.insert_temp(cid, (key, std::sync::Arc::clone(&v))));

@@ -1,6 +1,6 @@
 // no console window behind the app on Windows release builds
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! PutiaCNC desktop GUI: 2D editor, operations, G-code and time estimate.
+//! PatioCNC desktop GUI: 2D editor, operations, G-code and time estimate.
 // Style lints that do not suit this code: geometry loops index several arrays by one counter (clearer than zips), and drawing/toolpath helpers take many plain parameters. Rewriting them would only risk changing the G-code.
 // Shapes keep their points flat (x, y, x, y ...), so `chunks_exact(2)` is the natural way to read them; newer clippy suggests `as_chunks`.
 #![allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
@@ -28,6 +28,8 @@ mod checkui;
 mod cleanup;
 mod clipboard;
 mod colorpick;
+#[cfg(test)]
+mod colour_lint;
 mod combine;
 mod compareui;
 mod corners;
@@ -44,6 +46,7 @@ mod exportui;
 mod fingers;
 #[cfg(test)]
 mod fuzz;
+mod gallery;
 mod groupask;
 mod histui;
 mod hoverlink;
@@ -77,6 +80,8 @@ mod scenes;
 mod setup;
 mod shortcuts;
 mod startpt;
+#[cfg(test)]
+mod style_lint;
 mod surface;
 mod testpost;
 mod text;
@@ -105,7 +110,7 @@ use eframe::egui;
 
 /// Window icon (taskbar and window switcher), decoded from the bundled PNG.
 fn window_icon() -> Option<egui::IconData> {
-    let mut reader = png::Decoder::new(&include_bytes!("../../assets/icons/putiacnc-256.png")[..])
+    let mut reader = png::Decoder::new(&include_bytes!("../../assets/icons/patiocnc-256.png")[..])
         .read_info()
         .ok()?;
     let mut buf = vec![0; reader.output_buffer_size()];
@@ -122,20 +127,22 @@ fn window_icon() -> Option<egui::IconData> {
 }
 
 /// The application id: the desktop file, the AppStream metainfo and the icons go by it (`packaging/`).
-pub const APP_ID: &str = "io.github.jelmerv.putiacnc";
+pub const APP_ID: &str = "io.github.jelmerv.patiocnc";
 
 fn main() -> eframe::Result<()> {
+    // before anything reads the config folder: the first start imports PutiaCNC's (rebrand decision D5)
+    let imported = toolmgr::import_legacy_config();
     let config = toolmgr::config_dir();
     let recovered = match config
         .as_deref()
-        .map(putiacnc_core::backup::recover)
+        .map(patiocnc_core::backup::recover)
         .transpose()
     {
         Ok(recovered) => recovered.flatten(),
         Err(error) => {
             eprintln!("{error}");
             rfd::MessageDialog::new()
-                .set_title("PutiaCNC")
+                .set_title("PatioCNC")
                 .set_description(&error)
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -150,7 +157,7 @@ fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size(start_size(&saved, scenes.win))
         .with_min_inner_size([MIN_W, MIN_H])
-        .with_title("PutiaCNC")
+        .with_title("PatioCNC")
         // the app id is the desktop file's name (packaging/), so Wayland desktops find its icon; it differs from upstream PutiaCNC's
         .with_app_id(APP_ID)
         .with_decorations(false)
@@ -178,7 +185,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "PutiaCNC",
+        "PatioCNC",
         opts,
         Box::new(move |cc| {
             let mut app = App::with(arg, &scenes);
@@ -188,13 +195,17 @@ fn main() -> eframe::Result<()> {
             if !notes.is_empty() {
                 app.say(app::Level::Warning, notes.join(" "));
             }
+            if let Some(r) = &imported {
+                let (level, msg) = toolmgr::legacy_import_message(r);
+                app.say(level, msg);
+            }
             if let Some(q) = &scenes.obj_query {
                 objlist::set_query(&app.ctx, q.clone());
             }
             if scenes.win.is_none() {
                 app.ui.win_restore = saved_restore.map(app::session::WinRestore::new);
             }
-            // first run: no settings file yet (or an assistant that was never finished); PUTIACNC_SKIP_SETUP keeps tests and screenshots clean
+            // first run: no settings file yet (or an assistant that was never finished); PATIOCNC_SKIP_SETUP keeps tests and screenshots clean
             let first_run = !prefs::exists() || prefs::load().setup_done == Some(false);
             if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
                 app.ui.setup.start(true);
@@ -204,13 +215,13 @@ fn main() -> eframe::Result<()> {
             } else if app.ui.updater.auto {
                 app.ui.updater.check(&app.ctx, true);
             }
-            theme::apply_fonts(&cc.egui_ctx);
+            theme::apply_fonts(&cc.egui_ctx, app.ui.prefs.desktop_fonts.unwrap_or(false));
             theme::apply_style(&cc.egui_ctx, &app.ui.theme);
             app.ui.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
             if let Some(path) = recovered {
                 app.say(
                     app::Level::Warning,
-                    putiacnc_core::i18n::tr_f(
+                    patiocnc_core::i18n::tr_f(
                         "An interrupted setup restore was rolled back. Recovery files: {folder}",
                         &[("folder", &path.display())],
                     ),
@@ -226,7 +237,7 @@ impl App {
     fn show_left(&mut self, ctx: &egui::Context) -> egui::InnerResponse<egui::Rect> {
         egui::SidePanel::left("left")
             .resizable(false)
-            .exact_width(left_w())
+            .exact_width(left_w(ctx))
             .frame(side_frame(ctx))
             .show(ctx, |ui| {
                 egui::Frame::none()
@@ -240,7 +251,7 @@ impl App {
     fn show_right(&mut self, ctx: &egui::Context) -> egui::InnerResponse<egui::Rect> {
         egui::SidePanel::right("right")
             .resizable(false)
-            .exact_width(right_w())
+            .exact_width(right_w(ctx))
             .frame(side_frame(ctx))
             .show(ctx, |ui| {
                 egui::Frame::none()
@@ -363,8 +374,8 @@ impl App {
         let (fit_left, fit_right) = csd::fit_panels(
             ctx.screen_rect().width(),
             MIN_CANVAS_W,
-            left_w(),
-            right_w(),
+            left_w(ctx),
+            right_w(ctx),
             want_left,
             want_right,
         );
@@ -496,14 +507,10 @@ impl App {
         }
         cleanup::dialog(ctx, self);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
-        about::window(
-            ctx,
-            &mut self.ui.win.about,
-            &mut self.ui.about_icon,
-            &self.ui.gl_info,
-        );
+        about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
+        gallery::window(ctx);
         checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);
         checkui::export_gate(ctx, self);
         timeui::window(
@@ -583,10 +590,10 @@ impl App {
                     self.place_relief(r);
                     let sel = Default::default();
                     self.edit(None, |d| {
-                        putiacnc_core::shapes::add_operation(
+                        patiocnc_core::shapes::add_operation(
                             d,
                             &sel,
-                            putiacnc_core::opkind::OpKind::Photo,
+                            patiocnc_core::opkind::OpKind::Photo,
                         );
                     });
                 }
@@ -616,7 +623,7 @@ impl App {
         }
 
         let title = format!(
-            "{}{} - PutiaCNC",
+            "{}{} - PatioCNC",
             self.file_name(),
             if self.doc.dirty() { " *" } else { "" }
         );
@@ -644,13 +651,12 @@ fn bar_frame(ctx: &egui::Context, fill: egui::Color32) -> egui::Frame {
 /// Fixed side panel widths (content-driven: the left panel holds the stock grid, the right one the operation editor).
 const LEFT_W: f32 = 394.0;
 const RIGHT_W: f32 = 440.0;
-/// The panels' widths in the language in use (see `i18n::width_factor`).
-fn left_w() -> f32 {
-    LEFT_W
+/// The panels' widths: the same in every language (only the windows widen), wider with a larger UI font (`theme::text_scale`).
+fn left_w(ctx: &egui::Context) -> f32 {
+    (LEFT_W * theme::text_scale(ctx)).round()
 }
-// both panels keep their width in every language (only the windows widen)
-fn right_w() -> f32 {
-    RIGHT_W
+fn right_w(ctx: &egui::Context) -> f32 {
+    (RIGHT_W * theme::text_scale(ctx)).round()
 }
 /// Smallest canvas that still fits the bottom toolbar (view toggles left and right) and the floating palette.
 const MIN_CANVAS_W: f32 = 520.0;
@@ -744,11 +750,11 @@ mod icon_tests {
 #[cfg(test)]
 mod layout_tests {
     use super::*;
-    use putiacnc_core::backdrop::Backdrop;
-    use putiacnc_core::model::{Clamp, Operation};
+    use patiocnc_core::backdrop::Backdrop;
+    use patiocnc_core::model::{Clamp, Operation};
 
     /// Every kind of operation, the Inlay plug included.
-    const KINDS: [putiacnc_core::opkind::OpKind; 12] = putiacnc_core::opkind::OpKind::ALL;
+    const KINDS: [patiocnc_core::opkind::OpKind; 12] = patiocnc_core::opkind::OpKind::ALL;
 
     /// Runs a few frames (layouts settle over two) and returns the panel and content widths of the last one.
     fn widths(ctx: &egui::Context, app: &mut App) -> [f32; 4] {
@@ -778,7 +784,7 @@ mod layout_tests {
 
     fn check(ctx: &egui::Context, app: &mut App, what: &str) {
         let w = widths(ctx, app);
-        let lang = putiacnc_core::i18n::language();
+        let lang = patiocnc_core::i18n::language();
         assert!((w[0] - LEFT_W).abs() < 0.5 && w[1] <= LEFT_W + 0.5, "left panel is {:.1} wide with content {:.1} (should be {LEFT_W}): {what} [{lang}, inches {}]", w[0], w[1], app.ui.disp_in);
         assert!((w[2] - RIGHT_W).abs() < 0.5 && w[3] <= RIGHT_W + 0.5, "right panel is {:.1} wide with content {:.1} (should be {RIGHT_W}): {what} [{lang}, inches {}]", w[2], w[3], app.ui.disp_in);
     }
@@ -808,10 +814,9 @@ mod layout_tests {
             });
             let tool = d.tools[0].id.clone();
             for k in KINDS {
-                let mut p = putiacnc_core::shapes::default_op_params(&tool);
+                let mut p = patiocnc_core::shapes::default_op_params(&tool);
                 p.kind = k;
-                d.oid += 1;
-                let id = d.oid;
+                let id = d.new_operation_id().get();
                 d.ops.push(Operation {
                     name: String::new(),
                     id,
@@ -822,18 +827,19 @@ mod layout_tests {
     }
 
     fn run_language(code: &str) {
-        putiacnc_core::i18n::set_language(code);
+        patiocnc_core::i18n::set_language(code);
         let ctx = egui::Context::default();
         theme::apply_style(
             &ctx,
             &theme::Theme {
                 dark: true,
-                accent: egui::Color32::from_rgb(0x35, 0x84, 0xe4),
+                desktop_accent: egui::Color32::from_rgb(0x35, 0x84, 0xe4),
                 size: 14.0,
+                colours: theme::Colours::Brand,
             },
         );
         for inches in [false, true] {
-            use putiacnc_core::sample::Kind;
+            use patiocnc_core::sample::Kind;
             for kind in [
                 None,
                 Some(Kind::NamePlate),
@@ -890,7 +896,7 @@ mod layout_tests {
     /// The child process of `panels_keep_their_width`: does nothing unless it is told which language to try.
     #[test]
     fn panel_width_in_one_language() {
-        if let Ok(code) = std::env::var("PUTIACNC_LAYOUT_LANG") {
+        if let Ok(code) = std::env::var("PATIOCNC_LAYOUT_LANG") {
             run_language(&code);
         }
     }
@@ -905,10 +911,10 @@ mod layout_tests {
                     "layout_tests::panel_width_in_one_language",
                     "--nocapture",
                 ])
-                .env("PUTIACNC_LAYOUT_LANG", code)
+                .env("PATIOCNC_LAYOUT_LANG", code)
                 .env(
-                    "PUTIACNC_CONFIG_DIR",
-                    std::env::temp_dir().join(format!("putia-layout-test-{code}")),
+                    "PATIOCNC_CONFIG_DIR",
+                    std::env::temp_dir().join(format!("patio-layout-test-{code}")),
                 )
                 .output()
                 .unwrap();

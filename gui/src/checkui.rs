@@ -2,8 +2,8 @@
 use crate::app::App;
 use crate::csd::ShowFollowing;
 use eframe::egui::{self, Color32, Pos2, Stroke};
-use putiacnc_core::checks::Finding;
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::checks::Finding;
+use patiocnc_core::i18n::{tr, tr_f};
 
 pub const RED: Color32 = Color32::from_rgb(0xe0, 0x1b, 0x24);
 
@@ -280,7 +280,7 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(tr("Export anyway")).fill(ui.visuals().selection.bg_fill)).clicked() { go = true; }
+                if ui.add(crate::theme::components::primary(ui, tr("Export anyway"))).clicked() { go = true; }
                 if ui.button(tr("Review warnings")).clicked() { review = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
             });
@@ -303,7 +303,7 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putiacnc_core::checks::{Finding, Kind};
+    use patiocnc_core::checks::{Finding, Kind};
 
     fn app() -> App {
         let mut a = App::new(None);

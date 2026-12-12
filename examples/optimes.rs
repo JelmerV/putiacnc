@@ -1,5 +1,5 @@
 //! Prints when (minutes into the job) each operation starts and ends, for choosing a stretch of the 3D replay.
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::{generate, load_project, Units};
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let proj = load_project(&std::fs::read_to_string(&a[1]).unwrap()).unwrap();

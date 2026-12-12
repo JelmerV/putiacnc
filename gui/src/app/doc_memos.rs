@@ -1,10 +1,10 @@
 //! GUI-side memos of the open document, keyed by `doc.edit_ver()` and `doc.selection()`. The document itself is
-//! `putiacnc_core::document::Document`; these stay in `gui/` because they use `crate::memo`.
+//! `patiocnc_core::document::Document`; these stay in `gui/` because they use `crate::memo`.
 
 use super::App;
-use putiacnc_core::document::loop_locked_ref_in;
-use putiacnc_core::model::{LoopData, ProjectData};
-use putiacnc_core::shapes;
+use patiocnc_core::document::loop_locked_ref_in;
+use patiocnc_core::model::{LoopData, ProjectData};
+use patiocnc_core::shapes;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -40,7 +40,7 @@ pub struct DocMemos {
     pub sel_memo: crate::memo::Memo<SelKey, Arc<SelInfo>>,
     pub obj_count_memo: crate::memo::Memo<u64, usize>,
     /// `checks::drawing`, keyed by `edit_ver`.
-    pub drawing_checks_memo: crate::memo::Memo<u64, Arc<Vec<putiacnc_core::checks::Finding>>>,
+    pub drawing_checks_memo: crate::memo::Memo<u64, Arc<Vec<patiocnc_core::checks::Finding>>>,
 }
 
 fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
@@ -49,7 +49,7 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
     }
     let picked: Vec<&LoopData> = data.loops.iter().filter(|l| sel.contains(&l.id)).collect();
     // a placed Part instance moves and turns as a whole, but is not resized (its Part is edited in the Part editor)
-    let insts: Vec<&putiacnc_core::model::PartInstance> = data
+    let insts: Vec<&patiocnc_core::model::PartInstance> = data
         .instances
         .iter()
         .filter(|i| sel.contains(&i.id))
@@ -62,7 +62,7 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
         .filter(|l| sel.contains(&l.id))
         .count();
     let valid_sel_count = picked.len() + insts.len() + features;
-    let bbox = putiacnc_core::parts::selection_bbox(data, sel);
+    let bbox = patiocnc_core::parts::selection_bbox(data, sel);
     let locked = picked.iter().any(|l| loop_locked_ref_in(data, l)) || insts.iter().any(|i| i.lock);
     let handles_apply = !locked && insts.is_empty() && picked.iter().any(|l| !shapes::is_point(l));
     let hidden: Vec<u64> = picked
@@ -74,9 +74,9 @@ fn sel_info_of(data: &ProjectData, sel: &BTreeSet<u64>) -> SelInfo {
     let obj_count = data.unit_count_of(picked.iter().copied()) + insts.len() + features;
     let single_unit = if obj_count == 1 {
         let sel_vec: Vec<u64> = sel.iter().copied().collect();
-        let unit = putiacnc_core::selection::unit_of(data, &sel_vec);
-        if unit.len() == sel.len() && putiacnc_core::selection::unit_count(data, sel) == 1 {
-            let row = putiacnc_core::objects::rows(data)
+        let unit = patiocnc_core::selection::unit_of(data, &sel_vec);
+        if unit.len() == sel.len() && patiocnc_core::selection::unit_count(data, sel) == 1 {
+            let row = patiocnc_core::objects::rows(data)
                 .into_iter()
                 .find(|r| r.shapes == unit);
             let fallback = row.as_ref().map_or_else(String::new, |r| {
@@ -128,10 +128,10 @@ impl App {
     }
 
     /// What is wrong with the drawing itself (`checks::drawing`), recomputed per edit: Design shows it without a toolpath.
-    pub fn drawing_findings(&mut self) -> Arc<Vec<putiacnc_core::checks::Finding>> {
+    pub fn drawing_findings(&mut self) -> Arc<Vec<patiocnc_core::checks::Finding>> {
         let (doc, memos) = (&self.doc, &mut self.memos);
         Arc::clone(memos.drawing_checks_memo.get(doc.edit_ver(), || {
-            Arc::new(putiacnc_core::checks::drawing(doc.data()))
+            Arc::new(patiocnc_core::checks::drawing(doc.data()))
         }))
     }
 }

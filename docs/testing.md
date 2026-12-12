@@ -28,9 +28,9 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   inches), and the TX-35 manifest as `docs/devlog/post-processors-and-machines/spec.md` shows it. The arc fitter is tested on its own (`src/arcs.rs`) and
   through the engine, which takes the fitter's position from the program's moves only, never from the text of a stop or a tool
   line (the golden case `arc-start-after-stop`); the tests read text into the fitter's items with `arcs::text`. To try a package by hand:
-  `cargo run --bin putia-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.
+  `cargo run --bin patio-gcode -- --check-post path/to/post.toml` (or a machine folder, or `builtin:grbl`), see `docs/posts/authoring.md`.
 - **Machines and the CLI** (`src/machines/`, `src/post/machine.rs`, `tests/post_exports.rs`, `tests/cli.rs`): current machine
-  folders, `.putiamachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
+  folders, `.patiomachine` import/export, package selection and properties, and the real CLI's output and failure behavior. Regressions
   cover multiline inline defaults (including commands hidden after a comment), invalid portable extensions (exit 1, no file), switching
   an installed local post to a built-in while retaining the same package files, and whole/split/plug exports with semicolon or no
   comments, line numbers and CRLF. Nothing from before v0.8.0 is converted, and the tests hold that: an old project
@@ -42,7 +42,7 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   written (CR LF), compared structurally with the VCarve files in `tests/data/tx35/vcarve/` (header, tool changes, footer line for line,
   the word style of every move, three allowed differences listed in the test; it prints both texts on any other difference); the safety
   rules after every `M06` (no work Z before the first `G43`, X/Y then Z alone, one `M5`, one spindle start, the park height); an earlier
-  program with the five faults those rules were made for (`tests/fixtures/tx35-phase4a/`) refused by the checks; `putia-gcode` and `--check-post` on the folder; the golden
+  program with the five faults those rules were made for (`tests/fixtures/tx35-phase4a/`) refused by the checks; `patio-gcode` and `--check-post` on the folder; the golden
   `tests/golden/tx35/` is in `tests/golden.rs`. After a change to the package: `cargo test --test integration
   tx35::write_the_comparison_project -- --ignored` puts the new post into the comparison project's machine copy.
 - **Independence** (`tests/independence.rs`): reads the source of `verify`, `replay`, `crosscheck` and `moves` and fails on any path into
@@ -74,8 +74,8 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   source map after the summary, a split and a plug piece, numbered, and the line ↔ step link on the TX-35 program). In the app:
   `gui/src/machmgr.rs` (the question and its answers, keeping the project's post, the safe Z, the rack and the post tab reaching the project)
   and `gui/src/walkthrough.rs`: the walk-through a user would make, driving the `App` (import `examples/machines/tx35` from its
-  `.putiamachine`, set the rack from the library, type `park_z`, open Test post, export `tests/data/tx35_two_tools.project.json`) and the
-  file compared byte for byte (CR LF) with what `putia-gcode --machine <the installed folder>` writes (it builds `putia-gcode` when it is
+  `.patiomachine`, set the rack from the library, type `park_z`, open Test post, export `tests/data/tx35_two_tools.project.json`) and the
+  file compared byte for byte (CR LF) with what `patio-gcode --machine <the installed folder>` writes (it builds `patio-gcode` when it is
   not there yet). The dialog audit draws the Post tab (GRBL with settings, the TX-35, a post that does not load, Customise's question), Test
   post (TX-35 and broken), the Tool rack tab (empty, the TX-35's, a slot twice and slot 0), the installed-post question, the export window
   of the TX-35 project and the import window (new and replacing); `tips.rs` checks the Post tab of GRBL and the TX-35, the Tool rack tab
@@ -88,8 +88,8 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   nothing wrong). In the app: `gui/src/objlist.rs`, `histui.rs`, `multiopui.rs`, `startpt.rs`, `wsui.rs`, `delask.rs`, `compareui.rs`, and
   `disabled_lint.rs`, which reads the window code and fails on any `add_enabled` without `on_disabled_hover_text`, any `add_enabled_ui` without
   `widgets::why_ui` (egui never shows a disabled tip on a block), and any menu item or icon button that can be greyed out without a reason.
-  Screenshot switches: `PUTIACNC_SHOW_HISTORY` (`=demo`), `PUTIACNC_HISTORY_HOVER=n`, `PUTIACNC_DEMO_EDITS`, `PUTIACNC_OP_SEL=1,2`,
-  `PUTIACNC_DELETE_ASK`, `PUTIACNC_STALE_DEMO=k`, `PUTIACNC_SHOW_COMPARE`.
+  Screenshot switches: `PATIOCNC_SHOW_HISTORY` (`=demo`), `PATIOCNC_HISTORY_HOVER=n`, `PATIOCNC_DEMO_EDITS`, `PATIOCNC_OP_SEL=1,2`,
+  `PATIOCNC_DELETE_ASK`, `PATIOCNC_STALE_DEMO=k`, `PATIOCNC_SHOW_COMPARE`.
 - **GUI tests** (`gui/src`) build an `App` without a window and drive it: undo scopes, groups, operations keeping
   their settings, the background generator.
 
@@ -99,60 +99,63 @@ Anything that decides something should be testable without a window. See `ARCHIT
 
 `scripts/shot.sh` starts a virtual screen (once), opens the app in a given state in a throwaway config folder, waits,
 takes the picture and closes the app. If the app dies first, or the whole screen is one colour, it exits 1, writes
-no picture and prints the app's last output. It needs `xvfb` and `imagemagick`, and a built `putiacnc`
-(`cargo build -p putiacnc-gui`).
+no picture and prints the app's last output. It needs `xvfb` and `imagemagick`, and a built `patiocnc`
+(`cargo build -p patiocnc-gui`).
 
 ```
 scripts/shot.sh -o 2d.png tests/data/outside_holes.project.json
-scripts/shot.sh -t dark -e PUTIACNC_STEP=export -e PUTIACNC_PLAY=0.6 -c 396,44,1084,300 -o 3d.png my.project.json
-scripts/shot.sh -w 1354x800 -e PUTIACNC_SHOW_OFFSET=1 -o smallest.png my.project.json
+scripts/shot.sh -t dark -e PATIOCNC_STEP=export -e PATIOCNC_PLAY=0.6 -c 396,44,1084,300 -o 3d.png my.project.json
+scripts/shot.sh -w 1354x800 -e PATIOCNC_SHOW_OFFSET=1 -o smallest.png my.project.json
 scripts/shot.sh -h          # all the options
 ```
 
 `-c X,Y,W,H` keeps one part of the screen (the canvas starts at x = 394, below the tab strip at y = 44); `-e` sets the
 variables below, and can be repeated. The same variables work when you start the program by hand:
-`PUTIACNC_WIN=1920x985 PUTIACNC_THEME=dark cargo run -p putiacnc-gui -- project.json`.
+`PATIOCNC_WIN=1920x985 PATIOCNC_THEME=dark cargo run -p patiocnc-gui -- project.json`.
 
 | Variable | Effect |
 |---|---|
-| `PUTIACNC_CONFIG_DIR` | Where preferences and libraries are read and written. `shot.sh` uses a throwaway folder; set it in the environment (not with `-e`) to start from a prepared one, e.g. with `machines/tx35` copied from `examples/machines/tx35` (a folder of its own per picture: the app saves its preferences there, the right panel's tab included). |
-| `PUTIACNC_WIN=WxH` | Window size (the smallest allowed is about 1354 wide). |
-| `PUTIACNC_THEME=light\|dark` | Overrides the desktop theme. |
-| `PUTIACNC_LANG=code` | Overrides the UI language (`en`, `it`, `pseudo`, …). |
-| `PUTIACNC_UNITS=in\|mm`, `PUTIACNC_FRACTIONS=1\|0` | Overrides display units and fractional inches. |
-| `PUTIACNC_STEP=design\|operations\|export` | The step of the workflow (`export` shows the 3D preview). `PUTIACNC_OPS_SPLIT` opens `Operations` with the 2D + 3D split. |
-| `PUTIACNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PUTIACNC_SPEED=n`, `PUTIACNC_T_FILE=path` | Playback position, speed index, or a file whose number sets the time. |
-| `PUTIACNC_PART=n`, `PUTIACNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
-| `PUTIACNC_ZOOM=f` | Scales the 3D camera distance. |
-| `PUTIACNC_HIDE=left,right,machine,toolpaths` | Hides the side panels, the machine area outline, or the toolpath lines (any mix). |
-| `PUTIACNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
-| `PUTIACNC_SELECT=1,4,7` / `PUTIACNC_SELECT_ALL` / `PUTIACNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
-| `PUTIACNC_EDIT_PART=1` | Opens the first placed Part instance in the Part editor (Design): the edit bar, the Part's shapes and the rest of the drawing dimmed. |
-| `PUTIACNC_FEATURE=id` | Selects the Part shape with that id in Operations: the feature lit on every instance, its start marker on the first, and "Part feature · N instances" in the status bar. |
-| `PUTIACNC_CTX_MENU=x,y` | Opens the canvas right-click menu at window position `(x, y)` (for screenshots). |
-| `PUTIACNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`) | Opens that dialog, banner, tour step, or popover (`PUTIACNC_ALIGN` opens Align without changing the selection; `PUTIACNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
-| `PUTIACNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |
-| `PUTIACNC_TAB_GCODE`, `PUTIACNC_TAB_NOTES`, `PUTIACNC_COLLAPSE=1,2` | The tab of `Export`'s panel (opens `Export` unless `PUTIACNC_STEP` says otherwise); folds operations by number. |
-| `PUTIACNC_IMPORT2=file`, `PUTIACNC_TRACE_MODE=centre` | Opens a bitmap in the Import bitmap dialog (centre line instead of outlines with the second). |
-| `PUTIACNC_OP=n` | Operation n (by position) is active with its shapes selected; all the others are folded. |
-| `PUTIACNC_NODE_EDIT=i`, `PUTIACNC_TAB_EDIT`, `PUTIACNC_ROTATE` | Starts point editing, tab placing or rotate mode. |
-| `PUTIACNC_TAB_EDIT=1` | The first operation gets manual tabs and is in tab placement (shows the Done button). |
-| `PUTIACNC_EXPORT_SPLIT=tool\|operation` | The split chosen in the export window (use with `PUTIACNC_SHOW_EXPORT`). |
-| `PUTIACNC_DESELECT` | Nothing is selected, after the `PUTIACNC_SHOW_*` tool windows are opened (to see their empty state). |
-| `PUTIACNC_SHOW_ERR[=warning|info]` | Shows a sample message in the banner: an error by default, or a warning or information. |
-| `PUTIACNC_DROPUP=snap_menu\|guides_menu` | Opens that drop-up menu of the bottom bar. |
-| `PUTIACNC_APPLY_NOTHING=array\|combine\|corners` | Opens that tool on a case where Apply changes nothing and presses Apply once, to see where its message goes. |
-| `PUTIACNC_TEXT_FONT=label` (with `PUTIACNC_SHOW_TEXT`: picks the font, e.g. `Single line · Roman`), `PUTIACNC_TEXT_SHAPE=inside\|outside` (with `PUTIACNC_TEXT_DEG=deg`, `PUTIACNC_TEXT_IN`, `PUTIACNC_TEXT_PLACE`: text on a shape), `PUTIACNC_PLACE_TEXT=..` (with `PUTIACNC_PLACE_AT=x,y`), `PUTIACNC_EDIT_TEXT` (with `PUTIACNC_EDIT_SIZE=mm`: the height changes as editing starts, so the preview differs from the text and the faded original shows), `PUTIACNC_FONT_LIST[=text]` (the font list stays open), `PUTIACNC_POLYGON=ring\|point`, `PUTIACNC_DYN=..`, `PUTIACNC_IMPORT2=file`, `PUTIACNC_RELIEF`, `PUTIACNC_TOOL_QUERY=..`, `PUTIACNC_TOOL_SEL=text` (selects the first tool of the current library whose name contains it) | Sets up a tool mid-use. |
-| `PUTIACNC_CHECK_SHOW=n`, `PUTIACNC_DEBUG_CHECKS` | Shows check result `n` in the 3D view; prints a summary of the checks. |
-| `PUTIACNC_MACH_TAB=machine\|post\|rack` | The machine manager's tab (with `PUTIACNC_SHOW_MACHINES`). |
-| `PUTIACNC_MACH_SEL=text` | The machine manager shows the first machine whose name contains it (e.g. `tx35`). |
-| `PUTIACNC_TEST_POST` | Opens the machine manager on the Post tab with the Test post window of the selected machine. |
-| `PUTIACNC_IMPORT_MACHINE=file.putiamachine` | Opens the import window (File → Import machine…) for that file. |
-| `PUTIACNC_SHOW_SETUP_IMPORT=file.putiabackup` | Opens the import window (File → Import app setup…) for that setup backup. |
-| `PUTIACNC_GCODE_LINE=n` | Line n of the G-code tab (1 = the first) is clicked once the program is there: the 3D preview goes to its step and draws it (amber). |
-| `PUTIACNC_TOOL_SEL=id:<tool id>` | Selects that tool in the tool library window, also a tool the project opened brings (e.g. `id:tx35-6mm-flat`). |
-| `PUTIACNC_PRINT_VERSION_INFO` | Prints the "Copy system info" text and carries on. |
-| `PUTIACNC_UPDATE_URL` | Where the update check looks (point it at a local file to test). |
+| `PATIOCNC_CONFIG_DIR` | Where preferences and libraries are read and written. `shot.sh` uses a throwaway folder; set it in the environment (not with `-e`) to start from a prepared one, e.g. with `machines/tx35` copied from `examples/machines/tx35` (a folder of its own per picture: the app saves its preferences there, the right panel's tab included). |
+| `PATIOCNC_WIN=WxH` | Window size (the smallest allowed is about 1354 wide). |
+| `PATIOCNC_THEME=light\|dark` | Overrides the desktop theme. |
+| `PATIOCNC_COLOURS=patiocnc\|desktop`, `PATIOCNC_FONTS=bundled\|desktop` | Overrides Preferences → Colours and *Use desktop fonts* (the PatioCNC palette or the desktop's accent on grey; Inter and IBM Plex Mono or the desktop's fonts). |
+| `PATIOCNC_COMPONENT_GALLERY=1` | Covers the window with the component gallery (`gui/src/gallery.rs`, development only): every shared control in each state, the type and colour roles and the semantic variants, in the current theme. |
+| `PATIOCNC_FONT_SIZE=px` | Overrides the desktop's UI font size, in logical pixels (the default is 14.7; try 18 or 22 for large text). |
+| `PATIOCNC_LANG=code` | Overrides the UI language (`en`, `it`, `pseudo`, …). |
+| `PATIOCNC_UNITS=in\|mm`, `PATIOCNC_FRACTIONS=1\|0` | Overrides display units and fractional inches. |
+| `PATIOCNC_STEP=design\|operations\|export` | The step of the workflow (`export` shows the 3D preview). `PATIOCNC_OPS_SPLIT` opens `Operations` with the 2D + 3D split. |
+| `PATIOCNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PATIOCNC_SPEED=n`, `PATIOCNC_T_FILE=path` | Playback position, speed index, or a file whose number sets the time. |
+| `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
+| `PATIOCNC_ZOOM=f` | Scales the 3D camera distance. |
+| `PATIOCNC_HIDE=left,right,machine,toolpaths,step` | Hides the side panels, the machine area outline, the toolpath lines, or the highlight of the step the 3D preview is at (any mix). |
+| `PATIOCNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
+| `PATIOCNC_SELECT=1,4,7` / `PATIOCNC_SELECT_ALL` / `PATIOCNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
+| `PATIOCNC_EDIT_PART=1` | Opens the first placed Part instance in the Part editor (Design): the edit bar, the Part's shapes and the rest of the drawing dimmed. |
+| `PATIOCNC_FEATURE=id` | Selects the Part shape with that id in Operations: the feature lit on every instance, its start marker on the first, and "Part feature · N instances" in the status bar. |
+| `PATIOCNC_CTX_MENU=x,y` | Opens the canvas right-click menu at window position `(x, y)` (for screenshots). |
+| `PATIOCNC_SHOW_*` (`ABOUT`, `ALIGN`, `ARRAY`, `CHECKS`, `CLEAN`, `COMBINE`, `CONFIRM`, `CORNERS`, `CRASH`, `ERR`, `EXPORT`, `MACHINES`, `NEST`, `OFFSET`, `PHOTO=picture`, `PICCHOICE=picture`, `PREFS`, `RELIEFGEN`, `SHORTCUTS`, `TEXT`, `TIME`, `TOOLS`, `TOUR=n`, `UPDATE`) | Opens that dialog, banner, tour step, or popover (`PATIOCNC_ALIGN` opens Align without changing the selection; `PATIOCNC_ARRAY_PATH=i` puts Array into along-path mode on shape `i`). |
+| `PATIOCNC_SPEED_UNIT=n` | The speed unit of the tool library window (and of the custom feeds block), with the lengths view it belongs to (0-2 mm, 3-5 inches): 0 mm/min, 1 mm/s, 2 m/min, 3 in/min, 4 in/s, 5 ft/min. |
+| `PATIOCNC_TAB_GCODE`, `PATIOCNC_TAB_NOTES`, `PATIOCNC_COLLAPSE=1,2` | The tab of `Export`'s panel (opens `Export` unless `PATIOCNC_STEP` says otherwise); folds operations by number. |
+| `PATIOCNC_IMPORT2=file`, `PATIOCNC_TRACE_MODE=centre` | Opens a bitmap in the Import bitmap dialog (centre line instead of outlines with the second). |
+| `PATIOCNC_OP=n` | Operation n (by position) is active with its shapes selected; all the others are folded. |
+| `PATIOCNC_NODE_EDIT=i`, `PATIOCNC_TAB_EDIT`, `PATIOCNC_ROTATE` | Starts point editing, tab placing or rotate mode. |
+| `PATIOCNC_TAB_EDIT=1` | The first operation gets manual tabs and is in tab placement (shows the Done button). |
+| `PATIOCNC_EXPORT_SPLIT=tool\|operation` | The split chosen in the export window (use with `PATIOCNC_SHOW_EXPORT`). |
+| `PATIOCNC_DESELECT` | Nothing is selected, after the `PATIOCNC_SHOW_*` tool windows are opened (to see their empty state). |
+| `PATIOCNC_SHOW_ERR[=warning|info]` | Shows a sample message in the banner: an error by default, or a warning or information. |
+| `PATIOCNC_DROPUP=snap_menu\|guides_menu` | Opens that drop-up menu of the bottom bar. |
+| `PATIOCNC_APPLY_NOTHING=array\|combine\|corners` | Opens that tool on a case where Apply changes nothing and presses Apply once, to see where its message goes. |
+| `PATIOCNC_TEXT_FONT=label` (with `PATIOCNC_SHOW_TEXT`: picks the font, e.g. `Single line · Roman`), `PATIOCNC_TEXT_SHAPE=inside\|outside` (with `PATIOCNC_TEXT_DEG=deg`, `PATIOCNC_TEXT_IN`, `PATIOCNC_TEXT_PLACE`: text on a shape), `PATIOCNC_PLACE_TEXT=..` (with `PATIOCNC_PLACE_AT=x,y`), `PATIOCNC_EDIT_TEXT` (with `PATIOCNC_EDIT_SIZE=mm`: the height changes as editing starts, so the preview differs from the text and the faded original shows), `PATIOCNC_FONT_LIST[=text]` (the font list stays open), `PATIOCNC_POLYGON=ring\|point`, `PATIOCNC_DYN=..`, `PATIOCNC_IMPORT2=file`, `PATIOCNC_RELIEF`, `PATIOCNC_TOOL_QUERY=..`, `PATIOCNC_TOOL_SEL=text` (selects the first tool of the current library whose name contains it) | Sets up a tool mid-use. |
+| `PATIOCNC_CHECK_SHOW=n`, `PATIOCNC_DEBUG_CHECKS` | Shows check result `n` in the 3D view; prints a summary of the checks. |
+| `PATIOCNC_MACH_TAB=machine\|post\|rack` | The machine manager's tab (with `PATIOCNC_SHOW_MACHINES`). |
+| `PATIOCNC_MACH_SEL=text` | The machine manager shows the first machine whose name contains it (e.g. `tx35`). |
+| `PATIOCNC_TEST_POST` | Opens the machine manager on the Post tab with the Test post window of the selected machine. |
+| `PATIOCNC_IMPORT_MACHINE=file.patiomachine` | Opens the import window (File → Import machine…) for that file. |
+| `PATIOCNC_SHOW_SETUP_IMPORT=file.patiobackup` | Opens the import window (File → Import app setup…) for that setup backup. |
+| `PATIOCNC_GCODE_LINE=n` | Line n of the G-code tab (1 = the first) is clicked once the program is there: the 3D preview goes to its step and draws it (amber). |
+| `PATIOCNC_TOOL_SEL=id:<tool id>` | Selects that tool in the tool library window, also a tool the project opened brings (e.g. `id:tx35-6mm-flat`). |
+| `PATIOCNC_PRINT_VERSION_INFO` | Prints the "Copy system info" text and carries on. |
+| `PATIOCNC_UPDATE_URL` | Where the update check looks (point it at a local file to test). |
 
 ### Sweeping every state, size and theme
 
@@ -168,7 +171,7 @@ comparison (it prints the generation time). A difference is where to look, not a
 cannot see still needs your eyes.
 
 Things to know:
-- Shift and Ctrl clicks are hard to send through Xvfb, so use `PUTIACNC_SELECT` instead.
+- Shift and Ctrl clicks are hard to send through Xvfb, so use `PATIOCNC_SELECT` instead.
 - The toolpath checks need up to a minute on a big project before their markers appear.
 - Anything that needs a real GPU, a trackpad (pinch-zoom) or macOS cursors cannot be tested this way.
 
@@ -208,13 +211,13 @@ On the machine: put no paper under the pen for the first run, start, and watch t
 
 ## Setup assistant
 
-`PUTIACNC_SHOW_SAMPLE[=box]` loads a sample project (with `PUTIACNC_STEP=export`, `PUTIACNC_AIR`, `PUTIACNC_NO_PATHS`). `PUTIACNC_SHOW_SURFACE` opens the Surface window; `=add` adds the surfacing to the project. `PUTIACNC_SHOW_REST` makes a pocket with a 6 mm cutter and a 2 mm Corners cutter (`=narrow`: a 4 mm wide pocket with no Corners cutter, for the no-toolpath message). `PUTIACNC_SHOW_FINGERS=1` opens the Finger joint window with every shape selected. `PUTIACNC_SHOW_BOX=1` opens the Box window (`=dogbone` with the dogbone options on).
+`PATIOCNC_SHOW_SAMPLE[=box]` loads a sample project (with `PATIOCNC_STEP=export`, `PATIOCNC_AIR`, `PATIOCNC_NO_PATHS`). `PATIOCNC_SHOW_SURFACE` opens the Surface window; `=add` adds the surfacing to the project. `PATIOCNC_SHOW_REST` makes a pocket with a 6 mm cutter and a 2 mm Corners cutter (`=narrow`: a 4 mm wide pocket with no Corners cutter, for the no-toolpath message). `PATIOCNC_SHOW_FINGERS=1` opens the Finger joint window with every shape selected. `PATIOCNC_SHOW_BOX=1` opens the Box window (`=dogbone` with the dogbone options on).
 
-`PUTIACNC_SHOW_SETUP=1` opens the assistant as on a first run (`=again` as when run from the Help menu), `PUTIACNC_SETUP_STEP=n` starts at step n (0–3), `PUTIACNC_SETUP_INCHES=1` with inches chosen, `PUTIACNC_SETUP_PICK=n` with the n-th machine of the catalogue picked. `PUTIACNC_SKIP_SETUP=1` keeps it from opening on a fresh config folder; `scripts/shot.sh` sets it by default.
+`PATIOCNC_SHOW_SETUP=1` opens the assistant as on a first run (`=again` as when run from the Help menu), `PATIOCNC_SETUP_STEP=n` starts at step n (0–3), `PATIOCNC_SETUP_INCHES=1` with inches chosen, `PATIOCNC_SETUP_PICK=n` with the n-th machine of the catalogue picked. `PATIOCNC_SKIP_SETUP=1` keeps it from opening on a fresh config folder; `scripts/shot.sh` sets it by default.
 
 - Quick tour: Help → Quick tour; each of the 8 steps highlights the named area and the card stays on screen. Also try "Start with a quick tour" on the last setup page.
 
-- Try a sample: Generate → Sample projects → Name plate, Finger-joint box and 3D relief, in mm and in inches, with a small and a large machine: it fits the stock, the Notes tab explains it, the toolpath generates. `PUTIACNC_SHOW_SAMPLE=1` loads it at start.
+- Try a sample: Generate → Sample projects → Name plate, Finger-joint box and 3D relief, in mm and in inches, with a small and a large machine: it fits the stock, the Notes tab explains it, the toolpath generates. `PATIOCNC_SHOW_SAMPLE=1` loads it at start.
 
 - Setup sheet: File → Setup sheet… on a project with two tools, a pause, an air cut and an inlay with a separate plug piece; open the page and print preview it (A4 and Letter): it should fit on one or two pages, with no table cut off. Try it in mm and in inches. Unit tests (`src/setupsheet.rs`) check the sections, the escaping of names and notes, inch units, and the air-cut and pause rows.
 
@@ -233,7 +236,7 @@ After `cargo test --workspace`, build the GUI and open `tests/data/two_ops_toolc
 9. Leave Display DPI on Auto and check that Preferences shows a detected monitor DPI, or explicitly reports a system estimate if physical dimensions are unavailable. Move the window between monitors and check that the automatic value follows the active monitor. Choose 100% from the 2D zoom menu and compare a known length with a physical ruler; manually adjust DPI only to calibrate inaccurate display metadata. Toggling the machine work area or changing the bed size must not change the meaning of 100%. Fit still frames the bed.
 10. With enough operations to scroll, move a lower operation up/down. Its header must scroll into view at its new position.
 11. Inspect the faded toolpaths against the solid design outlines. Change Toolpath opacity in Preferences and toggle Toolpaths off/on.
-12. Save As to a `.putia` file, close and reopen it. Check shapes, operations and dimensions. Open legacy `.putiacnc` and `.project.json` files as well.
+12. Save As to a `.patio` file, close and reopen it. Check shapes, operations and dimensions. Open `.project.json` files and the `.putia` and `.putiacnc` files of PutiaCNC as well.
 
 ## Precision editing and recovery walkthrough
 
@@ -252,6 +255,6 @@ After `cargo test --workspace`, build the GUI and open `tests/data/two_ops_toolc
 3. In Edit shapes…, Remove selected shapes from one operation; the other still cuts it. Add it back. Replace with selection affects only that operation. Undo/redo each change.
 4. Delete an operation: its geometry stays and other links remain. Delete the outline: it disappears from every operation; undo restores all links. Duplicate/array copies retain all links.
 5. Place different manual tabs in two profiles using the same outline. Move/scale it and verify both sets follow their anchors independently. Remove membership from only one profile and check only its anchors are removed.
-6. Save a `.putia` project and reopen it. Export per operation and per tool; each file must cut only its intended operation. Reorder the operations and repeat. Original single-operation JSON files keep their original toolpaths.
+6. Save a `.patio` project and reopen it. Export per operation and per tool; each file must cut only its intended operation. Reorder the operations and repeat. Original single-operation JSON files keep their original toolpaths.
 
 The file's legacy `op` value remains a number for zero/one operation and becomes an array of operation IDs for shared geometry. Geometry is stored once; operation references use stable IDs, independent of list order.

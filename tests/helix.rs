@@ -1,10 +1,10 @@
 //! Helical entry: a spiral down beside the start of a pocket's first ring or a profile.
-use putiacnc_core::sim::Sim;
-use putiacnc_core::{generate, load_project, Units};
+use patiocnc_core::sim::Sim;
+use patiocnc_core::{generate, load_project, Units};
 use std::fs;
 use std::path::PathBuf;
 
-fn project(name: &str, helix: bool) -> putiacnc_core::ProjectData {
+fn project(name: &str, helix: bool) -> patiocnc_core::ProjectData {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data")
@@ -13,9 +13,9 @@ fn project(name: &str, helix: bool) -> putiacnc_core::ProjectData {
     for o in &mut d.ops {
         if matches!(
             o.p.kind,
-            putiacnc_core::opkind::OpKind::Outside
-                | putiacnc_core::opkind::OpKind::Inside
-                | putiacnc_core::opkind::OpKind::Pocket
+            patiocnc_core::opkind::OpKind::Outside
+                | patiocnc_core::opkind::OpKind::Inside
+                | patiocnc_core::opkind::OpKind::Pocket
         ) {
             o.p.helix = helix;
             o.p.lead = None;

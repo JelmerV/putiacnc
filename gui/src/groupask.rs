@@ -2,8 +2,8 @@
 //! Never silently reassigns geometry to another layer; lets the user pick the group's layer explicitly
 //! and commits the grouping and layer placement as one undo step.
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::{objects, selection};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::{objects, selection};
 use std::collections::BTreeSet;
 
 /// Pending cross-layer grouping request.
@@ -71,15 +71,14 @@ pub fn window(
                     ui.horizontal(|ui| {
                         let c = l.rgb().unwrap_or([0x80, 0x80, 0x80]);
                         let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                        ui.painter().rect_filled(dot_rect.shrink(1.0), 3.0, egui::Color32::from_rgb(c[0], c[1], c[2]));
+                        ui.painter().rect_filled(dot_rect.shrink(1.0), crate::theme::radius::S, egui::Color32::from_rgb(c[0], c[1], c[2]));
                         let label = if involved.contains(&l.id) {
                             l.name.clone()
                         } else {
                             tr_f("{name} (other layer)", &[("name", &l.name)])
                         };
                         let enabled = movable && objects::layer_accepts_objects(doc.data(), l.id);
-                        if ui.add_enabled(enabled, egui::RadioButton::new(current.target == l.id, label))
-                            .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
+                        if crate::theme::components::input_scope(ui, |ui| ui.add_enabled(enabled, egui::RadioButton::new(current.target == l.id, label)).on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE)))
                             .clicked()
                         {
                             current.target = l.id;
@@ -100,7 +99,7 @@ pub fn window(
             confirm &= can_move && changes.is_empty();
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.add_enabled(can_move, egui::Button::new(tr("Group")).fill(ui.visuals().selection.bg_fill))
+                if ui.add_enabled(can_move, crate::theme::components::primary(ui, tr("Group")))
                     .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
                     .on_hover_text(tr("Move the selected objects to this layer and group them"))
                     .clicked()
@@ -134,7 +133,7 @@ pub fn window(
 mod tests {
     use super::*;
     use crate::app::App;
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
 
     #[test]
     fn cross_layer_grouping_shows_machining_changes_before_applying() {
@@ -144,11 +143,11 @@ mod tests {
                 shapes::new_circle([10.0, 10.0], 4.0, 0),
                 shapes::new_circle([30.0, 10.0], 4.0, 0),
             ];
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
             let target = d.add_layer("Cut");
             d.loops[1].lay = Some(target);
             let selected = [d.loops[1].id].into_iter().collect();
-            shapes::add_operation(d, &selected, putiacnc_core::opkind::OpKind::Outside);
+            shapes::add_operation(d, &selected, patiocnc_core::opkind::OpKind::Outside);
             d.loops[1].ops.clear();
             d.ops[0].p.layers = vec![target];
             target
@@ -225,7 +224,7 @@ mod tests {
                 shapes::new_circle([10.0, 10.0], 4.0, 0),
                 shapes::new_circle([30.0, 10.0], 4.0, 0),
             ];
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let lay2 = a.edit(None, |d| d.add_layer("Layer 2"));
         a.edit(None, |d| {

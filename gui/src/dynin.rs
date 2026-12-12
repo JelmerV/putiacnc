@@ -2,8 +2,8 @@
 //! panel takes the exact values (position, length and angle, or width and height).
 use crate::app::{App, Mode};
 use eframe::egui::{self, Key, Modifiers, Vec2};
-use putiacnc_core::i18n::tr;
-use putiacnc_core::shapes;
+use patiocnc_core::i18n::tr;
+use patiocnc_core::shapes;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -140,7 +140,7 @@ pub fn evaluate(
 /// What Enter would add, as outlines for the preview (world mm): one polyline per outline or mark.
 pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[f64; 2]>>> {
     let d = app.canvas.dyn_in.as_ref()?;
-    let closed = |l: putiacnc_core::model::LoopData| -> Vec<[f64; 2]> {
+    let closed = |l: patiocnc_core::model::LoopData| -> Vec<[f64; 2]> {
         let mut v: Vec<[f64; 2]> = l
             .pts
             .chunks_exact(2)
@@ -157,7 +157,7 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
             vec![[p[0], p[1] - 1.5], [p[0], p[1] + 1.5]],
         ]
     };
-    let marks = |v: Vec<putiacnc_core::model::LoopData>| -> Vec<Vec<[f64; 2]>> {
+    let marks = |v: Vec<patiocnc_core::model::LoopData>| -> Vec<Vec<[f64; 2]>> {
         v.iter()
             .filter_map(shapes::bbox)
             .flat_map(|b| cross([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]))
@@ -214,7 +214,7 @@ pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[
 }
 
 /// Drill points typed in: they join the drawing and the tool stays active.
-fn add_points(app: &mut App, v: Vec<putiacnc_core::model::LoopData>) {
+fn add_points(app: &mut App, v: Vec<patiocnc_core::model::LoopData>) {
     if v.is_empty() {
         return;
     }
@@ -373,9 +373,10 @@ pub fn drive(
                         .spacing([6.0, 4.0])
                         .show(ui, |ui| {
                             for (k, lab) in labels.iter().enumerate() {
-                                ui.label(putiacnc_core::i18n::tr_dyn(lab)); // the words are texts of other windows too
+                                ui.label(patiocnc_core::i18n::tr_dyn(lab)); // the words are texts of other windows too
                                 let id = egui::Id::new(("dynin_field", k));
-                                let r = ui.add(
+                                let r = crate::theme::components::field(
+                                    ui,
                                     egui::TextEdit::singleline(&mut d.vals[k])
                                         .id(id)
                                         .desired_width(64.0),

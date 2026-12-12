@@ -1,7 +1,7 @@
 //! Placing holding tabs by hand on an operation's outline.
 use super::*;
 use crate::app::TabRef;
-use putiacnc_core::parts;
+use patiocnc_core::parts;
 
 // ------------------------------------------------------------------- manual holding tabs
 
@@ -44,7 +44,7 @@ pub(super) fn nearest_outline(
 
 /// The manual tabs that Parts hold for operation `op_id`, on every shown instance: (tab, point, outline direction).
 pub(super) fn part_tab_marks(
-    d: &putiacnc_core::model::ProjectData,
+    d: &patiocnc_core::model::ProjectData,
     op_id: i64,
 ) -> Vec<(TabRef, [f64; 2], [f64; 2])> {
     parts::placed_tabs(d, op_id)
@@ -244,11 +244,11 @@ pub(super) fn tab_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
         .order(egui::Order::Middle)
         .fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra))
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
+            crate::theme::components::floating_bar(ui)
                 .inner_margin(egui::Margin::symmetric(10.0, 6.0))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(putiacnc_core::i18n::tr_nf(
+                        ui.label(patiocnc_core::i18n::tr_nf(
                             n as u64,
                             "Placing tabs for operation {k} · {n} tab",
                             "Placing tabs for operation {k} · {n} tabs",
@@ -258,8 +258,8 @@ pub(super) fn tab_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                         if crate::icons::icon_text_button(
                             ui,
                             Icon::Check,
-                            putiacnc_core::i18n::tr("Done"),
-                            putiacnc_core::i18n::tr("Stop placing tabs (Esc)"),
+                            patiocnc_core::i18n::tr("Done"),
+                            patiocnc_core::i18n::tr("Stop placing tabs (Esc)"),
                             None,
                         )
                         .clicked()

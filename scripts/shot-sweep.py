@@ -5,7 +5,7 @@
   scripts/shot-sweep.py --full           # both themes and three sizes (about 15 minutes)
   scripts/shot-sweep.py --update         # keep this run as the baseline (shot-sweep/baseline)
   scripts/shot-sweep.py --only 3d,gcode  # only the states whose name contains one of these words
-  scripts/shot-sweep.py -b path/to/putiacnc
+  scripts/shot-sweep.py -b path/to/patiocnc
 
 What it checks in every picture:
   * the window is drawn: not one flat colour, the side panels and the canvas are not empty;
@@ -31,45 +31,45 @@ OUT = os.path.join(ROOT, "shot-sweep")
 # name, project, extra environment, seconds to wait
 STATES = [
     ("design", "outside_holes", {}, 4),
-    ("design-selected", "outside_holes", {"PUTIACNC_SELECT_ALL": "1"}, 4),
-    ("ops-folded", "two_ops_toolchange", {"PUTIACNC_STEP": "operations", "PUTIACNC_COLLAPSE": "1,2"}, 4),
-    ("ops-pocket-island", "pocket_island", {"PUTIACNC_STEP": "operations", "PUTIACNC_OP": "1"}, 4),
-    ("ops-tabs", "tabs", {"PUTIACNC_STEP": "operations", "PUTIACNC_TAB_EDIT": "1"}, 4),
-    ("ops-split", "two_ops_toolchange", {"PUTIACNC_OPS_SPLIT": "1", "PUTIACNC_PLAY": "0.5"}, 7),
-    ("3d", "outside_holes", {"PUTIACNC_STEP": "export", "PUTIACNC_PLAY": "0.5"}, 7),
-    ("3d-vbit", "vbit_profile", {"PUTIACNC_STEP": "export", "PUTIACNC_PLAY": "1"}, 7),
-    ("3d-paused", "two_ops_toolchange", {"PUTIACNC_STEP": "export", "PUTIACNC_PLAY": "-1"}, 7),
-    ("3d-holder-hit", "holder_clamp.json", {"PUTIACNC_STEP": "export", "PUTIACNC_PLAY": "0.24"}, 7),
-    ("tab-gcode", "two_ops_toolchange", {"PUTIACNC_TAB_GCODE": "1"}, 5),
-    ("tab-notes", "outside_holes", {"PUTIACNC_TAB_NOTES": "1"}, 4),
-    ("banner-error", "outside_holes", {"PUTIACNC_SHOW_ERR": "1"}, 4),
-    ("banner-warning", "outside_holes", {"PUTIACNC_SHOW_ERR": "warning"}, 4),
-    ("dialog-machines", "outside_holes", {"PUTIACNC_SHOW_MACHINES": "1"}, 4),
-    ("dialog-tools", "outside_holes", {"PUTIACNC_SHOW_TOOLS": "1"}, 4),
-    ("dialog-shortcuts", "outside_holes", {"PUTIACNC_SHOW_SHORTCUTS": "1"}, 4),
-    ("dialog-about", "outside_holes", {"PUTIACNC_SHOW_ABOUT": "1"}, 4),
-    ("dialog-array", "outside_holes", {"PUTIACNC_SHOW_ARRAY": "1", "PUTIACNC_SELECT": "0"}, 4),
-    ("dialog-combine", "outside_holes", {"PUTIACNC_SHOW_COMBINE": "1", "PUTIACNC_SELECT": "0,1"}, 4),
-    ("dialog-corners", "outside_holes", {"PUTIACNC_SHOW_CORNERS": "1", "PUTIACNC_SELECT": "0"}, 4),
-    ("dialog-offset", "outside_holes", {"PUTIACNC_SHOW_OFFSET": "1", "PUTIACNC_SELECT": "0"}, 4),
-    ("dialog-clean", "outside_holes", {"PUTIACNC_SHOW_CLEAN": "1"}, 4),
-    ("dialog-time", "two_ops_toolchange", {"PUTIACNC_SHOW_TIME": "1"}, 5),
-    ("dialog-checks", "outside_holes", {"PUTIACNC_SHOW_CHECKS": "1"}, 6),
-    ("hidden-panels", "outside_holes", {"PUTIACNC_HIDE": "left,right"}, 4),
+    ("design-selected", "outside_holes", {"PATIOCNC_SELECT_ALL": "1"}, 4),
+    ("ops-folded", "two_ops_toolchange", {"PATIOCNC_STEP": "operations", "PATIOCNC_COLLAPSE": "1,2"}, 4),
+    ("ops-pocket-island", "pocket_island", {"PATIOCNC_STEP": "operations", "PATIOCNC_OP": "1"}, 4),
+    ("ops-tabs", "tabs", {"PATIOCNC_STEP": "operations", "PATIOCNC_TAB_EDIT": "1"}, 4),
+    ("ops-split", "two_ops_toolchange", {"PATIOCNC_OPS_SPLIT": "1", "PATIOCNC_PLAY": "0.5"}, 7),
+    ("3d", "outside_holes", {"PATIOCNC_STEP": "export", "PATIOCNC_PLAY": "0.5"}, 7),
+    ("3d-vbit", "vbit_profile", {"PATIOCNC_STEP": "export", "PATIOCNC_PLAY": "1"}, 7),
+    ("3d-paused", "two_ops_toolchange", {"PATIOCNC_STEP": "export", "PATIOCNC_PLAY": "-1"}, 7),
+    ("3d-holder-hit", "holder_clamp.json", {"PATIOCNC_STEP": "export", "PATIOCNC_PLAY": "0.24"}, 7),
+    ("tab-gcode", "two_ops_toolchange", {"PATIOCNC_TAB_GCODE": "1"}, 5),
+    ("tab-notes", "outside_holes", {"PATIOCNC_TAB_NOTES": "1"}, 4),
+    ("banner-error", "outside_holes", {"PATIOCNC_SHOW_ERR": "1"}, 4),
+    ("banner-warning", "outside_holes", {"PATIOCNC_SHOW_ERR": "warning"}, 4),
+    ("dialog-machines", "outside_holes", {"PATIOCNC_SHOW_MACHINES": "1"}, 4),
+    ("dialog-tools", "outside_holes", {"PATIOCNC_SHOW_TOOLS": "1"}, 4),
+    ("dialog-shortcuts", "outside_holes", {"PATIOCNC_SHOW_SHORTCUTS": "1"}, 4),
+    ("dialog-about", "outside_holes", {"PATIOCNC_SHOW_ABOUT": "1"}, 4),
+    ("dialog-array", "outside_holes", {"PATIOCNC_SHOW_ARRAY": "1", "PATIOCNC_SELECT": "0"}, 4),
+    ("dialog-combine", "outside_holes", {"PATIOCNC_SHOW_COMBINE": "1", "PATIOCNC_SELECT": "0,1"}, 4),
+    ("dialog-corners", "outside_holes", {"PATIOCNC_SHOW_CORNERS": "1", "PATIOCNC_SELECT": "0"}, 4),
+    ("dialog-offset", "outside_holes", {"PATIOCNC_SHOW_OFFSET": "1", "PATIOCNC_SELECT": "0"}, 4),
+    ("dialog-clean", "outside_holes", {"PATIOCNC_SHOW_CLEAN": "1"}, 4),
+    ("dialog-time", "two_ops_toolchange", {"PATIOCNC_SHOW_TIME": "1"}, 5),
+    ("dialog-checks", "outside_holes", {"PATIOCNC_SHOW_CHECKS": "1"}, 6),
+    ("hidden-panels", "outside_holes", {"PATIOCNC_HIDE": "left,right"}, 4),
     # phase 4c: the machine manager's Post and Tool rack tabs, Test post, the tool manager's slots, the export window of a tool changer,
     # the import window, and a G-code line of the TX-35 (no spaces, modal moves) selected with its step in the 3D preview
-    ("dialog-machines-post", "tx35_two_tools", {"PUTIACNC_SHOW_MACHINES": "1", "PUTIACNC_MACH_TAB": "post"}, 5),
-    ("dialog-machines-post-grbl", "two_ops_toolchange", {"PUTIACNC_SHOW_MACHINES": "1", "PUTIACNC_MACH_TAB": "post"}, 5),
-    ("dialog-machines-rack", "tx35_two_tools", {"PUTIACNC_SHOW_MACHINES": "1", "PUTIACNC_MACH_TAB": "rack"}, 5),
-    ("dialog-test-post", "tx35_two_tools", {"PUTIACNC_TEST_POST": "1"}, 5),
-    ("dialog-tools-slots", "tx35_two_tools", {"PUTIACNC_SHOW_TOOLS": "1", "PUTIACNC_TOOL_SEL": "id:tx35-6mm-flat"}, 5),
-    ("dialog-export-tx35", "tx35_two_tools", {"PUTIACNC_SHOW_EXPORT": "1"}, 6),
-    ("dialog-import-machine", "outside_holes", {"PUTIACNC_IMPORT_MACHINE": "@tx35.putiamachine"}, 5),
-    ("3d-gcode-line-tx35", "tx35_two_tools", {"PUTIACNC_STEP": "export", "PUTIACNC_TAB_GCODE": "1", "PUTIACNC_GCODE_LINE": "20"}, 8),
+    ("dialog-machines-post", "tx35_two_tools", {"PATIOCNC_SHOW_MACHINES": "1", "PATIOCNC_MACH_TAB": "post"}, 5),
+    ("dialog-machines-post-grbl", "two_ops_toolchange", {"PATIOCNC_SHOW_MACHINES": "1", "PATIOCNC_MACH_TAB": "post"}, 5),
+    ("dialog-machines-rack", "tx35_two_tools", {"PATIOCNC_SHOW_MACHINES": "1", "PATIOCNC_MACH_TAB": "rack"}, 5),
+    ("dialog-test-post", "tx35_two_tools", {"PATIOCNC_TEST_POST": "1"}, 5),
+    ("dialog-tools-slots", "tx35_two_tools", {"PATIOCNC_SHOW_TOOLS": "1", "PATIOCNC_TOOL_SEL": "id:tx35-6mm-flat"}, 5),
+    ("dialog-export-tx35", "tx35_two_tools", {"PATIOCNC_SHOW_EXPORT": "1"}, 6),
+    ("dialog-import-machine", "outside_holes", {"PATIOCNC_IMPORT_MACHINE": "@tx35.patiomachine"}, 5),
+    ("3d-gcode-line-tx35", "tx35_two_tools", {"PATIOCNC_STEP": "export", "PATIOCNC_TAB_GCODE": "1", "PATIOCNC_GCODE_LINE": "20"}, 8),
     # three-step workflow, phases 8-9: Parts in Design (the Objects & Parts list), the Part editor, a Part feature picked in Operations
     ("design-parts", "parts", {}, 4),
-    ("part-edit", "parts", {"PUTIACNC_EDIT_PART": "1"}, 4),
-    ("ops-part-feature", "parts", {"PUTIACNC_STEP": "operations", "PUTIACNC_FEATURE": "1"}, 4),
+    ("part-edit", "parts", {"PATIOCNC_EDIT_PART": "1"}, 4),
+    ("ops-part-feature", "parts", {"PATIOCNC_STEP": "operations", "PATIOCNC_FEATURE": "1"}, 4),
 ]
 
 QUICK_SIZES = ["1354x640", "1500x900"]
@@ -90,11 +90,11 @@ def flat(img, box):
 
 def step_of(env):
     """The step a state opens in, as the program decides it (scenes.rs)."""
-    if "PUTIACNC_STEP" in env:
-        return env["PUTIACNC_STEP"]
-    if "PUTIACNC_OPS_SPLIT" in env:
+    if "PATIOCNC_STEP" in env:
+        return env["PATIOCNC_STEP"]
+    if "PATIOCNC_OPS_SPLIT" in env:
         return "operations"
-    if "PUTIACNC_TAB_GCODE" in env or "PUTIACNC_TAB_NOTES" in env:
+    if "PATIOCNC_TAB_GCODE" in env or "PATIOCNC_TAB_NOTES" in env:
         return "export"
     return "design"
 
@@ -163,9 +163,9 @@ def main():
     ap.add_argument("-b", "--binary", default="")
     ap.add_argument("--threshold", type=float, default=0.003)
     a = ap.parse_args()
-    binary = a.binary or os.path.join(os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target")), "debug", "putiacnc")
+    binary = a.binary or os.path.join(os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target")), "debug", "patiocnc")
     if not os.access(binary, os.X_OK):
-        sys.exit(f"No program at {binary}. Build it first: cargo build -p putiacnc-gui")
+        sys.exit(f"No program at {binary}. Build it first: cargo build -p patiocnc-gui")
     sizes = FULL_SIZES if a.full else QUICK_SIZES
     themes = ["light", "dark"] if a.full else ["light"]
     only = [w for w in a.only.split(",") if w]
@@ -173,9 +173,9 @@ def main():
     for d in ("out", "diff"):
         shutil.rmtree(os.path.join(OUT, d), ignore_errors=True)
         os.makedirs(os.path.join(OUT, d))
-    # the TX-35's machine folder as a .putiamachine (a zip of its files at the top), for the import window
+    # the TX-35's machine folder as a .patiomachine (a zip of its files at the top), for the import window
     import zipfile
-    with zipfile.ZipFile(os.path.join(OUT, "tx35.putiamachine"), "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(os.path.join(OUT, "tx35.patiomachine"), "w", zipfile.ZIP_DEFLATED) as z:
         for f in ("machine.json", "post.toml"):
             z.write(os.path.join(ROOT, "examples", "machines", "tx35", f), f)
     base = os.path.join(OUT, "baseline")
@@ -192,7 +192,7 @@ def main():
                 out = os.path.join(OUT, "out", tag + ".png")
                 cmd = ["sh", os.path.join(HERE, "shot.sh"), "-w", size, "-t", theme, "-s", str(wait), "-b", binary, "-o", out]
                 for key, val in env.items():
-                    # "@name": a file this script writes into shot-sweep/ (the TX-35's .putiamachine)
+                    # "@name": a file this script writes into shot-sweep/ (the TX-35's .patiomachine)
                     if val.startswith("@"):
                         val = os.path.join(OUT, val[1:])
                     cmd += ["-e", f"{key}={val}"]

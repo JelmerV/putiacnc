@@ -3,7 +3,7 @@
 
 [post]
 format_version = 1
-name = "GRBL"            # written in the first comment: (PutiaCNC - GRBL)
+name = "GRBL"            # written in the first comment: (PatioCNC - GRBL)
 extension = "nc"
 line_ending = "lf"
 

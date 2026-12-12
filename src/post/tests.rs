@@ -110,7 +110,7 @@ fn program(d: Dialect, units: Units) -> Program {
     let manual = caps.tool_change == ToolChangeMode::Manual;
     let by_hand = caps.spindle == SpindleCtl::Manual;
     let mut ev = vec![
-        c("PutiaCNC - test", Info),
+        c("PatioCNC - test", Info),
         c(
             "Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface",
             Info,
@@ -175,7 +175,7 @@ fn program(d: Dialect, units: Units) -> Program {
 #[test]
 fn grbl_metric() {
     let want = "\
-(PutiaCNC - test)
+(PatioCNC - test)
 (Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 G21 G90 G17 G94 G56
 G0 Z5
@@ -233,7 +233,7 @@ fn grbl_imperial() {
 #[test]
 fn mach_metric() {
     let want = "\
-(PutiaCNC - test)
+(PatioCNC - test)
 (Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 G21 G90 G17 G94
 G40 G49 G80
@@ -263,7 +263,7 @@ M30";
     );
     let i = text(Dialect::Mach, &program(Dialect::Mach, Units::Imperial));
     assert!(
-        i.starts_with("(PutiaCNC - test)\n(Stock 100 x 50 x 12 mm;")
+        i.starts_with("(PatioCNC - test)\n(Stock 100 x 50 x 12 mm;")
             && i.contains("\nG20 G90 G17 G94\nG40 G49 G80\nG56\nG0 Z0.1969\n"),
         "{i}"
     );
@@ -279,7 +279,7 @@ M30";
 #[test]
 fn marlin_metric() {
     let want = "\
-; PutiaCNC - test
+; PatioCNC - test
 ; Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface
 G21 G90
 ; Marlin: jog the tool to the zero of the job and set it there with G92 X0 Y0 Z0 before you run this file
@@ -577,7 +577,7 @@ fn stops_are_read_back() {
 fn the_default_of_every_handler() {
     let p = pkg("");
     let want = "\
-(PutiaCNC - test program)
+(PatioCNC - test program)
 (Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface)
 G21 G90 G17 G54
 G0 Z5
@@ -1318,7 +1318,7 @@ fn every_load_error_names_the_file_the_line_and_the_fix() {
     assert_eq!(e.line, Some(2));
     assert!(
         e.message
-            .contains("format_version 2 is not one this PutiaCNC reads"),
+            .contains("format_version 2 is not one this PatioCNC reads"),
         "the version first, before the unknown key: {e}"
     );
     // syntax, unknown keys and sections, wrong types
@@ -2352,7 +2352,7 @@ fn the_names_putiacnc_reads_must_have_their_type() {
         assert_eq!(e.line, Some(5), "{key}");
         assert!(
             e.message.contains(&format!(
-                "property `{key}`: PutiaCNC reads this name itself"
+                "property `{key}`: PatioCNC reads this name itself"
             )),
             "{e}"
         );

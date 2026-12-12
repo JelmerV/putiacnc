@@ -1,4 +1,4 @@
-//! Machine folder persistence (`<config dir>/machines/`) and `.putiamachine` zip import/export.
+//! Machine folder persistence (`<config dir>/machines/`) and `.patiomachine` zip import/export.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -24,25 +24,31 @@ pub const OLD_LIST: &str = "machines.json";
 /// The files of a post package a machine folder may hold.
 pub const POST_FILES: [&str; 2] = [MANIFEST, crate::post::machine::SCRIPT];
 /// The extension of a machine exported as one file.
-pub const EXTENSION: &str = "putiamachine";
+pub const EXTENSION: &str = "patiomachine";
 
-/// Where PutiaCNC keeps its settings (machines, tool libraries, preferences): `PUTIACNC_CONFIG_DIR` when set, else the system's
-/// config folder (`$XDG_CONFIG_HOME/putiacnc`, `~/.config/putiacnc`, `%APPDATA%\PutiaCNC`, `~/Library/Application Support/PutiaCNC`).
+/// Where PatioCNC keeps its settings (machines, tool libraries, preferences): `PATIOCNC_CONFIG_DIR` when set, else the system's
+/// config folder (`$XDG_CONFIG_HOME/patiocnc`, `~/.config/patiocnc`, `%APPDATA%\PatioCNC`, `~/Library/Application Support/PatioCNC`).
+/// The first start imports PutiaCNC's folder into it (`legacy::import_config_on_first_start`).
 pub fn config_dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("PUTIACNC_CONFIG_DIR") {
+    if let Some(d) = std::env::var_os("PATIOCNC_CONFIG_DIR") {
         return Some(PathBuf::from(d));
     }
+    config_dir_named("patiocnc", "PatioCNC")
+}
+
+/// The system's config folder for an app called `lower` (Linux) or `title` (Windows, macOS), ignoring `PATIOCNC_CONFIG_DIR`.
+pub(crate) fn config_dir_named(lower: &str, title: &str) -> Option<PathBuf> {
     if let Some(x) = std::env::var_os("XDG_CONFIG_HOME") {
-        return Some(PathBuf::from(x).join("putiacnc"));
+        return Some(PathBuf::from(x).join(lower));
     }
     if cfg!(windows) {
-        return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("PutiaCNC"));
+        return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(title));
     }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     Some(if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/PutiaCNC")
+        home.join("Library/Application Support").join(title)
     } else {
-        home.join(".config/putiacnc")
+        home.join(".config").join(lower)
     })
 }
 
@@ -140,7 +146,7 @@ pub(super) fn read_post_files(dir: &Path) -> Result<BTreeMap<String, String>, St
 }
 
 /// Reads one machine folder: `machine.json` and the post files. `label` names the folder in messages and in the machine's
-/// `PostPackage.folder` ("machines/tx35", or the path given to `putia-gcode --machine`). Notes: the machine uses its own post but
+/// `PostPackage.folder` ("machines/tx35", or the path given to `patio-gcode --machine`). Notes: the machine uses its own post but
 /// the folder has none.
 pub fn read_folder(dir: &Path, label: &str) -> Result<(Machine, Vec<String>), String> {
     let json = read_opt(&dir.join(MACHINE_JSON))?.ok_or_else(|| format!("{label}: no {MACHINE_JSON} (a machine folder holds {MACHINE_JSON}, and {MANIFEST} for a post of its own)"))?;
@@ -383,7 +389,7 @@ impl Store {
         f
     }
 
-    /// Adds the machine of a `.putiamachine` file (`bytes`) to the list and writes its folder. Its id and name are kept unless another
+    /// Adds the machine of a `.patiomachine` file (`bytes`) to the list and writes its folder. Its id and name are kept unless another
     /// machine has them (then a new id, a numbered name); the folder is named after the zip's own folder or `name_hint` (the file name),
     /// numbered when taken. A zip with a path outside the machine's folder imports nothing. A post that does not load is imported as it
     /// is and reported in the notes (fix it in the folder; the machine cannot export until then).
@@ -482,7 +488,7 @@ impl Store {
 }
 
 /// The installed machines under `config`, read only (nothing is moved or written): `None` while the machine list has no folders yet.
-/// For `putia-gcode`, which compares a project's copy of a machine's own post with the installed one.
+/// For `patio-gcode`, which compares a project's copy of a machine's own post with the installed one.
 pub fn installed(config: &Path) -> Option<Machines> {
     let root = config.join(MACHINES_DIR);
     if !root.join(INDEX).exists() && !has_machine_folders(&root) {
@@ -506,11 +512,11 @@ pub struct Imported {
     pub notes: Vec<String>,
 }
 
-/// The largest file a `.putiamachine` may hold, and the most entries: a machine file is a few kilobytes.
+/// The largest file a `.patiomachine` may hold, and the most entries: a machine file is a few kilobytes.
 const MAX_FILE: u64 = 4 << 20;
 const MAX_ENTRIES: usize = 64;
 
-/// One machine folder as a `.putiamachine` (a zip): `machine.json` and the post files at the top level, as they are on disk. Refused
+/// One machine folder as a `.patiomachine` (a zip): `machine.json` and the post files at the top level, as they are on disk. Refused
 /// when `machine.json` is not a machine, or when the folder's post does not load or the machine uses its own post and has none: a
 /// file someone else imports must work.
 pub fn export_folder(dir: &Path) -> Result<Vec<u8>, String> {
@@ -557,7 +563,7 @@ pub fn zip_files(files: &BTreeMap<String, String>) -> Result<Vec<u8>, String> {
     Ok(w.finish().map_err(|e| e.to_string())?.into_inner())
 }
 
-/// What a `.putiamachine` holds, read and checked.
+/// What a `.patiomachine` holds, read and checked.
 pub(super) struct Unzipped {
     /// By name, at the folder's top level.
     pub(super) files: BTreeMap<String, String>,
@@ -566,7 +572,7 @@ pub(super) struct Unzipped {
     pub(super) notes: Vec<String>,
 }
 
-/// Reads a `.putiamachine`. Every path must stay inside the folder: an absolute path, a drive, `..`, a backslash or a link refuses the
+/// Reads a `.patiomachine`. Every path must stay inside the folder: an absolute path, a drive, `..`, a backslash or a link refuses the
 /// whole file. The files may sit at the top level or all in one folder; anything but `machine.json` and the post files is left out
 /// (and noted).
 pub(super) fn unzip_folder(bytes: &[u8]) -> Result<Unzipped, String> {
@@ -658,7 +664,7 @@ mod folder_tests {
 
     /// A fresh, empty folder of its own for one test.
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("putia-machines-{}-{name}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("patio-machines-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -744,7 +750,7 @@ mod folder_tests {
             "{:?}",
             l.notes
         );
-        // putia-gcode --machine and an import say the same
+        // patio-gcode --machine and an import say the same
         assert!(read_folder(&dir, "old")
             .unwrap_err()
             .contains("\"grblhal\""));
@@ -877,7 +883,7 @@ mod folder_tests {
     }
 
     #[test]
-    fn a_putiamachine_round_trips_with_its_post() {
+    fn a_patiomachine_round_trips_with_its_post() {
         let cfg = temp("zip");
         let mut l = Store::load(&cfg);
         let mut m = Machine {
@@ -971,7 +977,7 @@ mod folder_tests {
     }
 
     #[test]
-    fn a_putiamachine_with_a_path_outside_its_folder_imports_nothing() {
+    fn a_patiomachine_with_a_path_outside_its_folder_imports_nothing() {
         let cfg = temp("evil");
         let mut l = Store::load(&cfg);
         let json = machine_json(&Machine {

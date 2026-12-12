@@ -1,5 +1,5 @@
-use putiacnc_core::model::{Clamp, Operation, ProjectFile};
-use putiacnc_core::{checks, generate, opkind::OpKind, shapes, Units};
+use patiocnc_core::model::{Clamp, Operation, ProjectFile};
+use patiocnc_core::{checks, generate, opkind::OpKind, shapes, Units};
 
 pub fn project(flat: bool) -> ProjectFile {
     let mut f = shapes::blank_project();

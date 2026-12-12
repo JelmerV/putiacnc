@@ -1,8 +1,8 @@
 //! Mirror-copy (three-step workflow, phase 6): the copy of a shape is cut as the mirror image of the original. The original and the
 //! copy are each generated alone; the points the tool cuts through are compared across the mirror line, and the material each leaves
 //! in the simulation is compared too.
-use putiacnc_core::model::{Operation, ProjectData, TabPt};
-use putiacnc_core::{generate, shapes, sim::Sim, verify, Output, Units};
+use patiocnc_core::model::{Operation, ProjectData, TabPt};
+use patiocnc_core::{generate, shapes, sim::Sim, verify, Output, Units};
 use std::collections::BTreeSet;
 
 /// An L-shaped outline (a mirror is not the shape itself) cut out with a profile operation, two manual tabs and a start point.
@@ -21,7 +21,7 @@ fn project(left_right: bool) -> ProjectData {
         .id
         .clone();
     let mut p = shapes::default_op_params(&t6);
-    p.kind = putiacnc_core::opkind::OpKind::Outside;
+    p.kind = patiocnc_core::opkind::OpKind::Outside;
     p.depth = 4.0;
     p.pass_depth = Some(2.0);
     p.ramp = false;
@@ -48,7 +48,7 @@ fn project(left_right: bool) -> ProjectData {
         )
         .unwrap(),
     );
-    putiacnc_core::ids::normalize(&mut d);
+    patiocnc_core::ids::normalize(&mut d);
     d.loops[0].start = Some(0.35);
     let s = d.loops[0].id;
     d.ops[0].p.tab_pts = Some(vec![

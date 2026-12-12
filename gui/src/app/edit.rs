@@ -1,6 +1,6 @@
 //! Editing the drawing: history steps, delete, duplicate, offset, combine, nudge, snapping.
 use super::*;
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 
 impl App {
     /// Test fixtures: the project `f` makes from the current one, loaded as a file is (no undo step, nothing unsaved), then the
@@ -87,7 +87,7 @@ impl App {
                 NoteUntil::Closed(g) => !d
                     .loops
                     .iter()
-                    .any(|l| l.grp == Some(g) && putiacnc_core::cleanup::is_open_path(l)),
+                    .any(|l| l.grp == Some(g) && patiocnc_core::cleanup::is_open_path(l)),
                 NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == g && x.text.is_some()),
             })
             .map(|(_, s)| s.clone())
@@ -134,7 +134,7 @@ impl App {
             .filter(|o| {
                 !matches!(
                     o.p.kind,
-                    putiacnc_core::opkind::OpKind::Relief | putiacnc_core::opkind::OpKind::Photo
+                    patiocnc_core::opkind::OpKind::Relief | patiocnc_core::opkind::OpKind::Photo
                 )
             })
             .filter(|o| !geometry.clone().any(|l| d.op_cuts(o, l)))
@@ -277,7 +277,7 @@ impl App {
             self.doc.sel_mut().retain(|id| !kept.contains(id));
             self.say(
                 Level::Info,
-                putiacnc_core::i18n::tr_n(
+                patiocnc_core::i18n::tr_n(
                     kept.len() as u64,
                     "{n} shape on a locked layer was not deleted.",
                     "{n} shapes on a locked layer were not deleted.",
@@ -291,7 +291,7 @@ impl App {
         let sel = self.doc.selection().clone();
         self.edit(None, |d| {
             shapes::delete_shapes(d, &sel);
-            putiacnc_core::parts::delete_instances(d, &sel);
+            patiocnc_core::parts::delete_instances(d, &sel);
         });
         self.doc.sel_mut().clear();
         // the tools that work on the selection have nothing left to work on
@@ -439,8 +439,8 @@ impl App {
         }
         let sel = self.doc.selection().clone();
         let fresh = self.edit(Some(tr("Duplicate")), |d| {
-            let pos = putiacnc_core::ids::positions(d, &sel);
-            let mut new: Vec<(u64, putiacnc_core::model::LoopData)> = Vec::with_capacity(pos.len());
+            let pos = patiocnc_core::ids::positions(d, &sel);
+            let mut new: Vec<(u64, patiocnc_core::model::LoopData)> = Vec::with_capacity(pos.len());
             let mut gc = shapes::GroupCopies::new(&d.loops);
             let mut text_copies: std::collections::HashMap<i64, Option<i64>> = Default::default();
             for i in pos {
@@ -457,11 +457,11 @@ impl App {
             }
             // a duplicated instance is a new placement of the same Part, in the same place, as a duplicated shape is
             let mut fresh: std::collections::BTreeSet<u64> =
-                putiacnc_core::parts::duplicate_instances(d, &sel, 0.0, 0.0)
+                patiocnc_core::parts::duplicate_instances(d, &sel, 0.0, 0.0)
                     .into_iter()
                     .collect();
             for (orig, mut l) in new {
-                let to = putiacnc_core::ids::fresh(d);
+                let to = patiocnc_core::ids::fresh(d);
                 l.id = to;
                 d.loops.push(l);
                 shapes::tabs_copy(&mut d.ops, orig, to);
@@ -481,10 +481,10 @@ impl App {
         let sel = self.doc.selection().clone();
         let (skipped, vanished, new_sel) = self.edit(Some(tr("Offset")), |d| {
             let (mut skipped, mut vanished) = (0, 0);
-            let mut added: Vec<putiacnc_core::model::LoopData> = vec![];
+            let mut added: Vec<patiocnc_core::model::LoopData> = vec![];
             let mut replaced: Vec<u64> = vec![];
             let mut removed: Vec<u64> = vec![];
-            for pos in putiacnc_core::ids::positions(d, &sel) {
+            for pos in patiocnc_core::ids::positions(d, &sel) {
                 let l = d.loops[pos].clone();
                 let id = l.id;
                 if !l.closed() {
@@ -515,7 +515,7 @@ impl App {
             }
             let start = d.loops.len();
             d.loops.extend(added);
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
             let fresh: Vec<u64> = d.loops[start..].iter().map(|l| l.id).collect();
             (
                 skipped,
@@ -530,14 +530,14 @@ impl App {
         self.doc.set_selection(new_sel);
         let mut notes = vec![];
         if skipped > 0 {
-            notes.push(putiacnc_core::i18n::tr_n(
+            notes.push(patiocnc_core::i18n::tr_n(
                 skipped as u64,
                 "{n} open shape cannot be offset",
                 "{n} open shapes cannot be offset",
             ));
         }
         if vanished > 0 {
-            notes.push(putiacnc_core::i18n::tr_nf(
+            notes.push(patiocnc_core::i18n::tr_nf(
                 vanished as u64,
                 "{n} shape is too small to shrink by {d} mm",
                 "{n} shapes are too small to shrink by {d} mm",
@@ -559,7 +559,7 @@ impl App {
         keep: bool,
         swap: bool,
     ) -> Option<String> {
-        let positions = putiacnc_core::ids::positions(self.doc.data(), self.doc.selection());
+        let positions = patiocnc_core::ids::positions(self.doc.data(), self.doc.selection());
         let closed_pos: Vec<usize> = positions
             .into_iter()
             .filter(|&i| self.doc.data().loops[i].closed())
@@ -573,7 +573,7 @@ impl App {
             .map(|&i| self.doc.data().loops[i].id)
             .collect();
         let result = {
-            let refs: Vec<&putiacnc_core::model::LoopData> = closed_pos
+            let refs: Vec<&patiocnc_core::model::LoopData> = closed_pos
                 .iter()
                 .map(|&i| &self.doc.data().loops[i])
                 .collect();
@@ -590,12 +590,12 @@ impl App {
             }
             let start = d.loops.len();
             d.loops.extend(result);
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
             d.loops[start..].iter().map(|l| l.id).collect()
         });
         self.doc.set_selection(new_sel);
         if open > 0 {
-            Some(putiacnc_core::i18n::tr_n(
+            Some(patiocnc_core::i18n::tr_n(
                 open as u64,
                 "{n} open shape was left out.",
                 "{n} open shapes were left out.",
@@ -637,7 +637,7 @@ impl App {
         self.edit(Some(label), |d| {
             let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
             shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, left_right, &tabs0);
-            putiacnc_core::parts::mirror_instances(d, &sel, left_right);
+            patiocnc_core::parts::mirror_instances(d, &sel, left_right);
         });
     }
 
@@ -645,7 +645,7 @@ impl App {
     /// spacing; the copy becomes the selection (Modify menu, right-click menu, palette).
     pub fn mirror_copy_selection(&mut self, left_right: bool) {
         let sel = self.doc.selection().clone();
-        if putiacnc_core::why::editable(self.doc.data(), &sel).is_some() {
+        if patiocnc_core::why::editable(self.doc.data(), &sel).is_some() {
             return;
         }
         self.canvas.rotate_mode = false;
@@ -661,7 +661,7 @@ impl App {
         };
         let fresh = self.edit(Some(label), |d| {
             let mut f = shapes::mirror_copy_selection(d, &sel, left_right, gap);
-            f.extend(putiacnc_core::parts::mirror_copy_instances(
+            f.extend(patiocnc_core::parts::mirror_copy_instances(
                 d, &sel, left_right, gap,
             ));
             f
@@ -677,18 +677,18 @@ impl App {
             return;
         }
         let d = self.doc.data();
-        let Some(b) = putiacnc_core::parts::selection_bbox(d, self.doc.selection()) else {
+        let Some(b) = patiocnc_core::parts::selection_bbox(d, self.doc.selection()) else {
             return;
         };
         self.canvas.rotate_mode = false;
         self.canvas.rot_pivot = None;
-        let label = putiacnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]);
+        let label = patiocnc_core::i18n::tr_f("Rotate {deg}°", &[("deg", &deg)]);
         let sel = self.doc.selection().clone();
         self.edit(Some(&label), |d| {
             let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
             let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
             shapes::rotate_selection(&mut d.loops, &mut d.ops, &sel, c, deg, &tabs0);
-            putiacnc_core::parts::rotate_instances(d, &sel, c, deg);
+            patiocnc_core::parts::rotate_instances(d, &sel, c, deg);
         });
     }
 
@@ -710,15 +710,15 @@ impl App {
         self.canvas.rotate_mode = false;
         let sel = self.doc.selection().clone();
         self.edit(None, |d| {
-            putiacnc_core::parts::translate_selection(d, &sel, dx, dy)
+            patiocnc_core::parts::translate_selection(d, &sel, dx, dy)
         });
     }
 
     /// The layer a new shape goes on (none = the first layer).
-    pub fn new_shape_layer(&self) -> Option<i64> {
+    pub fn new_shape_layer(&self) -> Option<patiocnc_core::ids::LayerId> {
         self.doc.new_shape_layer()
     }
-    pub fn stamp_layer(&self, ls: &mut [putiacnc_core::model::LoopData]) {
+    pub fn stamp_layer(&self, ls: &mut [patiocnc_core::model::LoopData]) {
         self.doc.stamp_layer(ls);
     }
     /// A shape on a hidden layer: not drawn, not picked, not in a selection box.
@@ -735,10 +735,10 @@ impl App {
         }
     }
 
-    pub fn add_loop(&mut self, mut l: putiacnc_core::model::LoopData) {
-        l.lay = self.new_shape_layer();
+    pub fn add_loop(&mut self, mut l: patiocnc_core::model::LoopData) {
+        l.lay = self.new_shape_layer().map(patiocnc_core::ids::LayerId::get);
         let id = self.edit(None, |d| {
-            l.id = putiacnc_core::ids::fresh(d);
+            l.id = patiocnc_core::ids::fresh(d);
             let id = l.id;
             d.loops.push(l);
             id
@@ -775,17 +775,17 @@ impl App {
     pub fn instance_snap_shapes(
         &self,
         skip: &std::collections::BTreeSet<u64>,
-    ) -> Vec<putiacnc_core::model::LoopData> {
+    ) -> Vec<patiocnc_core::model::LoopData> {
         let d = self.doc.data();
         d.instances
             .iter()
             .filter(|i| !i.hide && !skip.contains(&i.id))
-            .filter_map(|i| putiacnc_core::parts::part_of(d, i).map(|p| (i, p)))
+            .filter_map(|i| patiocnc_core::parts::part_of(d, i).map(|p| (i, p)))
             .flat_map(|(i, p)| {
                 p.loops
                     .iter()
                     .filter(|l| !l.hide)
-                    .map(move |l| putiacnc_core::parts::shape_world(i, l))
+                    .map(move |l| patiocnc_core::parts::shape_world(i, l))
             })
             .collect()
     }

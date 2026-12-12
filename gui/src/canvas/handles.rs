@@ -1,6 +1,6 @@
 //! Resize and rotate handles of the selection, and the selection bar.
 use super::*;
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 /// In rotate mode: a small field above the selection to turn it by a typed angle (counter-clockwise is positive).
 /// While a corner is being dragged it shows the angle turned so far.
@@ -36,7 +36,7 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
         (top.y - 52.0).max(rect.min.y + RULER + 4.0),
     );
     egui::Area::new(egui::Id::new("rotate_popup")).order(egui::Order::Middle).fixed_pos(pos).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(8.0, 4.0)).show(ui, |ui| {
+        crate::theme::components::floating_bar(ui).inner_margin(egui::Margin::symmetric(8.0, 4.0)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(tr("Rotate"));
@@ -251,7 +251,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let mut info = app.sel_info();
     if info.valid_sel_count != app.doc.selection().len() {
         // every id that still exists stays: shapes, placed instances and the features of Parts
-        let live: std::collections::HashSet<u64> = putiacnc_core::ids::all_ids(app.doc.data())
+        let live: std::collections::HashSet<u64> = patiocnc_core::ids::all_ids(app.doc.data())
             .into_iter()
             .collect();
         app.doc.sel_mut().retain(|id| live.contains(id));
@@ -268,7 +268,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     // X and Y are relative to the XY zero, like the rulers and the pointer readout
     let (zx, zy) = d.stock.work_zero_xy();
     let anchor = app.canvas.selection_anchor;
-    let point = putiacnc_core::selection::anchor_position(b, anchor);
+    let point = patiocnc_core::selection::anchor_position(b, anchor);
     let (mut x, mut y, mut w, mut h) = (point[0] - zx, point[1] - zy, b[2] - b[0], b[3] - b[1]);
     let mut geom = false;
     let mut navigate = None;
@@ -276,7 +276,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let mut action = None;
     let _ = n;
     let _bar = egui::Area::new(egui::Id::new("selbar")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra)).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
+        crate::theme::components::floating_bar(ui).inner_margin(egui::Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -306,7 +306,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     ui.weak(tr("Name"));
                     let mut name = unit.first().and_then(|&id| d.loops.iter().find(|l| l.id == id)).map(|l| l.name.clone()).unwrap_or_default();
-                    let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(fallback.as_str()).desired_width(180.0))
+                    let r = crate::theme::components::field(ui, egui::TextEdit::singleline(&mut name).hint_text(fallback.as_str()).desired_width(180.0))
                         .on_hover_text(tr("A name for this object, such as Outer edge or Mounting holes: the object list and the history use it"));
                     if r.changed() { new_name = Some((unit.clone(), name)); }
                 });
@@ -327,12 +327,12 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
         let sel = app.doc.selection().clone();
         app.edit_continuous(None, |d| {
             if geom {
-                let mut refs: Vec<&mut putiacnc_core::model::LoopData> =
+                let mut refs: Vec<&mut patiocnc_core::model::LoopData> =
                     d.loops.iter_mut().filter(|l| sel.contains(&l.id)).collect();
                 shapes::fit_to_bbox(
                     &mut refs,
                     b,
-                    putiacnc_core::selection::bbox_from_anchor(
+                    patiocnc_core::selection::bbox_from_anchor(
                         [x + zx, y + zy],
                         [w.max(0.01), h.max(0.01)],
                         anchor,
@@ -340,7 +340,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 );
             }
             if let Some((unit, name)) = &new_name {
-                putiacnc_core::objects::set_name(d, unit, name);
+                patiocnc_core::objects::set_name(d, unit, name);
             }
             if let Some(a) = action {
                 crate::usedby::apply(d, &sel, a);
@@ -762,8 +762,8 @@ mod aspect_field_tests {
             }
             let b = shapes::bbox(&a.doc.data().loops[0]).unwrap();
             assert_eq!(
-                putiacnc_core::selection::anchor_position(b, anchor),
-                putiacnc_core::selection::anchor_position([10.0, 20.0, 50.0, 40.0], anchor)
+                patiocnc_core::selection::anchor_position(b, anchor),
+                patiocnc_core::selection::anchor_position([10.0, 20.0, 50.0, 40.0], anchor)
             );
             assert!(
                 (b[2] - b[0]) > 40.0,

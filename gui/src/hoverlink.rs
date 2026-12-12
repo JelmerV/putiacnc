@@ -40,13 +40,13 @@ pub fn hovered_loops(ctx: &egui::Context) -> Vec<usize> {
         .map_or_else(Vec::new, |(_, s)| s)
 }
 /// Outlines to draw dashed on the canvas for this frame and the next: where shapes would go back to (the History window's preview).
-pub fn ghosts(ctx: &egui::Context, shapes: Vec<putiacnc_core::model::LoopData>) {
+pub fn ghosts(ctx: &egui::Context, shapes: Vec<patiocnc_core::model::LoopData>) {
     let frame = ctx.frame_nr();
     ctx.data_mut(|d| d.insert_temp(egui::Id::new("hover_ghosts"), (frame, shapes)));
 }
-pub fn hovered_ghosts(ctx: &egui::Context) -> Vec<putiacnc_core::model::LoopData> {
+pub fn hovered_ghosts(ctx: &egui::Context) -> Vec<patiocnc_core::model::LoopData> {
     ctx.data(|d| {
-        d.get_temp::<(u64, Vec<putiacnc_core::model::LoopData>)>(egui::Id::new("hover_ghosts"))
+        d.get_temp::<(u64, Vec<patiocnc_core::model::LoopData>)>(egui::Id::new("hover_ghosts"))
     })
     .filter(|(frame, _)| ctx.frame_nr().saturating_sub(*frame) <= 1)
     .map_or_else(Vec::new, |(_, s)| s)

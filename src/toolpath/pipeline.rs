@@ -195,7 +195,7 @@ pub(super) fn start_program(job: &Job, to: Target, job_notes: Vec<Note>) -> Star
             .code(NoteCode::StockExceedsMachine),
         );
     }
-    e.comment(CommentKind::Info, format!("PutiaCNC - {}", post.name()));
+    e.comment(CommentKind::Info, format!("PatioCNC - {}", post.name()));
     e.comment(
         CommentKind::Info,
         format!(
@@ -413,7 +413,13 @@ pub(super) fn plan_and_emit(
         let move_start = e.moves.len();
         e.emit_op(&mut out.ts, &planned.path, &planned.tools);
         if guarded {
-            strategy::vcarve::validate_emitted_moves(&e.moves[move_start..], &planned.tools, &op.input, &prep, cancel)?;
+            strategy::vcarve::validate_emitted_moves(
+                &e.moves[move_start..],
+                &planned.tools,
+                &op.input,
+                &prep,
+                cancel,
+            )?;
         }
         debug_assert_eq!(
             planned.path.end,

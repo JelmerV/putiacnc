@@ -1,6 +1,6 @@
 //! Builds a sample sign (rounded plate, carved name, four holes), saves it and times toolpath generation.
-use putiacnc_core::model::Operation;
-use putiacnc_core::{generate, save_project, shapes, text, Units};
+use patiocnc_core::model::Operation;
+use patiocnc_core::{generate, save_project, shapes, text, Units};
 
 fn main() {
     let font = std::fs::read(
@@ -13,7 +13,7 @@ fn main() {
     d.stock.w = 160.0;
     d.stock.h = 100.0;
     d.stock.t = 12.0;
-    let flat = |d: &putiacnc_core::ProjectData, dia: f64| {
+    let flat = |d: &patiocnc_core::ProjectData, dia: f64| {
         d.tools
             .iter()
             .find(|t| t.shape == "flat" && (t.dia - dia).abs() < 0.01)
@@ -33,9 +33,9 @@ fn main() {
     t1.pd = 0.5;
     d.tools.push(t1);
     let small = "t_1mm".to_string();
-    let op = |d: &mut putiacnc_core::ProjectData, id: i64, kind: &str, depth: f64, tool: &str| {
+    let op = |d: &mut patiocnc_core::ProjectData, id: i64, kind: &str, depth: f64, tool: &str| {
         let mut p = shapes::default_op_params(tool);
-        p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+        p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
         p.depth = depth;
         d.ops.push(Operation {
             name: String::new(),
@@ -68,7 +68,7 @@ fn main() {
         let t0 = std::time::Instant::now();
         let o = generate(&f.data, Units::Metric).unwrap();
         let t1 = std::time::Instant::now();
-        let mut sim = putiacnc_core::sim::Sim::new(&f.data, 800_000);
+        let mut sim = patiocnc_core::sim::Sim::new(&f.data, 800_000);
         sim.advance(&o.moves, o.moves.len());
         println!(
             "  3D replay: {:.0} ms ({}x{} cells)",

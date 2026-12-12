@@ -1,9 +1,11 @@
-//! Builds the project used for the README screenshots: a rounded plate with "PutiaCNC" pocketed in it and four holes drilled through (as circles the size of the tool).
+//! Builds a project like the one of the README screenshots: a rounded plate with "PatioCNC" pocketed in it and four holes drilled through (as circles the size of the tool).
 //! Usage: cargo run --release --example docproject -- <font.otf> <font name as the app lists it> <out.json> [inch]
 //! With `inch` as a fourth argument every size is a round number of inches (a 10 x 6.5 x 3/4 in stock), for a screenshot in inches.
-//! The screenshots use the demo version of the E-SQUARE font (`E-SQUARE_demo.otf`, font name "E-SQUARE"). It is not part of the repository; supply your own copy.
-use putiacnc_core::model::{Operation, ShapeGroup, TextSpec};
-use putiacnc_core::{save_project, shapes, text};
+//! The screenshot projects (`docs/screenshot-projects/`) were first made with it in the E-SQUARE font, which is not in the repository; their lettering is
+//! now set by `cargo run --example demo_projects` in the bundled Inter SemiBold. To build one from scratch in the same font:
+//! `cargo run --example docproject -- assets/fonts/Inter-SemiBold.ttf "Inter SemiBold" out.json`.
+use patiocnc_core::model::{Operation, ShapeGroup, TextSpec};
+use patiocnc_core::{save_project, shapes, text};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -26,7 +28,7 @@ fn main() {
         d.stock.h = 6.5 * k;
         d.stock.t = 0.75 * k;
         // a work area of 12 x 8 x 2.5 in
-        d.machine = Some(putiacnc_core::model::Machine {
+        d.machine = Some(patiocnc_core::model::Machine {
             id: "m_inch_router".into(),
             name: "Workshop CNC".into(),
             x: 12.0 * k,
@@ -47,9 +49,9 @@ fn main() {
         .or_else(|| d.tools.iter().find(|t| t.shape == "flat"))
         .map(|t| t.id.clone())
         .unwrap();
-    let op = |d: &mut putiacnc_core::ProjectData, id: i64, kind: &str, depth: f64| {
+    let op = |d: &mut patiocnc_core::ProjectData, id: i64, kind: &str, depth: f64| {
         let mut p = shapes::default_op_params(&tool);
-        p.kind = putiacnc_core::opkind::OpKind::parse(kind).unwrap();
+        p.kind = patiocnc_core::opkind::OpKind::parse(kind).unwrap();
         p.depth = depth;
         if inch {
             p.pass_depth = Some(0.0625 * k);
@@ -92,7 +94,7 @@ fn main() {
         shadow: [0.0, 0.0],
     };
     let origin = [(x0 + x1) / 2.0, (y0 + y1) / 2.0 - size / 2.0];
-    let mut t = text::text_loops(&font, 0, "PutiaCNC", style, origin, 2).unwrap();
+    let mut t = text::text_loops(&font, 0, "PatioCNC", style, origin, 2).unwrap();
     let bb = shapes::bbox_many(t.iter()).unwrap();
     println!(
         "text {:.1} x {:.1} mm, centre {:.1},{:.1}",
@@ -106,10 +108,10 @@ fn main() {
     }
     d.groups.push(ShapeGroup {
         id: 1,
-        name: "Text: PutiaCNC".into(),
+        name: "Text: PatioCNC".into(),
         locked: false,
         text: Some(TextSpec {
-            content: "PutiaCNC".into(),
+            content: "PatioCNC".into(),
             font: label.clone(),
             size,
             spacing: size / 20.0,

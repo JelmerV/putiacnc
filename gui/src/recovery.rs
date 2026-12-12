@@ -2,8 +2,8 @@
 use crate::app::{Action, App};
 use crate::jobs::{Job, Poll};
 use eframe::egui;
-use putiacnc_core::i18n::{tr, tr_f};
-use putiacnc_core::{load_project, model::ProjectFile, save_project};
+use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::{load_project, model::ProjectFile, save_project};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
@@ -85,7 +85,8 @@ fn lock(path: &Path) -> std::io::Result<File> {
 fn read(path: &Path) -> Result<Snapshot, String> {
     let mut s: Snapshot = serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    if s.format != "putia-recovery-v1" {
+    // compat(L-PUTIA-02): a PutiaCNC recovery snapshot restores like one of PatioCNC's
+    if patiocnc_core::legacy::current_tag(&s.format) != "patio-recovery-v1" {
         return Err("Unknown recovery format".into());
     }
     s.project = load_project(&save_project(&s.project)?)?;
@@ -96,7 +97,9 @@ fn scan(dir: &Path) -> Vec<Candidate> {
     if let Ok(files) = fs::read_dir(dir) {
         for entry in files.flatten() {
             let file = entry.path();
-            if file.extension().is_none_or(|e| e != "putia-recovery") {
+            if file.extension().is_none_or(|e| {
+                e != "patio-recovery" && e != patiocnc_core::legacy::RECOVERY_EXTENSION
+            }) {
                 continue;
             }
             let Ok(_guard) = lock(&file) else { continue }; // active windows stay private
@@ -125,7 +128,7 @@ impl State {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        s.own = directory.join(format!("{}-{unique}.putia-recovery", std::process::id()));
+        s.own = directory.join(format!("{}-{unique}.patio-recovery", std::process::id()));
         match fs::create_dir_all(&directory).and_then(|_| lock(&s.own)) {
             Ok(owner) => {
                 s._owner = Some(owner);
@@ -235,7 +238,7 @@ impl State {
         }
         let project = project.clone();
         let snapshot = Snapshot {
-            format: "putia-recovery-v1".into(),
+            format: "patio-recovery-v1".into(),
             saved: now(),
             original: path.into(),
             project,
@@ -265,7 +268,7 @@ impl State {
                 }
                 let bytes = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
                 serde_json::from_slice::<Snapshot>(&bytes).map_err(|e| e.to_string())?;
-                putiacnc_core::persist::write_atomic_checked(&destination, &bytes, || {
+                patiocnc_core::persist::write_atomic_checked(&destination, &bytes, || {
                     *guard.lock().unwrap_or_else(|e| e.into_inner()) == token
                 })
                 .map_err(|e| e.to_string())?;
@@ -330,7 +333,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             let (r, _) =
                 ui.allocate_exact_size(ctx.screen_rect().size(), egui::Sense::click_and_drag());
             ui.painter()
-                .rect_filled(r, 0.0, egui::Color32::from_black_alpha(90));
+                .rect_filled(r, 0.0, crate::theme::tokens(ctx).scrim);
         });
     let dialog_id = egui::Id::new("recovery_dialog");
     egui::Area::new(dialog_id).order(egui::Order::Foreground).movable(false).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui| {
@@ -372,7 +375,7 @@ mod tests {
     use super::*;
     fn temp() -> PathBuf {
         let p = std::env::temp_dir().join(format!(
-            "putia-recovery-test-{}",
+            "patio-recovery-test-{}",
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
@@ -395,10 +398,10 @@ mod tests {
     fn recovery_survives_a_crash_and_skips_active_windows() {
         let ctx = egui::Context::default();
         let directory = temp();
-        let original = directory.join("job.putia");
+        let original = directory.join("job.patio");
         fs::write(&original, "saved original").unwrap();
         let mut a = State::start(Some(directory.clone()), &ctx);
-        let mut project = putiacnc_core::shapes::blank_project();
+        let mut project = patiocnc_core::shapes::blank_project();
         project.name = "Unsaved design".into();
         a.queue(&ctx, &project, original.to_str().unwrap());
         finish(&mut a);
@@ -420,14 +423,39 @@ mod tests {
         drop(b);
         fs::remove_dir_all(directory).unwrap();
     }
+    /// compat(L-PUTIA-02): a snapshot PutiaCNC left behind (old format tag, old extension) is offered and restores.
+    #[test]
+    fn a_putiacnc_recovery_snapshot_is_offered() {
+        let directory = temp();
+        fs::create_dir_all(directory.join("recovery")).unwrap();
+        let mut project = patiocnc_core::shapes::blank_project();
+        project.name = "From PutiaCNC".into();
+        let text = serde_json::to_string(&Snapshot {
+            format: "putia-recovery-v1".into(),
+            saved: 1,
+            original: "/home/a/sign.putia".into(),
+            project,
+        })
+        .unwrap()
+        .replace(r#""app":"patio-cnc""#, r#""app":"putia-cnc""#);
+        assert!(text.contains(r#""app":"putia-cnc""#));
+        let file = directory.join("recovery/1-2.putia-recovery");
+        fs::write(&file, text).unwrap();
+        let found = scan(&directory.join("recovery"));
+        assert_eq!(found.len(), 1);
+        let s = read(&file).unwrap();
+        assert_eq!(s.project.name, "From PutiaCNC");
+        assert_eq!(s.project.app, "patio-cnc");
+        fs::remove_dir_all(directory).unwrap();
+    }
     #[test]
     fn status_reports_only_successfully_written_recovery() {
         let ctx = egui::Context::default();
         let directory = temp();
         let mut s = State::start(Some(directory.clone()), &ctx);
-        assert_eq!(s.status(false, "example.putia", true), "Saved");
+        assert_eq!(s.status(false, "example.patio", true), "Saved");
         assert!(s.status(true, "", true).contains("pending"));
-        s.queue(&ctx, &putiacnc_core::shapes::blank_project(), "");
+        s.queue(&ctx, &patiocnc_core::shapes::blank_project(), "");
         finish(&mut s);
         assert!(s.status(true, "", true).contains("Recovery copy"));
         assert!(s.status(true, "", false).contains("off"));
@@ -441,9 +469,9 @@ mod tests {
         let ctx = egui::Context::default();
         let directory = temp();
         let mut source = State::start(Some(directory.clone()), &ctx);
-        let mut project = putiacnc_core::shapes::blank_project();
+        let mut project = patiocnc_core::shapes::blank_project();
         project.name = "Recovered copy".into();
-        source.queue(&ctx, &project, "/never-overwrite.putia");
+        source.queue(&ctx, &project, "/never-overwrite.patio");
         finish(&mut source);
         let snapshot = source.own.clone();
         drop(source);
@@ -471,7 +499,7 @@ mod tests {
         let ctx = egui::Context::default();
         let directory = temp();
         let mut s = State::start(Some(directory.clone()), &ctx);
-        s.queue(&ctx, &putiacnc_core::shapes::blank_project(), "");
+        s.queue(&ctx, &patiocnc_core::shapes::blank_project(), "");
         s.clear();
         std::thread::sleep(Duration::from_millis(100));
         assert!(
@@ -479,7 +507,7 @@ mod tests {
             "a late worker must not resurrect a recovery file after Save"
         );
         // Incomplete temporary files and malformed files never become offered projects.
-        fs::write(directory.join("recovery/broken.putia-recovery"), "broken").unwrap();
+        fs::write(directory.join("recovery/broken.patio-recovery"), "broken").unwrap();
         fs::write(directory.join("recovery/unfinished.pending-1"), "broken").unwrap();
         assert!(scan(&directory.join("recovery")).is_empty());
         drop(s);

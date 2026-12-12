@@ -1,8 +1,8 @@
 //! The 3D preview plays the G-code text. These tests hold the replay of the text to what the generator says it wrote.
 use crate::common;
-use putiacnc_core::model::ProjectData;
-use putiacnc_core::replay::{replay, Kind};
-use putiacnc_core::{generate, load_project, shapes, Units};
+use patiocnc_core::model::ProjectData;
+use patiocnc_core::replay::{replay, Kind};
+use patiocnc_core::{generate, load_project, shapes, Units};
 
 fn sample(name: &str) -> ProjectData {
     let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -16,13 +16,13 @@ fn variants(base: &ProjectData) -> Vec<(String, ProjectData)> {
     let mut v = vec![("plain".to_string(), base.clone())];
     let mut d = base.clone();
     d.machine.get_or_insert_with(Default::default).post =
-        Some(putiacnc_core::post::Dialect::Mach.post_ref());
+        Some(patiocnc_core::post::Dialect::Mach.post_ref());
     v.push(("mach".into(), d));
     let mut d = base.clone();
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         d.machine.get_or_insert_with(Default::default),
         "line_numbers",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     v.push(("numbered".into(), d));
     let mut d = base.clone();
@@ -34,10 +34,10 @@ fn variants(base: &ProjectData) -> Vec<(String, ProjectData)> {
     }
     v.push(("ramp".into(), d));
     let mut d = base.clone();
-    putiacnc_core::machines::set_prop(
+    patiocnc_core::machines::set_prop(
         d.machine.get_or_insert_with(Default::default),
         "arcs",
-        putiacnc_core::post::PropValue::Bool(true),
+        patiocnc_core::post::PropValue::Bool(true),
     );
     v.push(("arcs".into(), d));
     let mut d = base.clone();
@@ -74,9 +74,9 @@ fn an_inlay_with_its_second_tool_and_a_relief_replay_too() {
     f.data
         .loops
         .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
-    putiacnc_core::ids::normalize(&mut f.data);
+    patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
-    shapes::add_operation(&mut f.data, &sel, putiacnc_core::opkind::OpKind::Inlay);
+    shapes::add_operation(&mut f.data, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let o = generate(&f.data, Units::Metric).unwrap();
     assert!(
         o.moves.iter().any(|m| m.alt),
@@ -124,9 +124,9 @@ fn a_pens_rest_is_read_in_the_unit_of_the_controller() {
     let mut d = sample("hardware_pen_test");
     d.ops[1].p.dwell = Some(0.25);
     for (post, word) in [
-        (putiacnc_core::post::Dialect::Grbl, "G4 P0.25"),
-        (putiacnc_core::post::Dialect::Mach, "G4 P0.25"),
-        (putiacnc_core::post::Dialect::Marlin, "G4 P250"),
+        (patiocnc_core::post::Dialect::Grbl, "G4 P0.25"),
+        (patiocnc_core::post::Dialect::Mach, "G4 P0.25"),
+        (patiocnc_core::post::Dialect::Marlin, "G4 P250"),
     ] {
         let mut d = d.clone();
         d.machine.get_or_insert_with(Default::default).post = Some(post.post_ref());
@@ -245,12 +245,12 @@ fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
     let d = sample("two_ops_toolchange");
     for numbered in [false, true] {
         let mut d = d.clone();
-        putiacnc_core::machines::set_prop(
+        patiocnc_core::machines::set_prop(
             d.machine.get_or_insert_with(Default::default),
             "line_numbers",
-            putiacnc_core::post::PropValue::Bool(numbered),
+            patiocnc_core::post::PropValue::Bool(numbered),
         );
-        let parts = putiacnc_core::pieces::generate_parts(&d, Units::Metric).unwrap();
+        let parts = patiocnc_core::pieces::generate_parts(&d, Units::Metric).unwrap();
         let l = &parts[0].out.lines;
         let body = |x: &String| {
             x.split_once(' ')
@@ -261,7 +261,7 @@ fn the_summary_at_the_top_is_comments_only_and_changes_nothing_else() {
         assert!(body(&l[0]).starts_with("(Summary"), "{:?}", l[0]);
         let n = l
             .iter()
-            .take_while(|x| body(x).starts_with('(') && !body(x).starts_with("(PutiaCNC"))
+            .take_while(|x| body(x).starts_with('(') && !body(x).starts_with("(PatioCNC"))
             .count();
         assert!(
             n >= 4 && l[..n].iter().all(|x| !body(x).contains(';')),

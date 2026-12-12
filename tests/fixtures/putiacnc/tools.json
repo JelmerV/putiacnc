@@ -1,0 +1,39 @@
+{
+ "app": "putia-cnc-tools",
+ "v": 1,
+ "name": "PutiaCNC export",
+ "tools": [
+  {
+   "name": "Ø2 aluminium spiral Z1, 6 mm cut (Amana 57300)",
+   "sys": "mm",
+   "shape": "flat",
+   "angle": 60.0,
+   "flutes": 1,
+   "dia": 2,
+   "rpm": 10000,
+   "feed": 120,
+   "plunge": 60.0,
+   "so": 40.0,
+   "pd": 0.7,
+   "notes": "Amana Tool 57300 'O' single-flute aluminium cutting upcut spiral. Cutting length 6 mm, overall 64 mm, shank 6 mm. Aluminium: use a lubricant or air blast. Dimensions from the product title on amanatool.com; feeds and speeds are conservative starting values, not Amana's.",
+   "id": "ama001",
+   "tip": 0.0
+  },
+  {
+   "name": "Ø8 aluminium spiral Z1, 25 mm cut (Amana 51498)",
+   "sys": "mm",
+   "shape": "flat",
+   "angle": 60.0,
+   "flutes": 1,
+   "dia": 8,
+   "rpm": 10000,
+   "feed": 460,
+   "plunge": 140,
+   "so": 40.0,
+   "pd": 2.8,
+   "notes": "Amana Tool 51498 'O' single-flute aluminium cutting upcut spiral. Cutting length 25 mm, overall 64 mm, shank 8 mm. Aluminium: use a lubricant or air blast. Dimensions from the product title on amanatool.com; feeds and speeds are conservative starting values, not Amana's.",
+   "id": "ama002",
+   "tip": 0.0
+  }
+ ]
+}

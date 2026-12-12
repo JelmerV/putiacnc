@@ -7,8 +7,8 @@ on:
       - .github/ci/smoke-flatpak.sh
       - Cargo.lock
       - packaging/cargo-sources.json
-      - packaging/io.github.jelmerv.putiacnc.*
-      - packaging/putiacnc-project.xml
+      - packaging/io.github.jelmerv.patiocnc.*
+      - packaging/patiocnc-project.xml
       - assets/icons/**
   workflow_dispatch:
 
@@ -27,7 +27,7 @@ jobs:
       run:
         shell: bash
     env:
-      APP_ID: io.github.jelmerv.putiacnc
+      APP_ID: io.github.jelmerv.patiocnc
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,10 +45,10 @@ jobs:
           flatpak-builder --user --disable-rofiles-fuse --force-clean \
             --state-dir="$RUNNER_TEMP/flatpak-state" --repo="$RUNNER_TEMP/flatpak-repo" \
             "$RUNNER_TEMP/flatpak-build" "packaging/$APP_ID.yml" 2>&1 | tee "$RUNNER_TEMP/flatpak-artifacts/build.log"
-          flatpak build-bundle "$RUNNER_TEMP/flatpak-repo" "$RUNNER_TEMP/flatpak-artifacts/PutiaCNC.flatpak" "$APP_ID"
+          flatpak build-bundle "$RUNNER_TEMP/flatpak-repo" "$RUNNER_TEMP/flatpak-artifacts/PatioCNC.flatpak" "$APP_ID"
       - name: Install and launch the bundle under Xvfb
         run: |
-          flatpak install --user --noninteractive "$RUNNER_TEMP/flatpak-artifacts/PutiaCNC.flatpak"
+          flatpak install --user --noninteractive "$RUNNER_TEMP/flatpak-artifacts/PatioCNC.flatpak"
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' \
             bash .github/ci/smoke-flatpak.sh "$APP_ID" "$RUNNER_TEMP/flatpak-artifacts"
       - name: Upload bundle, logs and screenshot

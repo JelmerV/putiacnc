@@ -1,4 +1,4 @@
-(PutiaCNC - GRBL)
+(PatioCNC - GRBL)
 (Stock 7.874 x 5.9055 x 0.4724 in; XY0 = center of stock, Z0 = stock bottom + 0 in)
 G20 G90 G17 G94 G54
 G0 Z0.6693

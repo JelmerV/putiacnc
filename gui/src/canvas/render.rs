@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::app::{App, CanvasState, Document, Drag, DrawKind, Mode, NodeDrag, Toolpaths, View};
 use crate::theme::op_color;
 use eframe::egui::{self, Color32, Pos2, Rect, Response, Stroke, Ui, Vec2};
-use putiacnc_core::shapes;
+use patiocnc_core::shapes;
 
 use super::backdrop::bd_corner;
 use super::draw::{paint_alignment, point_centre, DrawHud};
@@ -21,9 +21,9 @@ use super::trim::{trim_hover, TrimHover};
 /// Precomputed read-only snapshots prepared before the render phase so [`paint`] needs only `&App`.
 pub(super) struct RenderPrep {
     pub sel_info: Arc<crate::app::doc_memos::SelInfo>,
-    pub part_ghosts: Option<Arc<Vec<putiacnc_core::model::LoopData>>>,
+    pub part_ghosts: Option<Arc<Vec<patiocnc_core::model::LoopData>>>,
     pub stale_ops: Option<BTreeSet<usize>>,
-    pub drawing_findings: Option<Arc<Vec<putiacnc_core::checks::Finding>>>,
+    pub drawing_findings: Option<Arc<Vec<patiocnc_core::checks::Finding>>>,
 }
 
 /// Lazily synchronizes cached GPU textures for backdrop and relief before immutable rendering.
@@ -236,7 +236,7 @@ pub(super) fn paint(
         let Some(pc) =
             o.p.piece
                 .as_ref()
-                .filter(|_| o.p.kind == putiacnc_core::opkind::OpKind::Plug)
+                .filter(|_| o.p.kind == patiocnc_core::opkind::OpKind::Plug)
                 .map(|p| p.effective(&d.stock))
         else {
             continue;
@@ -401,12 +401,16 @@ pub(super) fn paint(
         if pts.len() > 1 {
             painter.extend(egui::Shape::dashed_line(
                 &pts,
-                Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8)),
+                Stroke::new(1.5_f32, th.accent().gamma_multiply(0.8)),
                 6.0,
                 4.0,
             ));
         } else if let Some(p) = pts.first() {
-            painter.circle_stroke(*p, 5.0, Stroke::new(1.5_f32, th.accent.gamma_multiply(0.8)));
+            painter.circle_stroke(
+                *p,
+                5.0,
+                Stroke::new(1.5_f32, th.accent().gamma_multiply(0.8)),
+            );
         }
     }
     // a hidden object the pointer is over in the object list is suggested, dashed, so it can still be found
@@ -430,7 +434,7 @@ pub(super) fn paint(
             if pts.len() > 1 {
                 painter.extend(egui::Shape::dashed_line(
                     &pts,
-                    Stroke::new(1.5_f32, th.accent),
+                    Stroke::new(1.5_f32, th.accent()),
                     5.0,
                     4.0,
                 ));
@@ -528,7 +532,7 @@ pub(super) fn paint(
     // following every change to their originals; an instance that is not cut is fainter still
     if !d.arrays.is_empty() || !d.instances.is_empty() {
         let previewing = app.tools.array.open && app.canvas.ghost.owner == "array";
-        let shown = putiacnc_core::expand::for_display(d);
+        let shown = patiocnc_core::expand::for_display(d);
         for (shape, r) in shown.shapes.iter().zip(&shown.refs) {
             if previewing && r.cell.is_some_and(|c| app.tools.array.editing == Some(c.0)) {
                 continue;
@@ -636,7 +640,7 @@ pub(super) fn paint(
                 pts.push(f);
             }
         }
-        painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, th.accent)));
+        painter.add(egui::Shape::line(pts, Stroke::new(2.0_f32, th.accent())));
     }
     // a dashed box round each selected group, so it is plain which shapes belong together (when the group is the whole selection, the selection box says it)
     if editing_nodes.is_none() && !app.doc.selection().is_empty() && !app.group_is_whole_selection()
@@ -711,7 +715,7 @@ pub(super) fn paint(
             && app.canvas.rotate_mode
         {
             // rotate handles: a round handle with a turning arrow on each corner, and the centre of rotation
-            let acc = Stroke::new(1.5_f32, th.accent);
+            let acc = Stroke::new(1.5_f32, th.accent());
             for h in [0usize, 2, 4, 6] {
                 let c = handle_screen(&view, b, h);
                 painter.circle_filled(c, 6.5, th.view());
@@ -733,7 +737,7 @@ pub(super) fn paint(
                             e - dir * 0.6 + n * 2.2,
                             e - dir * 0.6 - n * 2.2,
                         ],
-                        th.accent,
+                        th.accent(),
                         Stroke::NONE,
                     ));
                 }
@@ -751,7 +755,7 @@ pub(super) fn paint(
             for h in 0..8 {
                 let hr = Rect::from_center_size(handle_screen(&view, b, h), Vec2::splat(9.0));
                 painter.rect_filled(hr, 2.0, th.view());
-                painter.rect_stroke(hr, 2.0, Stroke::new(1.5_f32, th.accent));
+                painter.rect_stroke(hr, 2.0, Stroke::new(1.5_f32, th.accent()));
             }
         }
     }
@@ -763,8 +767,8 @@ pub(super) fn paint(
         if let NodeDrag::Box { start } = &app.canvas.node_drag {
             if let Some(cur) = pointer_w {
                 let r = Rect::from_two_pos(to_s(*start), to_s(cur));
-                painter.rect_filled(r, 0.0, th.accent.gamma_multiply(0.12));
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, th.accent));
+                painter.rect_filled(r, 0.0, th.accent().gamma_multiply(0.12));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0_f32, th.accent()));
             }
         }
         // where a click would add a point
@@ -776,8 +780,8 @@ pub(super) fn paint(
                     painter.circle(
                         to_s(q),
                         4.5,
-                        th.accent.gamma_multiply(0.35),
-                        Stroke::new(1.0_f32, th.accent),
+                        th.accent().gamma_multiply(0.35),
+                        Stroke::new(1.0_f32, th.accent()),
                     );
                 }
             }
@@ -792,12 +796,12 @@ pub(super) fn paint(
             let s = to_s(*p);
             let (sel, hot) = (app.canvas.node_sel.contains(&k), hov == Some(k));
             if dense && !sel && !hot {
-                painter.circle_filled(s, 1.6, th.accent);
+                painter.circle_filled(s, 1.6, th.accent());
                 continue;
             }
             let r = Rect::from_center_size(s, Vec2::splat(if hot { 9.0 } else { 7.0 }));
-            painter.rect_filled(r, 1.5, if sel { th.accent } else { Color32::WHITE });
-            painter.rect_stroke(r, 1.5, Stroke::new(1.5_f32, th.accent));
+            painter.rect_filled(r, 1.5, if sel { th.accent() } else { Color32::WHITE });
+            painter.rect_stroke(r, 1.5, Stroke::new(1.5_f32, th.accent()));
         }
     }
 
@@ -808,9 +812,9 @@ pub(super) fn paint(
             if !o.p.tabs
                 || !matches!(
                     o.p.kind,
-                    putiacnc_core::opkind::OpKind::Outside
-                        | putiacnc_core::opkind::OpKind::Inside
-                        | putiacnc_core::opkind::OpKind::Online
+                    patiocnc_core::opkind::OpKind::Outside
+                        | patiocnc_core::opkind::OpKind::Inside
+                        | patiocnc_core::opkind::OpKind::Online
                 )
             {
                 continue;
@@ -830,7 +834,7 @@ pub(super) fn paint(
                         .map(|m| m.mid)
                         .collect()
                 });
-            let items = putiacnc_core::arrays::tab_spots(d, k, marks.as_deref());
+            let items = patiocnc_core::arrays::tab_spots(d, k, marks.as_deref());
             let editing = editing_tabs == Some(o.id);
             let col = op_color(k, dark);
             let half = o.p.tab_w.unwrap_or(5.0) / 2.0;
@@ -865,7 +869,7 @@ pub(super) fn paint(
                     [a, b],
                     Stroke::new(
                         if editing { 6.0_f32 } else { 5.5 },
-                        if hot { th.accent } else { col },
+                        if hot { th.accent() } else { col },
                     ),
                 );
                 if editing {
@@ -873,7 +877,7 @@ pub(super) fn paint(
                         to_s(*t),
                         4.0,
                         Color32::WHITE,
-                        Stroke::new(1.5_f32, if hot { th.accent } else { col }),
+                        Stroke::new(1.5_f32, if hot { th.accent() } else { col }),
                     );
                 }
             }
@@ -895,7 +899,7 @@ pub(super) fn paint(
                         );
                         painter.line_segment(
                             [a, b],
-                            Stroke::new(6.0_f32, th.accent.gamma_multiply(0.45)),
+                            Stroke::new(6.0_f32, th.accent().gamma_multiply(0.45)),
                         );
                     }
                 }
@@ -924,7 +928,7 @@ pub(super) fn paint(
                 .ops
                 .iter()
                 .map(|op| {
-                    if op.p.kind != putiacnc_core::opkind::OpKind::Draw {
+                    if op.p.kind != patiocnc_core::opkind::OpKind::Draw {
                         return None;
                     }
                     app.doc
@@ -1043,22 +1047,22 @@ pub(super) fn paint(
         crate::cutcues::draw(painter, &view, app);
     }
     if app.canvas.overlays.toolpath {
-        updating_badge(painter, &app.tp, prep.stale_ops.as_ref(), rect, th.accent);
+        updating_badge(painter, &app.tp, prep.stale_ops.as_ref(), rect, th.accent());
     }
     // Design's drawing warnings, marked where they are (a sign at the first shape concerned)
     if app.ui.step == crate::app::Step::Design {
-        let found: &[putiacnc_core::checks::Finding] =
+        let found: &[patiocnc_core::checks::Finding] =
             prep.drawing_findings.as_deref().map_or(&[], Vec::as_slice);
         let mut placed: Vec<Pos2> = Vec::new();
         for f in found.iter().filter(|f| {
             !matches!(
                 f.kind,
-                putiacnc_core::checks::Kind::EmptyOperation
-                    | putiacnc_core::checks::Kind::StockExceedsMachine
-                    | putiacnc_core::checks::Kind::AllSkipped
+                patiocnc_core::checks::Kind::EmptyOperation
+                    | patiocnc_core::checks::Kind::StockExceedsMachine
+                    | patiocnc_core::checks::Kind::AllSkipped
             )
         }) {
-            let level = if f.kind == putiacnc_core::checks::Kind::NoOperation {
+            let level = if f.kind == patiocnc_core::checks::Kind::NoOperation {
                 crate::app::Level::Info
             } else {
                 crate::app::Level::Warning
@@ -1075,10 +1079,10 @@ pub(super) fn paint(
         }
     }
     // the start marker goes over the handles and the cutting cues: it is what the pointer grabs first there
-    crate::startpt::draw(painter, &view, app, th.accent, resp.hover_pos());
+    crate::startpt::draw(painter, &view, app, th.accent(), resp.hover_pos());
 
     // previews
-    let prev_col = act_idx.map(|k| op_color(k, dark)).unwrap_or(th.accent);
+    let prev_col = act_idx.map(|k| op_color(k, dark)).unwrap_or(th.accent());
     let mut hud: Option<String> = None;
     if let Drag::Rotate { total, .. } = &app.canvas.drag {
         hud = Some(format!("{:.1}°", total));
@@ -1086,7 +1090,7 @@ pub(super) fn paint(
     if let Some(e) = &draw_eval {
         let (a, b) = (e.a, e.b);
         let faint = Stroke::new(1.0_f32, prev_col.gamma_multiply(0.4));
-        let outline = |l: &putiacnc_core::model::LoopData| {
+        let outline = |l: &patiocnc_core::model::LoopData| {
             let mut pts: Vec<Pos2> = l
                 .pts
                 .chunks_exact(2)
@@ -1168,7 +1172,7 @@ pub(super) fn paint(
             let color = if crossing {
                 Color32::from_rgb(40, 165, 95)
             } else {
-                th.accent
+                th.accent()
             };
             painter.rect_filled(r, 0.0, color.gamma_multiply(0.15));
             if crossing {
@@ -1220,7 +1224,7 @@ pub(super) fn paint(
     }
     // loose ends of open contours: red where nothing meets them, amber where another end is within the cleanup tolerance
     if app.canvas.overlays.open_ends || app.tools.clean.open {
-        let ends = putiacnc_core::cleanup::loose_ends(&app.doc.data().loops, app.tools.clean.tol);
+        let ends = patiocnc_core::cleanup::loose_ends(&app.doc.data().loops, app.tools.clean.tol);
         for (_, _, p, joinable) in ends.into_iter().take(4000) {
             let col = if joinable {
                 Color32::from_rgb(235, 150, 20)
@@ -1239,7 +1243,7 @@ pub(super) fn paint(
             .sum();
         if total <= 60_000 {
             let mut after = app.doc.data().loops.clone();
-            putiacnc_core::cleanup::simplify(
+            patiocnc_core::cleanup::simplify(
                 &mut after,
                 &scope,
                 app.tools.clean.simp_tol.max(1e-4),
@@ -1394,7 +1398,7 @@ pub(super) fn paint(
             zero,
             hover_w,
             sel_bb,
-            th.accent,
+            th.accent(),
             ui,
         );
         orect = Rect::from_min_max(rect.min + Vec2::splat(RULER), rect.max);
@@ -1419,13 +1423,13 @@ pub(super) fn part_edit_bar(ctx: &egui::Context, app: &App, rect: Rect) -> bool 
         ))
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
-                .fill(th.accent.gamma_multiply(0.18))
+                .fill(th.accent().gamma_multiply(0.18))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(egui::RichText::new(title).strong());
                         if ui
-                            .button(putiacnc_core::i18n::tr("Done"))
-                            .on_hover_text(putiacnc_core::i18n::tr(
+                            .button(patiocnc_core::i18n::tr("Done"))
+                            .on_hover_text(patiocnc_core::i18n::tr(
                                 "Close the part and keep its changes (Esc)",
                             ))
                             .clicked()
@@ -1490,7 +1494,7 @@ fn draw_shapes_mesh(
     painter: &egui::Painter,
     view: &View,
     app: &App,
-    d: &putiacnc_core::model::ProjectData,
+    d: &patiocnc_core::model::ProjectData,
     th: &crate::theme::Theme,
     dark: bool,
     hover_op: Option<i64>,
@@ -1521,7 +1525,7 @@ fn draw_shapes_mesh(
         scale_bits: view.scale.to_bits(),
         ppp_bits: ppp.to_bits(),
         dark,
-        accent: th.accent,
+        accent: th.accent(),
     };
     let cache_id = egui::Id::new("shapes_mesh_cache");
     let build = || {
@@ -1584,7 +1588,7 @@ fn draw_shapes_mesh(
             let col = if let Some(k) = hot_op {
                 op_color(k, dark)
             } else if hot {
-                th.accent
+                th.accent()
             } else if faded {
                 col.gamma_multiply(0.3 * solo_fade)
             } else {
@@ -1638,7 +1642,7 @@ fn draw_shapes_mesh(
                     1.8_f32
                 },
                 if editing_nodes == Some(l.id) {
-                    th.accent
+                    th.accent()
                 } else {
                     col
                 },
@@ -1758,7 +1762,7 @@ fn draw_toolpath_runs(
     view: &View,
     out_ver: u64,
     part_idx: usize,
-    moves: &[putiacnc_core::toolpath::Move],
+    moves: &[patiocnc_core::toolpath::Move],
     shift: [f64; 2],
     show_rapids: bool,
     op_styles: &[OpStyle],
@@ -1971,15 +1975,15 @@ fn updating_badge(
     let names: Vec<String> = stale
         .iter()
         .filter_map(|&k| tp.state.out_from.as_ref().and_then(|d| d.ops.get(k)))
-        .map(putiacnc_core::objects::operation_name)
+        .map(patiocnc_core::objects::operation_name)
         .collect();
     let text = if names.len() == 1 {
-        putiacnc_core::i18n::tr_f(
+        patiocnc_core::i18n::tr_f(
             "Updating toolpath: {op} (grey until it is ready)",
             &[("op", &names[0])],
         )
     } else {
-        putiacnc_core::i18n::tr_nf(
+        patiocnc_core::i18n::tr_nf(
             names.len() as u64,
             "Updating toolpath: {n} operation (grey until it is ready)",
             "Updating toolpath: {n} operations (grey until they are ready)",

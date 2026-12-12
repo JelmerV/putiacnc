@@ -1,10 +1,10 @@
 //! The question before deleting shapes that operations cut: which operations lose them and how many shapes each keeps, with "Detach from
 //! this operation" for each (the shapes stay, only that link goes) beside "Delete everywhere". Shapes no operation uses are deleted at once,
-//! as before. Enter deletes, Esc keeps everything. What each operation loses is worked out in `putiacnc_core::deps`.
+//! as before. Enter deletes, Esc keeps everything. What each operation loses is worked out in `patiocnc_core::deps`.
 use crate::app::App;
 use eframe::egui;
-use putiacnc_core::deps;
-use putiacnc_core::i18n::{tr, tr_n};
+use patiocnc_core::deps;
+use patiocnc_core::i18n::{tr, tr_n};
 
 impl App {
     /// Delete, as the Del key, the Edit menu and the selection's menu ask for it: asks first when operations use the shapes.
@@ -59,13 +59,13 @@ pub fn window(
     });
     let mut detach: Option<i64> = None;
     let (mut delete, mut keep) = (enter, esc);
-    let n = putiacnc_core::selection::unit_count(doc.data(), &asked);
+    let n = patiocnc_core::selection::unit_count(doc.data(), &asked);
     egui::Window::new("Delete shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(ctx.screen_rect().center()).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(440.0));
         if crate::csd::dialog_header(ui, &tr_n(n as u64, "Delete {n} object?", "Delete {n} objects?"), true) { keep = true; }
         // what is about to go, by name
-        let rows: Vec<String> = putiacnc_core::objects::rows(doc.data()).into_iter().filter(|r| r.shapes.iter().any(|i| asked.contains(i))).map(|r| r.label).collect();
+        let rows: Vec<String> = patiocnc_core::objects::rows(doc.data()).into_iter().filter(|r| r.shapes.iter().any(|i| asked.contains(i))).map(|r| r.label).collect();
         let shown = if rows.len() > 4 { format!("{}, …", rows[..4].join(", ")) } else { rows.join(", ") };
         ui.add(egui::Label::new(egui::RichText::new(shown).strong()).wrap(true));
         ui.add_space(4.0);
@@ -91,7 +91,7 @@ pub fn window(
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let del = if impacts.is_empty() { tr("Delete") } else { tr("Delete everywhere") };
-            if ui.add(egui::Button::new(del).fill(ui.visuals().selection.bg_fill)).on_hover_text(tr("Delete the shapes; every operation that used them loses them (Enter)")).clicked() { delete = true; }
+            if ui.add(crate::theme::components::danger(ui, del)).on_hover_text(tr("Delete the shapes; every operation that used them loses them (Enter)")).clicked() { delete = true; }
             if ui.button(if impacts.is_empty() { tr("Keep them") } else { tr("Cancel") }).on_hover_text(tr("Delete nothing (Esc)")).clicked() { keep = true; }
         });
     }));
@@ -121,7 +121,7 @@ pub fn window(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putiacnc_core::shapes;
+    use patiocnc_core::shapes;
 
     fn app() -> App {
         let mut a = App::new(None);
@@ -132,7 +132,7 @@ mod tests {
             ];
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.edit(None, |d| {
             d.ops.clear();
@@ -140,7 +140,7 @@ mod tests {
         let ids: std::collections::BTreeSet<u64> =
             a.doc.data().loops.iter().map(|l| l.id).collect();
         a.edit(None, |d| {
-            shapes::add_operation(d, &ids, putiacnc_core::opkind::OpKind::Outside);
+            shapes::add_operation(d, &ids, patiocnc_core::opkind::OpKind::Outside);
         });
         a
     }
@@ -183,7 +183,7 @@ mod tests {
             d.loops.push(shapes::new_point([5.0, 5.0], 0));
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let point = a.doc.data().loops[2].id;
         a.doc.set_selection([point].into_iter().collect());

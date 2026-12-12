@@ -45,7 +45,9 @@ pub(in crate::toolpath::strategy::vcarve) enum RetractHazard {
     InvalidClamp {
         clamp: usize,
     },
-    OutsideZTravel {z:f64},
+    OutsideZTravel {
+        z: f64,
+    },
     /// A point of the retract lies outside the machine's X/Y travel.
     OutsideTravel {
         x: f64,
@@ -242,9 +244,14 @@ impl<'a> ObstacleChecker<'a> {
             {
                 return Some(RetractHazard::OutsideTravel { x: p[0], y: p[1] });
             }
-            if self.travel_known && self.stock_t.is_finite() && self.stock_t > 0.0 &&
-                (p[2] < self.z0 - self.stock_t - 0.5 || p[2] > self.machine_z - self.stock_t + 0.02 || self.z0 - p[2] > self.machine_z + 1e-6) {
-                return Some(RetractHazard::OutsideZTravel {z:p[2]});
+            if self.travel_known
+                && self.stock_t.is_finite()
+                && self.stock_t > 0.0
+                && (p[2] < self.z0 - self.stock_t - 0.5
+                    || p[2] > self.machine_z - self.stock_t + 0.02
+                    || self.z0 - p[2] > self.machine_z + 1e-6)
+            {
+                return Some(RetractHazard::OutsideZTravel { z: p[2] });
             }
         }
         if let Some(h) = self.holder {

@@ -4,7 +4,7 @@ use crate::csd::ShowFollowing;
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, Icon};
 use crate::toolmgr::rlabel;
 use eframe::egui::{self, Color32, Ui};
-use putiacnc_core::i18n::{n_, tr, tr_f};
+use patiocnc_core::i18n::{n_, tr, tr_f};
 mod bottom;
 mod dialogs;
 mod flutecard;
@@ -18,8 +18,8 @@ pub use self::project::*;
 use self::stock::*;
 
 /// User names are project metadata; operation types still determine machining behavior.
-pub fn operation_name(op: &putiacnc_core::model::Operation) -> String {
-    putiacnc_core::objects::operation_name(op)
+pub fn operation_name(op: &patiocnc_core::model::Operation) -> String {
+    patiocnc_core::objects::operation_name(op)
 }
 
 /// The default font has no ″ glyph; show a plain quote instead.
@@ -52,11 +52,11 @@ pub(super) const ZMODES: &[(&str, &str)] = &[("top", n_("Stock top")), ("h", n_(
 pub fn label_of(opts: &[(&str, &str)], v: &str) -> String {
     opts.iter()
         .find(|(k, _)| *k == v)
-        .map(|(_, l)| putiacnc_core::i18n::tr_dyn(l))
+        .map(|(_, l)| patiocnc_core::i18n::tr_dyn(l))
         .unwrap_or_else(|| v.to_string())
 }
 
-pub(super) fn tool_pd_of(tools: &[putiacnc_core::model::Tool], id: &str) -> Option<f64> {
+pub(super) fn tool_pd_of(tools: &[patiocnc_core::model::Tool], id: &str) -> Option<f64> {
     tools.iter().find(|t| t.id == id).map(|t| t.pd)
 }
 
@@ -73,8 +73,11 @@ pub(super) fn spin_arrows(ui: &mut Ui, v: &mut f64, lo: f64, hi: f64) -> bool {
         let resp = ui.interact(r, ui.id().with(("spin", k)), egui::Sense::click());
         let enabled = if up { *v < hi } else { *v > lo };
         if resp.hovered() && enabled {
-            ui.painter()
-                .rect_filled(r.shrink(1.0), 3.0, ui.visuals().widgets.hovered.bg_fill);
+            ui.painter().rect_filled(
+                r.shrink(1.0),
+                crate::theme::radius::S,
+                ui.visuals().widgets.hovered.bg_fill,
+            );
         }
         let col = if enabled {
             ui.visuals().text_color()
@@ -175,7 +178,7 @@ pub(super) fn combo_w2(
         .show_ui(ui, |ui| {
             for (k, l) in opts {
                 if ui
-                    .selectable_label(cur == k, putiacnc_core::i18n::tr_dyn(l))
+                    .selectable_label(cur == k, patiocnc_core::i18n::tr_dyn(l))
                     .clicked()
                     && cur != k
                 {
@@ -312,13 +315,13 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
             let key = (app.tp.state.out_ver, app.tp.state.gcode_part);
             if app.tp.state.summary.as_ref().map(|s| s.0) != Some(key) {
                 let units = if app.ui.imperial {
-                    putiacnc_core::Units::Imperial
+                    patiocnc_core::Units::Imperial
                 } else {
-                    putiacnc_core::Units::Metric
+                    patiocnc_core::Units::Metric
                 };
                 app.tp.state.summary = Some((
                     key,
-                    putiacnc_core::summary::describe(
+                    patiocnc_core::summary::describe(
                         app.doc.data(),
                         o,
                         units,
@@ -328,11 +331,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
             }
             // the `Export` tab has what the program will do; the `G-code` tab its lines
             if let (ExportTab::Export, Some((_, rows))) = (tab, &app.tp.state.summary) {
-                let warn_col = if ui.visuals().dark_mode {
-                    Color32::from_rgb(0xf8, 0xe4, 0x5c)
-                } else {
-                    Color32::from_rgb(0xb5, 0x83, 0x00)
-                };
+                let warn_col = crate::theme::status(ui.visuals().dark_mode).attention;
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
                 let cap = (ui.available_height() - 60.0).max(90.0);
                 egui::ScrollArea::vertical()
@@ -390,7 +389,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                         let infos: Vec<&str> = o
                             .notes
                             .iter()
-                            .filter(|n| n.level == putiacnc_core::toolpath::NoteLevel::Info)
+                            .filter(|n| n.level == patiocnc_core::toolpath::NoteLevel::Info)
                             .map(|n| n.text.as_str())
                             .collect();
                         if !infos.is_empty() {
@@ -427,7 +426,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             ui.spinner();
                             ui.label(tr("Preparing setup sheet…"));
                         } else {
-                            let no_sheet = putiacnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
+                            let no_sheet = patiocnc_core::why::toolpath(true, app.gen_stale(), None).map(tr).unwrap_or("");
                             if ui.add_enabled(!app.gen_stale(), egui::Button::new(tr("Setup sheet…"))).on_disabled_hover_text(no_sheet).clicked() { sheet = true; }
                         }
                     });
@@ -452,7 +451,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             let g = ui.painter().layout_no_wrap(o.lines[i].clone(), egui::TextStyle::Monospace.resolve(ui.style()), col);
                             let w = g.size().x.max(ui.available_width());
                             let (r, resp) = ui.allocate_exact_size(egui::vec2(w, row_h), egui::Sense::click());
-                            if cur.as_ref().is_some_and(|c| c.contains(&i)) { ui.painter().rect_filled(r, 2.0, hi); } else if resp.hovered() { ui.painter().rect_filled(r, 2.0, hover); }
+                            if cur.as_ref().is_some_and(|c| c.contains(&i)) { ui.painter().rect_filled(r, crate::theme::radius::S, hi); } else if resp.hovered() { ui.painter().rect_filled(r, crate::theme::radius::S, hover); }
                             ui.painter().galley(r.min, g, col);
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { clicked = Some(i); }
                         }
@@ -510,7 +509,8 @@ pub(super) fn notes_panel(ui: &mut Ui, doc: &mut crate::app::Document) -> bool {
         .auto_shrink([false, false])
         .max_height(ui.available_height())
         .show(ui, |ui| {
-            ui.add(
+            crate::theme::components::field(
+                ui,
                 egui::TextEdit::multiline(&mut notes)
                     .desired_width(f32::INFINITY)
                     .desired_rows(rows)
@@ -563,7 +563,7 @@ pub(super) fn xy_picker(ui: &mut Ui, val: &mut String) -> bool {
     let p = ui.painter();
     p.rect(
         sq,
-        3.0,
+        crate::theme::radius::S,
         vis.extreme_bg_color,
         egui::Stroke::new(1.5_f32, vis.widgets.inactive.fg_stroke.color),
     );
@@ -594,7 +594,8 @@ pub(super) fn xy_picker(ui: &mut Ui, val: &mut String) -> bool {
         let sel = *val == k;
         if sel {
             p.circle_filled(q, 6.5, accent);
-            p.circle_stroke(q, 6.5, egui::Stroke::new(1.5_f32, Color32::WHITE));
+            let ring = vis.selection.stroke.color;
+            p.circle_stroke(q, 6.5, egui::Stroke::new(1.5_f32, ring));
         } else {
             let hot = near == Some(k);
             p.circle(
@@ -626,7 +627,7 @@ pub(super) fn xy_picker(ui: &mut Ui, val: &mut String) -> bool {
         .unwrap_or("");
     resp.on_hover_text(tr_f(
         "Work origin (X0 Y0): {name}",
-        &[("name", &putiacnc_core::i18n::tr_dyn(name))],
+        &[("name", &patiocnc_core::i18n::tr_dyn(name))],
     ));
     changed
 }
@@ -744,17 +745,23 @@ pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
 }
 
 pub(super) fn icon_close(ui: &mut Ui) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
+    let (r, resp) = ui.allocate_exact_size(
+        egui::Vec2::splat(crate::theme::button::SMALL),
+        egui::Sense::click(),
+    );
     if resp.hovered() {
-        ui.painter()
-            .rect_filled(r, 5.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        ui.painter().rect_filled(
+            r,
+            crate::theme::radius::M,
+            ui.visuals().widgets.hovered.weak_bg_fill,
+        );
     }
     paint_icon(
         ui.painter(),
         Icon::Close,
         r.center(),
         ui.visuals().text_color(),
-        0.55,
+        crate::theme::icon::SMALL,
     );
     resp.on_hover_text(tr("Dismiss"))
 }
@@ -797,7 +804,7 @@ impl App {
                     .unwrap_or_default();
                 (
                     o.id,
-                    format!("{}. {}", k + 1, putiacnc_core::objects::operation_name(o)),
+                    format!("{}. {}", k + 1, patiocnc_core::objects::operation_name(o)),
                     tool,
                     times.get(k).copied().unwrap_or(0.0),
                     d.hidden_ops.contains(&o.id),
@@ -835,7 +842,10 @@ impl App {
 impl ExportOps {
     fn show(&mut self, ui: &mut Ui) {
         if self.rows.is_empty() {
-            ui.weak(tr("No operations yet: add them in Operations."));
+            crate::theme::components::empty_state(
+                ui,
+                tr("No operations yet: add them in Operations."),
+            );
             return;
         }
         for (id, name, tool, min, off, solo) in &self.rows {
@@ -931,11 +941,7 @@ impl ExportChecks {
             return;
         }
         if self.rows.is_empty() {
-            let green = if ui.visuals().dark_mode {
-                Color32::from_rgb(0x8f, 0xd1, 0x7f)
-            } else {
-                Color32::from_rgb(0x2e, 0x7d, 0x32)
-            };
+            let green = crate::theme::status(ui.visuals().dark_mode).success;
             ui.label(
                 egui::RichText::new(tr(
                     "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.",

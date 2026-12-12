@@ -4,7 +4,7 @@
 use eframe::egui::{
     self, ecolor::Hsva, epaint::Mesh, Color32, Id, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2,
 };
-use putiacnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{tr, tr_f};
 use std::sync::Mutex;
 
 /// The standard colours: eight to a row.
@@ -137,7 +137,8 @@ pub fn swatch(ui: &mut Ui, salt: impl std::hash::Hash, rgb: &mut [u8; 3], tip: &
     } else {
         Stroke::new(1.0_f32, ui.visuals().text_color().gamma_multiply(0.3))
     };
-    ui.painter().rect(dot, 3.0, fill, border);
+    ui.painter()
+        .rect(dot, crate::theme::radius::S, fill, border);
     if r.clicked() {
         ui.memory_mut(|m| m.toggle_popup(id));
     }
@@ -176,17 +177,18 @@ fn swatches(ui: &mut Ui, list: &[[u8; 3]], rgb: &mut [u8; 3], removable: bool) -
         ui.horizontal(|ui| {
             for &c in row {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
-                ui.painter().rect_filled(rect, 4.0, col32(c));
+                ui.painter()
+                    .rect_filled(rect, crate::theme::radius::S, col32(c));
                 if *rgb == c {
                     ui.painter().rect_stroke(
                         rect.expand(1.5),
-                        5.0,
+                        crate::theme::radius::S + 1.5,
                         Stroke::new(2.0_f32, ui.visuals().text_color()),
                     );
                 } else if resp.hovered() {
                     ui.painter().rect_stroke(
                         rect,
-                        4.0,
+                        crate::theme::radius::S,
                         Stroke::new(1.5_f32, ui.visuals().text_color().gamma_multiply(0.7)),
                     );
                 }
@@ -285,8 +287,7 @@ fn panel(ui: &mut Ui, id: Id, rgb: &mut [u8; 3]) -> bool {
         if !valid {
             te = te.text_color(ui.visuals().error_fg_color);
         }
-        let r = ui
-            .add(te)
+        let r = crate::theme::components::field(ui, te)
             .on_hover_text(tr("The colour as #RRGGBB. Type or paste one here."));
         if r.changed() {
             if let Some(c) = parse_hex(&text) {
@@ -298,7 +299,8 @@ fn panel(ui: &mut Ui, id: Id, rgb: &mut [u8; 3]) -> bool {
             ui.data_mut(|d| d.insert_temp(tid, text.clone()));
         }
         let (rect, _) = ui.allocate_exact_size(Vec2::new(24.0, 18.0), Sense::hover());
-        ui.painter().rect_filled(rect, 3.0, col32(*rgb));
+        ui.painter()
+            .rect_filled(rect, crate::theme::radius::S, col32(*rgb));
         // on the wheel, a "+" keeps the colour with the standard ones
         if wheel {
             let known = standard().contains(rgb) || custom().contains(rgb);

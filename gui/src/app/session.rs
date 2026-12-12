@@ -93,11 +93,11 @@ impl App {
     }
 
     /// "Sample projects": a new project made to fit the machine and tools in use (a name plate, or a finger-joint box).
-    pub fn load_sample(&mut self, kind: putiacnc_core::sample::Kind) {
+    pub fn load_sample(&mut self, kind: patiocnc_core::sample::Kind) {
         self.new_project();
         let inches = self.ui.disp_in;
         let mut f = self.doc.file().clone();
-        match putiacnc_core::sample::fill_kind(&mut f.data, inches, kind) {
+        match patiocnc_core::sample::fill_kind(&mut f.data, inches, kind) {
             Ok(()) => {
                 f.name = kind.title().into();
                 // the sample is a new project: a new document, which counts as changed (it has never been saved)
@@ -154,7 +154,7 @@ impl App {
 
     pub(crate) fn apply_settings(&mut self, p: crate::prefs::Settings) {
         self.ui.updater.auto = p.update_check;
-        putiacnc_core::i18n::set_language(
+        patiocnc_core::i18n::set_language(
             self.scenes
                 .lang
                 .as_deref()
@@ -167,7 +167,6 @@ impl App {
             .filter(|m| matches!(*m, "system" | "light" | "dark"))
         {
             self.ui.theme_mode = m.to_string();
-            self.ui.theme = crate::theme::for_mode(m, &self.ui.desktop);
         }
         self.canvas.selection_anchor = p.selection_anchor.unwrap_or(6).min(8);
         if let Some(v) = p.show_left {
@@ -252,11 +251,12 @@ impl App {
             *self.tool_speed_slot() = i;
         }
         if let Some(v) = &p.export_split {
-            self.ui.export_split = putiacnc_core::split::Split::from_id(v);
+            self.ui.export_split = patiocnc_core::split::Split::from_id(v);
         }
         crate::colorpick::set_custom(&p.custom_colors);
         self.ui.prefs_saved = p.clone();
         self.ui.prefs = p;
+        self.ui.theme = self.current_theme();
     }
 
     /// Periodic idle housekeeping (runs every frame; owns the single idle wake-up tick: 3 s focused, 30 s unfocused).
@@ -272,7 +272,7 @@ impl App {
                     self.ui.theme_job = None;
                     if d != self.ui.desktop {
                         self.ui.desktop = d;
-                        let t = crate::theme::for_mode(&self.ui.theme_mode, &self.ui.desktop);
+                        let t = self.current_theme();
                         if t != self.ui.theme {
                             self.ui.theme = t;
                             crate::theme::apply_style(ctx, &t);
@@ -316,6 +316,15 @@ impl App {
         // Idle tick: wakes desktop theme poll, recovery autosave/age, and workspace persistence.
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         ctx.request_repaint_after(std::time::Duration::from_secs(if focused { 3 } else { 30 }));
+    }
+
+    /// The theme the Preferences ask for (theme and colour choice) with the desktop's last read settings.
+    pub(crate) fn current_theme(&self) -> crate::theme::Theme {
+        crate::theme::for_mode(
+            &self.ui.theme_mode,
+            crate::theme::Colours::parse(self.ui.prefs.colours.as_deref()),
+            &self.ui.desktop,
+        )
     }
 
     pub(crate) fn current_settings(&self, ctx: &eframe::egui::Context) -> crate::prefs::Settings {

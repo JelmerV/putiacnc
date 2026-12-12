@@ -4,14 +4,12 @@ use crate::app::App;
 use crate::widgets::Tip;
 use crate::zoomcard::{seg2, seg3};
 use eframe::egui;
-use putiacnc_core::i18n::tr;
-use putiacnc_core::toollib::SPEED_UNITS;
+use patiocnc_core::i18n::tr;
+use patiocnc_core::toollib::SPEED_UNITS;
 
-/// A section title with a thin rule under it, the same in every section.
+/// A section title with a thin rule under it, the same in every section and window.
 fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(4.0);
-    ui.label(egui::RichText::new(title).strong());
-    ui.separator();
+    crate::theme::components::section_header(ui, title);
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
@@ -20,13 +18,15 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }
     let mut close = false;
     let mut theme: Option<&str> = None;
+    let mut look_changed = false;
+    let mut fonts_changed = false;
     let mut lang: Option<String> = None;
     egui::Window::new("Preferences").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Preferences", egui::pos2(560.0, 120.0))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(420.0));
         if crate::csd::dialog_header(ui, tr("Preferences"), true) { close = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
-            let lw = [tr("Theme"), tr("Language"), tr("Show"), tr("Show lengths in"), tr("Speeds in"), tr("Decimals in millimetres"), tr("Decimals in inches"), tr("Smallest fraction"), tr("Projects"), tr("Imports"), tr("G-code"), tr("Settings")].iter().map(|t| crate::panels::tw(ui, t)).fold(0.0_f32, f32::max);
+            let lw = [tr("Theme"), tr("Colours"), tr("Fonts"), tr("Language"), tr("Show"), tr("Show lengths in"), tr("Speeds in"), tr("Decimals in millimetres"), tr("Decimals in inches"), tr("Smallest fraction"), tr("Projects"), tr("Imports"), tr("G-code"), tr("Settings")].iter().map(|t| crate::panels::tw(ui, t)).fold(0.0_f32, f32::max);
             // the choices sit in one column, as wide as the widest of them
             let field_w = |ui: &egui::Ui| (ui.available_width() - lw - 10.0).max(120.0);
             section(ui, tr("Appearance"));
@@ -36,14 +36,30 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 let (c, _) = seg3(ui, [tr("System"), tr("Light"), tr("Dark")], [tr("Follow the light or dark setting of the desktop"), tr("Always light, whatever the desktop uses"), tr("Always dark, whatever the desktop uses")], sel);
                 if let Some(i) = c { theme = Some(["system", "light", "dark"][i]); }
                 ui.end_row();
+                crate::toolmgr::rlabel(ui, lw, tr("Colours"));
+                let colours = crate::theme::Colours::parse(app.ui.prefs.colours.as_deref());
+                let sel = usize::from(colours == crate::theme::Colours::Desktop);
+                let (c, _) = seg2(ui, ["PatioCNC", tr("Desktop")], [tr("The PatioCNC colours: petrol and jade on calm neutral surfaces"), tr("The accent colour of the desktop on grey surfaces, like other apps of the desktop")], sel);
+                if let Some(i) = c {
+                    app.ui.prefs.colours = Some([crate::theme::Colours::Brand, crate::theme::Colours::Desktop][i].key().to_string());
+                    look_changed = true;
+                }
+                ui.end_row();
+                crate::toolmgr::rlabel(ui, lw, tr("Fonts"));
+                let mut desktop_fonts = app.ui.prefs.desktop_fonts.unwrap_or(false);
+                if crate::widgets::check(ui, &mut desktop_fonts, tr("Use desktop fonts")).tip(tr("The fonts of the desktop instead of Inter and IBM Plex Mono, which come with PatioCNC")).changed() {
+                    app.ui.prefs.desktop_fonts = Some(desktop_fonts);
+                    fonts_changed = true;
+                }
+                ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Language"));
                 let saved = app.ui.prefs.language.clone().unwrap_or_else(|| "auto".into());
-                let name_of = |code: &str| if code == "auto" { tr("Automatic") } else { putiacnc_core::i18n::LANGUAGES.iter().find(|(c, _, _)| *c == code).map(|(_, n, _)| *n).unwrap_or(tr("Automatic")) };
+                let name_of = |code: &str| if code == "auto" { tr("Automatic") } else { patiocnc_core::i18n::LANGUAGES.iter().find(|(c, _, _)| *c == code).map(|(_, n, _)| *n).unwrap_or(tr("Automatic")) };
                 let w = field_w(ui).min(220.0);
                 egui::ComboBox::from_id_source("pref_lang").width(w).selected_text(name_of(&saved)).show_ui(ui, |ui| {
                     ui.horizontal(|ui| { crate::widgets::flag(ui, ""); if ui.selectable_label(saved == "auto", tr("Automatic")).clicked() { lang = Some("auto".into()); } });
-                    for (code, name, _) in putiacnc_core::i18n::LANGUAGES { ui.horizontal(|ui| { crate::widgets::flag(ui, code); if ui.selectable_label(saved == *code, *name).clicked() { lang = Some(code.to_string()); } }); }
-                    if std::env::var_os("PUTIACNC_PSEUDO").is_some() && ui.selectable_label(saved == putiacnc_core::i18n::PSEUDO, tr("Pseudo (test)")).clicked() { lang = Some(putiacnc_core::i18n::PSEUDO.into()); }
+                    for (code, name, _) in patiocnc_core::i18n::LANGUAGES { ui.horizontal(|ui| { crate::widgets::flag(ui, code); if ui.selectable_label(saved == *code, *name).clicked() { lang = Some(code.to_string()); } }); }
+                    if std::env::var_os("PATIOCNC_PSEUDO").is_some() && ui.selectable_label(saved == patiocnc_core::i18n::PSEUDO, tr("Pseudo (test)")).clicked() { lang = Some(patiocnc_core::i18n::PSEUDO.into()); }
                 }).response.tip(tr("The language of the menus and windows. Automatic follows the system."));
                 ui.end_row();
                 // two switches, as asked for in issue #24: on a small screen with both views open the hints take room from the drawing
@@ -64,14 +80,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             });
             ui.weak(tr("Auto detects monitor DPI. Adjust only to calibrate actual size against a ruler."));
             if let Some(dpi) = crate::display_dpi::detected(ctx) {
-                ui.weak(putiacnc_core::i18n::tr_f("Detected: {dpi} DPI", &[("dpi", &format!("{dpi:.1}"))]));
+                ui.weak(patiocnc_core::i18n::tr_f("Detected: {dpi} DPI", &[("dpi", &format!("{dpi:.1}"))]));
             } else {
                 ui.weak(tr("Monitor dimensions unavailable; using a system scaling estimate."));
             }
             ui.horizontal(|ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Toolpath opacity"));
                 let mut opacity = app.ui.prefs.toolpath_opacity.unwrap_or(0.4);
-                if ui.add(egui::Slider::new(&mut opacity, 0.1..=1.0).show_value(true)).changed() { app.ui.prefs.toolpath_opacity = Some(opacity); }
+                if crate::theme::components::slider(ui, egui::Slider::new(&mut opacity, 0.1..=1.0).show_value(true)).changed() { app.ui.prefs.toolpath_opacity = Some(opacity); }
             });
             ui.add_space(8.0);
             section(ui, tr("Units"));
@@ -192,7 +208,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 if ui.button(tr("Export…")).tip(tr("Write your settings, tool libraries and machines into one file, to keep a copy or to move to another computer")).clicked() {
                     app.export_setup_dialog();
                 }
-                if ui.button(tr("Import…")).tip(tr("Restore your settings, tool libraries and machines from a file written by PutiaCNC")).clicked() {
+                if ui.button(tr("Import…")).tip(tr("Restore your settings, tool libraries and machines from a file written by PatioCNC (or PutiaCNC)")).clicked() {
                     app.import_setup_dialog();
                 }
             });
@@ -202,7 +218,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             egui::Grid::new("pref_updates").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
                 ui.label("");
                 let mut auto = app.ui.updater.auto;
-                crate::widgets::check(ui, &mut auto, tr("Check for updates when PutiaCNC starts")).tip(tr("Asks GitHub for the latest release once, when the program starts. Nothing else is sent."));
+                crate::widgets::check(ui, &mut auto, tr("Check for updates when PatioCNC starts")).tip(tr("Asks GitHub for the latest release once, when the program starts. Nothing else is sent."));
                 if auto != app.ui.updater.auto { app.ui.updater.auto = auto; crate::prefs::modify(|s| s.update_check = auto); }
                 ui.end_row();
                 ui.label("");
@@ -213,11 +229,17 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }));
     if let Some(m) = theme {
         app.ui.theme_mode = m.to_string();
-        app.ui.theme = crate::theme::for_mode(m, &app.ui.desktop);
+        look_changed = true;
+    }
+    if look_changed {
+        app.ui.theme = app.current_theme();
         crate::theme::apply_style(ctx, &app.ui.theme);
     }
+    if fonts_changed {
+        crate::theme::apply_fonts(ctx, app.ui.prefs.desktop_fonts.unwrap_or(false));
+    }
     if let Some(code) = lang {
-        putiacnc_core::i18n::set_language(&code);
+        patiocnc_core::i18n::set_language(&code);
         crate::prefs::modify(|s| s.language = Some(code.clone()));
         app.ui.prefs.language = Some(code);
     }

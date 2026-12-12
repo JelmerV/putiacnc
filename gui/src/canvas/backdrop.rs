@@ -1,7 +1,7 @@
 //! Moving, resizing and scaling the backdrop picture in the drawing.
 use super::*;
-use putiacnc_core::backdrop::Backdrop;
-use putiacnc_core::i18n::tr;
+use patiocnc_core::backdrop::Backdrop;
+use patiocnc_core::i18n::tr;
 
 /// The screen position of a corner: 0 lower-left, 1 lower-right, 2 upper-right, 3 upper-left.
 pub(super) fn bd_corner(view: &View, bd: &Backdrop, k: usize) -> Pos2 {

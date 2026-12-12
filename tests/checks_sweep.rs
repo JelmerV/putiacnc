@@ -2,9 +2,9 @@
 //! tool shape, operation kind, outline and depth below is a job that is fine as drawn, so none may be reported.
 //! Slow (about a minute in release): `cargo test --release --test integration checks_sweep:: -- --ignored --nocapture`.
 //! A second part checks that parts packed closer than the tool are reported (true positives).
-use putiacnc_core::checks::{self, Kind};
-use putiacnc_core::model::{LoopData, Operation, ProjectData, Tool};
-use putiacnc_core::{generate, shapes, Units};
+use patiocnc_core::checks::{self, Kind};
+use patiocnc_core::model::{LoopData, Operation, ProjectData, Tool};
+use patiocnc_core::{generate, shapes, Units};
 
 fn tools() -> Vec<(String, Tool)> {
     let mk = |shape: &str, dia: f64, angle: f64, tip: f64, arc: f64| {
@@ -35,7 +35,7 @@ fn tools() -> Vec<(String, Tool)> {
     .collect()
 }
 
-fn base(t: &Tool, kind: putiacnc_core::opkind::OpKind, depth: f64) -> ProjectData {
+fn base(t: &Tool, kind: patiocnc_core::opkind::OpKind, depth: f64) -> ProjectData {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.stock.w = 200.0;
@@ -102,9 +102,9 @@ fn nothing_is_reported_for_jobs_that_are_fine_as_drawn() {
     let (mut runs, mut skipped, mut fails) = (0, 0, vec![]);
     for (tn, t) in tools() {
         for kind in [
-            putiacnc_core::opkind::OpKind::Outside,
-            putiacnc_core::opkind::OpKind::Inside,
-            putiacnc_core::opkind::OpKind::Pocket,
+            patiocnc_core::opkind::OpKind::Outside,
+            patiocnc_core::opkind::OpKind::Inside,
+            patiocnc_core::opkind::OpKind::Pocket,
         ] {
             for depth in [0.5, 1.0, 2.0, 4.0] {
                 for (on, lp) in outlines(1, 0.0) {
@@ -119,7 +119,7 @@ fn nothing_is_reported_for_jobs_that_are_fine_as_drawn() {
                         fails.push(format!("{tn} {kind} depth {depth} {on}: {:?}", f));
                     }
                     // two separate parts with a gap wider than the tool: still fine
-                    if kind == putiacnc_core::opkind::OpKind::Outside {
+                    if kind == patiocnc_core::opkind::OpKind::Outside {
                         let gap = t.dia + 3.0;
                         let mut d2 = base(&t, kind, depth);
                         d2.ops.push(Operation {
@@ -171,7 +171,7 @@ fn parts_packed_closer_than_the_tool_are_reported() {
     for (tn, t) in tools() {
         // a flat, ball or bull cutter reaches its full width at these depths; cones reach it only as deep as their height
         for depth in [3.0, 5.0] {
-            let mut d = base(&t, putiacnc_core::opkind::OpKind::Outside, depth);
+            let mut d = base(&t, patiocnc_core::opkind::OpKind::Outside, depth);
             d.ops.push(Operation {
                 name: String::new(),
                 id: 2,
@@ -187,7 +187,7 @@ fn parts_packed_closer_than_the_tool_are_reported() {
                 continue;
             }
             runs += 1;
-            let g = putiacnc_core::toolpath::ToolGeo::new(&t);
+            let g = patiocnc_core::toolpath::ToolGeo::new(&t);
             // the cutter edge must reach beyond 1 mm + tolerance at this depth for a report to be due
             if g.r_at(depth) <= 1.5 {
                 continue;

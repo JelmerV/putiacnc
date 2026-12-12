@@ -5,8 +5,8 @@ use crate::csd::ShowFollowing;
 use crate::icons::{icon_button, paint_cutter, Icon};
 use crate::widgets::Tip;
 use eframe::egui::{self, Align, Color32, Layout, Sense, Ui};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::toollib::{self, has_angle, shape_label, ToolLibs, SHAPES, SPEED_UNITS};
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::toollib::{self, has_angle, shape_label, ToolLibs, SHAPES, SPEED_UNITS};
 use std::path::PathBuf;
 
 /// The ink shown for a pen with no colour of its own.
@@ -14,7 +14,7 @@ pub const DEFAULT_INK: [u8; 3] = [24, 28, 48];
 
 #[cfg(not(test))]
 pub fn config_dir() -> Option<PathBuf> {
-    putiacnc_core::machines::config_dir()
+    patiocnc_core::machines::config_dir()
 }
 
 /// Tests never touch the user's real config folder, and never each other's: each test gets its own temporary one.
@@ -39,9 +39,42 @@ pub fn config_dir() -> Option<PathBuf> {
     };
     Some(
         std::env::temp_dir()
-            .join(format!("putiacnc-gui-test-{}", std::process::id()))
+            .join(format!("patiocnc-gui-test-{}", std::process::id()))
             .join(name),
     )
+}
+
+/// The first start imports PutiaCNC's config folder into PatioCNC's (rebrand decision D5). Tests never import: they have folders
+/// of their own.
+#[cfg(not(test))]
+pub fn import_legacy_config() -> Option<Result<patiocnc_core::legacy::ConfigImport, String>> {
+    patiocnc_core::legacy::import_config_on_first_start()
+}
+
+#[cfg(test)]
+pub fn import_legacy_config() -> Option<Result<patiocnc_core::legacy::ConfigImport, String>> {
+    None
+}
+
+/// What the banner says after the first start imported (or failed to import) PutiaCNC's config folder.
+pub fn legacy_import_message(
+    r: &Result<patiocnc_core::legacy::ConfigImport, String>,
+) -> (crate::app::Level, String) {
+    use patiocnc_core::i18n::tr_f;
+    match r {
+        Ok(i) if i.left_out.is_empty() => (
+            crate::app::Level::Info,
+            tr_f("Imported your setup from PutiaCNC ({folder}). The PutiaCNC folder was not changed.", &[("folder", &i.from.display())]),
+        ),
+        Ok(i) => (
+            crate::app::Level::Warning,
+            tr_f("Imported your setup from PutiaCNC ({folder}). The PutiaCNC folder was not changed. Not imported: {list}", &[("folder", &i.from.display()), ("list", &i.left_out.join(" "))]),
+        ),
+        Err(e) => (
+            crate::app::Level::Warning,
+            tr_f("Could not import your setup from PutiaCNC: {e} PatioCNC starts with a new setup; the PutiaCNC folder was not changed.", &[("e", e)]),
+        ),
+    }
 }
 
 pub fn libs_path() -> Option<PathBuf> {
@@ -76,7 +109,7 @@ impl App {
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Err(e) = putiacnc_core::persist::write_if_changed(&p, copy.to_json().as_bytes()) {
+        if let Err(e) = patiocnc_core::persist::write_if_changed(&p, copy.to_json().as_bytes()) {
             self.libs.tool_msg = tr_f("Could not save the tool libraries: {e}", &[("e", &e)]);
         }
     }
@@ -171,7 +204,7 @@ impl App {
                     )));
                 } else {
                     match self.libs.tool_libs.import(json) {
-                        Ok((name, n)) => self.after_lib_switch(Some(putiacnc_core::i18n::tr_nf(
+                        Ok((name, n)) => self.after_lib_switch(Some(patiocnc_core::i18n::tr_nf(
                             n as u64,
                             "Added \"{name}\" ({n} tool).",
                             "Added \"{name}\" ({n} tools).",
@@ -192,7 +225,7 @@ impl App {
     }
 
     pub fn finish_lib_export(&mut self, p: std::path::PathBuf) {
-        self.libs.tool_msg = match putiacnc_core::persist::write_atomic(
+        self.libs.tool_msg = match patiocnc_core::persist::write_atomic(
             &p,
             self.libs.tool_libs.export_current().as_bytes(),
         ) {
@@ -209,7 +242,7 @@ impl App {
             .map_err(|e| e.to_string())
             .and_then(|s| self.libs.tool_libs.import(&s))
         {
-            Ok((name, n)) => self.after_lib_switch(Some(putiacnc_core::i18n::tr_nf(
+            Ok((name, n)) => self.after_lib_switch(Some(patiocnc_core::i18n::tr_nf(
                 n as u64,
                 "Imported \"{name}\" ({n} tool).",
                 "Imported \"{name}\" ({n} tools).",
@@ -231,7 +264,7 @@ impl App {
         self.doc.sync_tools(tools.clone(), false);
         let first = tools[0].name.clone();
         self.libs.tool_msg = if n > 0 {
-            putiacnc_core::i18n::tr_nf(
+            patiocnc_core::i18n::tr_nf(
                 n as u64,
                 "{n} operation switched to \"{first}\" because its tool is not in this library.",
                 "{n} operations switched to \"{first}\" because their tool is not in this library.",
@@ -273,7 +306,7 @@ fn ready_window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option
             ui.add_space(2.0);
             ui.weak(tr("\"added\" marks libraries you already have."));
             ui.add_space(4.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Brand names are trademarks of their owners; PutiaCNC is not affiliated with or endorsed by them. Dimensions come from the makers' published catalogs; speeds and feeds are generic starting values, not the makers' recommendations.")).small().weak()).wrap(true));
+            ui.add(egui::Label::new(egui::RichText::new(tr("Brand names are trademarks of their owners; PatioCNC is not affiliated with or endorsed by them. Dimensions come from the makers' published catalogs; speeds and feeds are generic starting values, not the makers' recommendations.")).small().weak()).wrap(true));
         }));
     if pick.is_some() {
         close = true;
@@ -436,7 +469,8 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
         } else {
             56.0
         };
-        let r = ui.add(
+        let r = crate::theme::components::field(
+            ui,
             egui::TextEdit::singleline(&mut app.libs.tool_query)
                 .hint_text(tr("Search tools (name, type, size)"))
                 .desired_width(ui.available_width() - clear_w - 6.0),
@@ -458,7 +492,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
         .map(|s| s.to_string())
         .collect();
     let searching = !words.is_empty();
-    let matches = |t: &putiacnc_core::model::Tool| -> bool {
+    let matches = |t: &patiocnc_core::model::Tool| -> bool {
         if !searching {
             return true;
         }
@@ -548,16 +582,20 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                                 let sel = t.id == app.libs.tool_sel;
                                 let vis = ui.visuals().clone();
                                 if sel {
-                                    ui.painter().rect_filled(rect, 6.0, vis.selection.bg_fill);
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        crate::theme::radius::M,
+                                        vis.selection.bg_fill,
+                                    );
                                 } else if resp.hovered() {
                                     ui.painter().rect_filled(
                                         rect,
-                                        6.0,
+                                        crate::theme::radius::M,
                                         vis.widgets.hovered.bg_fill,
                                     );
                                 }
                                 let col = if sel {
-                                    Color32::WHITE
+                                    vis.selection.stroke.color
                                 } else {
                                     vis.text_color()
                                 };
@@ -577,7 +615,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                                     },
                                     (t.arc / (t.dia / 2.0).max(1e-6), t.concave),
                                     if sel {
-                                        Color32::WHITE
+                                        vis.selection.stroke.color
                                     } else {
                                         vis.text_color()
                                     },
@@ -595,7 +633,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                                 let font = egui::TextStyle::Body.resolve(ui.style());
                                 let slot = rack
                                     .as_ref()
-                                    .and_then(|m| putiacnc_core::toolnum::slot_of(m, &t.id))
+                                    .and_then(|m| patiocnc_core::toolnum::slot_of(m, &t.id))
                                     .map(|s| format!("T{}  ", s.number))
                                     .unwrap_or_default();
                                 let dia =
@@ -704,7 +742,7 @@ fn tool_buttons(ui: &mut Ui, app: &mut App) {
                     app.libs.tool_sel = tools[0].id.clone();
                     app.tools_edited();
                     if n > 0 {
-                        app.libs.tool_msg = putiacnc_core::i18n::tr_nf(
+                        app.libs.tool_msg = patiocnc_core::i18n::tr_nf(
                             n as u64,
                             "{n} operation now uses \"{name}\".",
                             "{n} operations now use \"{name}\".",
@@ -782,7 +820,7 @@ fn units_row(
                 .width(
                     crate::widgets::combo_fit(
                         ui,
-                        &putiacnc_core::toollib::SPEED_UNITS
+                        &patiocnc_core::toollib::SPEED_UNITS
                             .iter()
                             .map(|(n, _)| *n)
                             .collect::<Vec<_>>(),
@@ -830,7 +868,7 @@ fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct
         // a long library name is shortened, so the box keeps its width
         let shown = crate::widgets::combo_elide(
             ui,
-            &putiacnc_core::i18n::tr_nf(
+            &patiocnc_core::i18n::tr_nf(
                 cur.tools.len() as u64,
                 "{name} ({n} tool)",
                 "{name} ({n} tools)",
@@ -844,7 +882,7 @@ fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct
             .show_ui(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 for l in &libs.tool_libs.libs {
-                    let txt = putiacnc_core::i18n::tr_nf(
+                    let txt = patiocnc_core::i18n::tr_nf(
                         l.tools.len() as u64,
                         "{name} ({n} tool)",
                         "{name} ({n} tools)",
@@ -927,7 +965,8 @@ fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct
                 act = Some(LibAct::New);
             }
             ui.add_space(6.0);
-            let r = ui.add(
+            let r = crate::theme::components::field(
+                ui,
                 egui::TextEdit::singleline(&mut libs.lib_name_buf)
                     .desired_width(180.0)
                     .hint_text(tr("Library name")),
@@ -973,7 +1012,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             let gap = (aw - 2.0 * (lw + fw) - 4.0 * sp).max(8.0); // space between the two column pairs
             egui::Grid::new("tool_form_top").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                 rlabel(ui, lw, tr("Name"));
-                changed |= ui.add(egui::TextEdit::singleline(&mut t.name).desired_width(aw - lw - sp).char_limit(60)).changed(); ui.end_row();
+                changed |= crate::theme::components::field(ui, egui::TextEdit::singleline(&mut t.name).desired_width(aw - lw - sp).char_limit(60)).changed(); ui.end_row();
             });
             ui.add_space(2.0);
             // two columns of label + field pairs
@@ -1026,7 +1065,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let mut rgb = t.ink_rgb().unwrap_or(DEFAULT_INK);
-                        if crate::colorpick::button(ui, "ink", &mut rgb, tr("The colour of the ink: shown in the 3D preview and next to the pen in the lists. It does not change the G-code")).changed() { t.color = Some(putiacnc_core::model::hex_rgb(rgb)); changed = true; }
+                        if crate::colorpick::button(ui, "ink", &mut rgb, tr("The colour of the ink: shown in the 3D preview and next to the pen in the lists. It does not change the G-code")).changed() { t.color = Some(patiocnc_core::model::hex_rgb(rgb)); changed = true; }
                         if t.color.is_some() && crate::panels::reset_button(ui, tr("Back to the usual dark ink")) { t.color = None; changed = true; }
                     });
                     side!(false);
@@ -1101,7 +1140,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             ui.add_space(8.0);
             // what these numbers mean for the cut
             egui::Grid::new("tool_form_est").num_columns(2).spacing([sp, 4.0]).show(ui, |ui| {
-                use putiacnc_core::toollib::{chip_load, chip_load_range, load_level, removal_rate, Load};
+                use patiocnc_core::toollib::{chip_load, chip_load_range, load_level, removal_rate, Load};
                 let (unit_len, per) = if app.ui.disp_in { ("in", 25.4) } else { ("mm", 1.0) };
                 rlabel(ui, lw, tr("Chip load"));
                 match chip_load(&t) {
@@ -1111,7 +1150,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                         let (txt, col) = match load_level(&t) {
                             Some(Load::Light) => (tr("light: the cutter may rub and heat up"), crate::msg::colour(crate::app::Level::Warning, dark)),
                             Some(Load::Heavy) => (tr("heavy: risk of a rough cut or a broken bit"), crate::msg::colour(crate::app::Level::Error, dark)),
-                            _ => (tr("in the usual range"), if dark { Color32::from_rgb(0x8f, 0xd1, 0x8a) } else { Color32::from_rgb(0x2a, 0x8a, 0x3e) }),
+                            _ => (tr("in the usual range"), crate::theme::status(dark).success),
                         };
                         // the help sits on both texts: a row that holds them would not get the pointer, the texts do
                         let help = tr_f("Feed / (spindle speed x flutes). A usual range for wood and plastics at this size is {lo} to {hi} {unit}/tooth; adjust it for your material and machine.", &[("lo", &format!("{:.4}", lo / per)), ("hi", &format!("{:.4}", hi / per)), ("unit", &unit_len)]);
@@ -1137,7 +1176,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                 egui::Grid::new("tool_form_slot").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                     rlabel(ui, lw, tr("Rack slot"));
                     ui.horizontal(|ui| {
-                        let text = match putiacnc_core::toolnum::slot_of(&m, &t.id) {
+                        let text = match patiocnc_core::toolnum::slot_of(&m, &t.id) {
                             Some(s) => tr_f("T{n}, H{h} on \"{machine}\"", &[("n", &s.number), ("h", &s.length_offset.unwrap_or(s.number)), ("machine", &m.name)]),
                             None => tr_f("not in the tool rack of \"{machine}\"", &[("machine", &m.name)]),
                         };
@@ -1154,7 +1193,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             }
             egui::Grid::new("tool_form_notes").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                 rlabel(ui, lw, tr("Notes"));
-                changed |= ui.add(egui::TextEdit::multiline(&mut t.notes).desired_rows(3).desired_width(aw - lw - sp)).changed(); ui.end_row();
+                changed |= crate::theme::components::field(ui, egui::TextEdit::multiline(&mut t.notes).desired_rows(3).desired_width(aw - lw - sp)).changed(); ui.end_row();
             });
         });
     });
@@ -1191,7 +1230,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
 }
 
 /// The machine whose tool rack the tool manager shows: the project's machine, as the list has it.
-fn rack_machine(app: &App) -> Option<putiacnc_core::model::Machine> {
+fn rack_machine(app: &App) -> Option<patiocnc_core::model::Machine> {
     let id = app.doc.data().machine.as_ref().map(|m| m.id.clone())?;
     app.libs.machines.get(&id).cloned()
 }

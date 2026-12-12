@@ -2,7 +2,7 @@
 use crate::app::actions::{self, ActionId, ACTIONS};
 use crate::app::App;
 use eframe::egui::{self, Key};
-use putiacnc_core::i18n::tr;
+use patiocnc_core::i18n::tr;
 
 #[derive(Default)]
 pub struct State {
@@ -61,7 +61,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             let (r, _) =
                 ui.allocate_exact_size(ctx.screen_rect().size(), egui::Sense::click_and_drag());
             ui.painter()
-                .rect_filled(r, 0.0, egui::Color32::from_black_alpha(80));
+                .rect_filled(r, 0.0, crate::theme::tokens(ctx).scrim);
         });
     egui::Area::new(egui::Id::new("command_palette"))
         .order(egui::Order::Foreground)
@@ -74,7 +74,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     if crate::csd::dialog_header(ui, tr("Command palette"), true) {
                         close = true;
                     }
-                    let r = ui.add(
+                    let r = crate::theme::components::field(
+                        ui,
                         egui::TextEdit::singleline(&mut app.ui.commands.query)
                             .hint_text(tr("Search commands…"))
                             .desired_width(f32::INFINITY),
@@ -166,7 +167,7 @@ mod tests {
         app.ui.commands.open = true;
         app.ui.commands.query = "add pocket".into();
         app.doc.replace(
-            putiacnc_core::load_project(include_str!(
+            patiocnc_core::load_project(include_str!(
                 "../../tests/data/two_ops_toolchange.project.json"
             ))
             .unwrap(),

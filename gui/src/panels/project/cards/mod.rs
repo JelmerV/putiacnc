@@ -10,11 +10,11 @@ use crate::panels::{
 use crate::toolmgr::rlabel;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32, Ui};
-use putiacnc_core::i18n::{tr, tr_f, tr_n};
-use putiacnc_core::model::{LoopData, Machine, Operation, PlugPiece, Stock, Tool};
-use putiacnc_core::op_presets;
-use putiacnc_core::opkind::{self, Card, OpKind, PassCount, Setting};
-use putiacnc_core::shapes;
+use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use patiocnc_core::model::{LoopData, Machine, Operation, PlugPiece, Stock, Tool};
+use patiocnc_core::op_presets;
+use patiocnc_core::opkind::{self, Card, OpKind, PassCount, Setting};
+use patiocnc_core::shapes;
 
 use super::{dflt, label_for, rec, rec_off, reset_button, tip_of};
 
@@ -97,16 +97,16 @@ pub(super) fn show_card_body(
 
     ui.horizontal(|ui| {
         ui.label(tr("Name"));
-        changed |= ui
-            .add(
-                egui::TextEdit::singleline(&mut o.name)
-                    .hint_text(tr("Operation name"))
-                    .desired_width(ui.available_width() - 4.0),
-            )
-            .changed();
+        changed |= crate::theme::components::field(
+            ui,
+            egui::TextEdit::singleline(&mut o.name)
+                .hint_text(tr("Operation name"))
+                .desired_width(ui.available_width() - 4.0),
+        )
+        .changed();
     });
     // made from a preset: whether it still matches, and the ways back
-    if !matches!(pstatus, putiacnc_core::op_presets::Status::None) {
+    if !matches!(pstatus, patiocnc_core::op_presets::Status::None) {
         rec(Setting::Preset);
     }
     if let Some(a) = crate::presetui::status_line(ui, pstatus) {
@@ -152,7 +152,7 @@ pub(super) fn show_card_body(
                             ui.menu_button(tr("Cut whole layers"), |ui| {
                                 for (lid, name) in layer_names {
                                     let mut on = p.layers.contains(lid);
-                                    if ui.checkbox(&mut on, name.as_str()).on_hover_text(tr("Cut every shape on this layer, also the ones drawn on it later")).changed() {
+                                    if crate::theme::components::field(ui, egui::Checkbox::new(&mut on, name.as_str())).on_hover_text(tr("Cut every shape on this layer, also the ones drawn on it later")).changed() {
                                         if on { p.layers.push(*lid); p.layers.sort_unstable(); } else { p.layers.retain(|x| x != lid); }
                                         changed = true;
                                     }
@@ -488,7 +488,7 @@ pub(super) fn show_card_body(
             let mut fill = p.hatch.is_some();
             rec(Setting::Hatch);
             if crate::widgets::check(ui, &mut fill, tr("Fill closed shapes with lines")).tip(tr("Draws parallel lines across every closed shape, as close together as the pen's line width unless you set it. A shape inside another is left empty")).changed() {
-                            p.hatch = if fill { Some(putiacnc_core::model::Hatch::default()) } else { None };
+                            p.hatch = if fill { Some(patiocnc_core::model::Hatch::default()) } else { None };
                             changed = true;
                         }
             let pen_w = tools
@@ -629,7 +629,7 @@ pub(super) fn show_card_body(
                 rec(Setting::Piece);
                 let mut on = p.piece.is_some();
                 if ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut on, tr("Cut from a separate piece")).tip(tr("The plug is cut from its own piece of stock, with its own G-code file and work zero. Use it when the plug is another wood than the pocket's.")).changed() }).inner {
-                                piece_act = Some((prev_id, id, if on { Some(putiacnc_core::model::PlugPiece { same: true, ..putiacnc_core::pieces::default_piece(main_stock) }) } else { None }));
+                                piece_act = Some((prev_id, id, if on { Some(patiocnc_core::model::PlugPiece { same: true, ..patiocnc_core::pieces::default_piece(main_stock) }) } else { None }));
                             }
                 if let (true, Some(pc)) =
                     (opkind::shows(k, Setting::PieceStock, p), p.piece.as_mut())
@@ -991,7 +991,7 @@ pub(super) fn show_card_body(
                 &[
                     (
                         "line",
-                        &putiacnc_core::toollib::fmt_dia(t0.dia, &t0.sys, true),
+                        &patiocnc_core::toollib::fmt_dia(t0.dia, &t0.sys, true),
                     ),
                     ("feed", &crate::widgets::fmt_speed(ui, t0.feed)),
                     ("plunge", &crate::widgets::fmt_speed(ui, t0.plunge)),
@@ -1008,13 +1008,13 @@ pub(super) fn show_card_body(
             Some(m) => (m.hold(&asked), m.hold_text(&asked)),
             None => (asked.clone(), String::new()),
         };
-        let ang = if putiacnc_core::toollib::has_angle(&t.shape) {
+        let ang = if patiocnc_core::toollib::has_angle(&t.shape) {
             format!(" {}°", t.angle)
         } else {
             String::new()
         };
         ui.weak(tr_f("{shape}{angle} · Ø{dia} · {flutes} · {rpm} rpm · feed {feed} · plunge {plunge} · step {step}% · {pass}/pass",
-                        &[("shape", &putiacnc_core::toollib::shape_label(&t.shape)), ("angle", &ang), ("dia", &putiacnc_core::toollib::fmt_dia(t.dia, &t.sys, true)), ("flutes", &tr_n(t.flutes as u64, "{n} flute", "{n} flutes")), ("rpm", &t.rpm), ("feed", &crate::widgets::fmt_speed(ui, t.feed)), ("plunge", &crate::widgets::fmt_speed(ui, t.plunge)), ("step", &t.so), ("pass", &crate::widgets::fmt_len(ui, t.pd))]));
+                        &[("shape", &patiocnc_core::toollib::shape_label(&t.shape)), ("angle", &ang), ("dia", &patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true)), ("flutes", &tr_n(t.flutes as u64, "{n} flute", "{n} flutes")), ("rpm", &t.rpm), ("feed", &crate::widgets::fmt_speed(ui, t.feed)), ("plunge", &crate::widgets::fmt_speed(ui, t.plunge)), ("step", &t.so), ("pass", &crate::widgets::fmt_len(ui, t.pd))]));
         // the flat end mill that clears the floor of a V-carve has its own values
         if let Some(f0) = p
             .flat_mill()
@@ -1029,7 +1029,7 @@ pub(super) fn show_card_body(
                 None => asked,
             };
             ui.weak(tr_f("Floor: {shape} · Ø{dia} · {flutes} · {rpm} rpm · feed {feed} · plunge {plunge} · step {step}% · {pass}/pass",
-                            &[("shape", &putiacnc_core::toollib::shape_label(&f.shape)), ("dia", &putiacnc_core::toollib::fmt_dia(f.dia, &f.sys, true)), ("flutes", &tr_n(f.flutes as u64, "{n} flute", "{n} flutes")), ("rpm", &f.rpm), ("feed", &crate::widgets::fmt_speed(ui, f.feed)), ("plunge", &crate::widgets::fmt_speed(ui, f.plunge)), ("step", &f.so), ("pass", &crate::widgets::fmt_len(ui, p.vcarve_clear_pass(&f)))]));
+                            &[("shape", &patiocnc_core::toollib::shape_label(&f.shape)), ("dia", &patiocnc_core::toollib::fmt_dia(f.dia, &f.sys, true)), ("flutes", &tr_n(f.flutes as u64, "{n} flute", "{n} flutes")), ("rpm", &f.rpm), ("feed", &crate::widgets::fmt_speed(ui, f.feed)), ("plunge", &crate::widgets::fmt_speed(ui, f.plunge)), ("step", &f.so), ("pass", &crate::widgets::fmt_len(ui, p.vcarve_clear_pass(&f)))]));
         }
         if !warn.is_empty() {
             let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);

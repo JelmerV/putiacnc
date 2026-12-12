@@ -148,7 +148,7 @@ mod spawn_failure_tests {
     /// The failure is now written through the crash-report channel, so the field report says which it was.
     #[test]
     fn a_refused_worker_thread_is_reported() {
-        let dir = std::env::temp_dir().join(format!("putia-spawn-fail-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("patio-spawn-fail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let err = std::io::Error::other("Resource temporarily unavailable (os error 11)");
         let report = crate::crash::record_worker_start_failure_in(&dir, "toolpath", &err)

@@ -88,8 +88,8 @@ pub trait Post: Send + Sync {
 
 /// The message for an inch program asked of a post that writes millimetres only.
 pub fn inch_refused(post: &dyn Post, machine: &Machine) -> String {
-    format!("{}: its post \"{}\" writes millimetres only (PutiaCNC writes inches with the built-in posts only): set the machine's G-code units to mm in File → Machines \
-             (putia-gcode: leave out --imperial)", machine::machine_label(machine), post.name())
+    format!("{}: its post \"{}\" writes millimetres only (PatioCNC writes inches with the built-in posts only): set the machine's G-code units to mm in File → Machines \
+             (patio-gcode: leave out --imperial)", machine::machine_label(machine), post.name())
 }
 
 /// The property that asks a tool-changer post to stop the spindle (`M5`) before every `M6`. A well-known name, read by the generator and
@@ -470,7 +470,7 @@ pub fn test_program(caps: &Caps) -> Program {
         kind,
     };
     let mut ev = vec![
-        c("PutiaCNC - test program", CommentKind::Info),
+        c("PatioCNC - test program", CommentKind::Info),
         c(
             "Stock 100 x 50 x 12 mm; XY0 = lower-left corner of stock, Z0 = top surface",
             CommentKind::Info,

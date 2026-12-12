@@ -600,7 +600,7 @@ pub fn add_header(out: &mut Output, data: &ProjectData, units: Units, piece: boo
     }
     // always in English: the file may be read at a machine set to any language, and a G-code comment is plain ASCII
     let rows = crate::i18n::english(|| describe(data, out, units, piece));
-    let mut head = vec!["(Summary, written by PutiaCNC)".to_string()];
+    let mut head = vec!["(Summary, written by PatioCNC)".to_string()];
     for r in &rows {
         let text: String = crate::toolpath::tool_label(
             &r.text

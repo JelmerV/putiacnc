@@ -1,8 +1,8 @@
 //! Corner relief (dogbone and T-bone) on Profile and Pocket operations: material removal in `Sim`,
 //! interactions with finishing pass, holding tabs, ramp, lead-in, corner slowdown and trochoidal
 //! clearing, plus `verify` checks.
-use putiacnc_core::model::{Operation, ProjectData, TabPt};
-use putiacnc_core::{generate, shapes, sim::Sim, verify, Units};
+use patiocnc_core::model::{Operation, ProjectData, TabPt};
+use patiocnc_core::{generate, shapes, sim::Sim, verify, Units};
 
 fn blank_6mm(w: f64, h: f64, t: f64) -> (ProjectData, String) {
     let mut d = shapes::blank_project().data;
@@ -25,7 +25,7 @@ fn blank_6mm(w: f64, h: f64, t: f64) -> (ProjectData, String) {
 fn pocket_40x20(corners: Option<&str>, ramp: bool) -> ProjectData {
     let (mut d, t6) = blank_6mm(60.0, 40.0, 10.0);
     let mut p = shapes::default_op_params(&t6);
-    p.kind = putiacnc_core::opkind::OpKind::Pocket;
+    p.kind = patiocnc_core::opkind::OpKind::Pocket;
     p.depth = 4.0;
     p.pass_depth = Some(2.0);
     p.ramp = ramp;
@@ -48,7 +48,7 @@ fn sim_z(sim: &Sim, x: f64, y: f64) -> f32 {
     sim.at(ix, iy)
 }
 
-fn run_sim(d: &ProjectData) -> (putiacnc_core::Output, Sim) {
+fn run_sim(d: &ProjectData) -> (patiocnc_core::Output, Sim) {
     let out = generate(d, Units::Metric).expect("generate");
     let hazards = verify::hazards(&out.lines);
     assert!(hazards.is_empty(), "verify hazards: {hazards:?}");
@@ -155,7 +155,7 @@ fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_t
     for style in ["dogbone", "tbone"] {
         let (mut d, t6) = blank_6mm(60.0, 40.0, 10.0);
         let mut p = shapes::default_op_params(&t6);
-        p.kind = putiacnc_core::opkind::OpKind::Inside;
+        p.kind = patiocnc_core::opkind::OpKind::Inside;
         p.depth = 4.0;
         p.pass_depth = Some(2.0);
         p.ramp = false;
@@ -203,7 +203,7 @@ fn outside_profile_relieves_concave_notch_corners_only() {
     for style in ["dogbone", "tbone"] {
         let (mut d, t6) = blank_6mm(80.0, 60.0, 10.0);
         let mut p = shapes::default_op_params(&t6);
-        p.kind = putiacnc_core::opkind::OpKind::Outside;
+        p.kind = patiocnc_core::opkind::OpKind::Outside;
         p.depth = 3.0;
         p.pass_depth = Some(3.0);
         p.ramp = false;
@@ -258,7 +258,7 @@ fn lead_in_corner_slow_and_trochoidal_interact_cleanly_with_corner_relief() {
     {
         let (mut d, t6) = blank_6mm(60.0, 40.0, 10.0);
         let mut p = shapes::default_op_params(&t6);
-        p.kind = putiacnc_core::opkind::OpKind::Inside;
+        p.kind = patiocnc_core::opkind::OpKind::Inside;
         p.depth = 3.0;
         p.pass_depth = Some(3.0);
         p.ramp = false;
@@ -335,9 +335,9 @@ fn lead_in_corner_slow_and_trochoidal_interact_cleanly_with_corner_relief() {
 #[test]
 fn non_applicable_operations_ignore_corners_setting() {
     for kind in [
-        putiacnc_core::opkind::OpKind::Online,
-        putiacnc_core::opkind::OpKind::Drill,
-        putiacnc_core::opkind::OpKind::VCarve,
+        patiocnc_core::opkind::OpKind::Online,
+        patiocnc_core::opkind::OpKind::Drill,
+        patiocnc_core::opkind::OpKind::VCarve,
     ] {
         let mut d = shapes::blank_project().data;
         d.stock.w = 80.0;
@@ -345,7 +345,7 @@ fn non_applicable_operations_ignore_corners_setting() {
         d.stock.t = 12.0;
         d.loops
             .push(shapes::new_rect([15.0, 15.0], [55.0, 45.0], 0.0, 0));
-        putiacnc_core::ids::normalize(&mut d);
+        patiocnc_core::ids::normalize(&mut d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         shapes::add_operation(&mut d, &sel, kind);
         d.ops[0].p.corners = None;

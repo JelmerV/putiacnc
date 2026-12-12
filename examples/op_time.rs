@@ -4,9 +4,9 @@
 //! `cargo run --release --example op_time`: runs each built-in sample and `examples/projects/oval-sign.project.json`
 //! on the fixed golden machine (GRBL, metric, arcs off) whole and one operation at a time. `N=` runs (default 3);
 //! prints the best (minimum) time in milliseconds.
-use putiacnc_core::model::{Machine, ProjectData};
-use putiacnc_core::sample::{fill_kind, Kind};
-use putiacnc_core::{generate, load_project, machines, shapes, Units};
+use patiocnc_core::model::{Machine, ProjectData};
+use patiocnc_core::sample::{fill_kind, Kind};
+use patiocnc_core::{generate, load_project, machines, shapes, Units};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -76,7 +76,7 @@ fn measure(label: &str, d: &ProjectData, runs: usize) {
 }
 
 fn measure_cache(label: &str, d: &ProjectData, runs: usize) {
-    use putiacnc_core::toolpath::{cache::DEFAULT_PREP_MAX_BYTES, generate_cached, Cache, Cancel};
+    use patiocnc_core::toolpath::{cache::DEFAULT_PREP_MAX_BYTES, generate_cached, Cache, Cancel};
     let never = Cancel::never();
     // 1. Cold (prepare + plan + emit + post + verify)
     let cold = best_ms(d, runs).unwrap_or_else(|e| panic!("{label}: {e}"));

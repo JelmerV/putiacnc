@@ -1,6 +1,6 @@
 //! What the app remembers between runs (settings.json in the config folder): window size and place,
 //! which panels are open, view options, the folders last used and the recent files.
-use putiacnc_core::i18n::tr_f;
+use patiocnc_core::i18n::tr_f;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -19,7 +19,7 @@ pub struct Win {
 #[serde(default)]
 pub struct Settings {
     pub update_check: bool,
-    pub operation_presets: Vec<putiacnc_core::op_presets::Preset>,
+    pub operation_presets: Vec<patiocnc_core::op_presets::Preset>,
     pub number_step: Option<f64>,
     pub selection_anchor: Option<usize>,
     pub angle_step: Option<f64>,
@@ -41,6 +41,10 @@ pub struct Settings {
     pub language: Option<String>,
     /// The colour theme: "system" (the desktop's), "light" or "dark".
     pub theme: Option<String>,
+    /// Where the accent and surfaces come from: "patiocnc" (the default) or "desktop" (the desktop's accent on grey surfaces).
+    pub colours: Option<String>,
+    /// Use the desktop's UI and monospace fonts instead of the bundled Inter and IBM Plex Mono (default false).
+    pub desktop_fonts: Option<bool>,
     /// The setup assistant was finished or skipped (absent in settings saved by older versions).
     pub setup_done: Option<bool>,
     pub window: Option<Win>,
@@ -79,14 +83,14 @@ pub struct Settings {
     pub dir_project: Option<String>,
     pub dir_svg: Option<String>,
     pub dir_gcode: Option<String>,
-    /// The folder machine files (`.putiamachine`) were last exported to or imported from.
+    /// The folder machine files (`.patiomachine`) were last exported to or imported from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dir_machine: Option<String>,
     /// The last settings of the bitmap trace dialog (the width is not kept: it depends on the picture and the stock).
-    pub trace: Option<putiacnc_core::bitmap::Opts>,
+    pub trace: Option<patiocnc_core::bitmap::Opts>,
     /// Which way is up when importing a 3D model, per file type.
-    pub model_orient_obj: Option<putiacnc_core::relief::Orient>,
-    pub model_orient_stl: Option<putiacnc_core::relief::Orient>,
+    pub model_orient_obj: Option<patiocnc_core::relief::Orient>,
+    pub model_orient_stl: Option<patiocnc_core::relief::Orient>,
     /// Tool list groups the user opened or closed: "<library id>|<unit>" and "<library id>|<unit>|<type>" -> open.
     pub tool_groups: std::collections::BTreeMap<String, bool>,
     /// Colours the user added to the colour picker's palette ("#RRGGBB").
@@ -122,12 +126,12 @@ pub fn read_config<T>(
     p: &std::path::Path,
     parse: impl FnOnce(&str) -> Result<T, String>,
 ) -> Option<T> {
-    match putiacnc_core::persist::read_config(p, parse) {
+    match patiocnc_core::persist::read_config(p, parse) {
         Ok(v) => v,
         Err(e) => {
             let file = e.file.display().to_string();
             let msg = match &e.kept {
-                Some(k) => tr_f("{file} could not be read ({e}): it was kept as {kept} and PutiaCNC starts from the defaults.", &[("file", &file), ("e", &e.error), ("kept", &k.display())]),
+                Some(k) => tr_f("{file} could not be read ({e}): it was kept as {kept} and PatioCNC starts from the defaults.", &[("file", &file), ("e", &e.error), ("kept", &k.display())]),
                 None => tr_f("{file} could not be read ({e}), nor kept aside: it will be replaced by the defaults.", &[("file", &file), ("e", &e.error)]),
             };
             if let Ok(mut n) = NOTES.lock() {
@@ -152,7 +156,7 @@ pub fn save(s: &Settings) {
             let _ = std::fs::create_dir_all(d);
         }
         if let Ok(j) = serde_json::to_string_pretty(s) {
-            let _ = putiacnc_core::persist::write_atomic(&p, j.as_bytes());
+            let _ = patiocnc_core::persist::write_atomic(&p, j.as_bytes());
         }
     }
 }

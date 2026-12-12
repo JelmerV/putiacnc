@@ -1,11 +1,11 @@
 //! Application state shared by the panels and the canvas.
 use eframe::egui::{Pos2, Vec2};
-use putiacnc_core::shapes;
-use putiacnc_core::{load_project, save_project, Output, ProjectData, Units};
+use patiocnc_core::shapes;
+use patiocnc_core::{load_project, save_project, Output, ProjectData, Units};
 pub mod actions;
 pub mod doc_memos;
 pub use doc_memos::DocMemos;
-pub use putiacnc_core::document::{Changed, Document};
+pub use patiocnc_core::document::{Changed, Document};
 pub mod toolpaths;
 pub use toolpaths::Toolpaths;
 pub mod libraries;
@@ -21,7 +21,7 @@ mod files;
 mod generate;
 pub mod part_edit;
 pub mod session;
-pub use putiacnc_core::history::Scope;
+pub use patiocnc_core::history::Scope;
 
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum Mode {
@@ -62,7 +62,7 @@ impl ExportTab {
         }
     }
 }
-pub use putiacnc_core::workflow::Step;
+pub use patiocnc_core::workflow::Step;
 
 /// Screen <-> world (mm, Y up) mapping.
 #[derive(Clone, Copy)]
@@ -92,7 +92,7 @@ impl View {
 pub enum Action {
     New,
     Open(String),
-    Sample(putiacnc_core::sample::Kind),
+    Sample(patiocnc_core::sample::Kind),
     Recover(std::path::PathBuf),
     Quit,
 }
@@ -132,13 +132,13 @@ pub enum Drag {
         handle: usize,
         start_bbox: [f64; 4],
         grab: [f64; 2],
-        orig: Vec<(u64, putiacnc_core::model::LoopData)>,
+        orig: Vec<(u64, patiocnc_core::model::LoopData)>,
     },
     /// Turning the selection about `pivot`: `a0` is the pointer's angle (radians) when the drag started.
     Rotate {
         pivot: [f64; 2],
         a0: f64,
-        orig: Vec<(u64, putiacnc_core::model::LoopData)>,
+        orig: Vec<(u64, patiocnc_core::model::LoopData)>,
         tabs0: Vec<(usize, usize, [f64; 2])>,
         total: f64,
     },
@@ -216,10 +216,10 @@ pub struct Dlg {
     job: crate::jobs::Job<Result<Option<std::path::PathBuf>, String>>,
 }
 
-/// A separate piece of stock of the job (see `putiacnc_core::pieces`): its own project, in the piece's own frame, and its toolpath.
+/// A separate piece of stock of the job (see `patiocnc_core::pieces`): its own project, in the piece's own frame, and its toolpath.
 #[derive(Clone)]
 pub struct PiecePart {
-    pub job: putiacnc_core::pieces::PieceJob,
+    pub job: patiocnc_core::pieces::PieceJob,
     pub output: std::sync::Arc<Output>,
 }
 
@@ -229,9 +229,9 @@ pub struct PiecePart {
 pub struct ExportSnapshot {
     pub output: std::sync::Arc<Output>,
     pub pieces: Vec<PiecePart>,
-    pub data: std::sync::Arc<putiacnc_core::model::ProjectData>,
+    pub data: std::sync::Arc<patiocnc_core::model::ProjectData>,
     pub units: Units,
-    pub split: putiacnc_core::split::Split,
+    pub split: patiocnc_core::split::Split,
     pub name: String,
 }
 
@@ -381,7 +381,7 @@ mod offset_tests {
             );
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a
     }
@@ -394,7 +394,7 @@ mod offset_tests {
                 shapes::new_rect([0.0, 0.0], [20.0, 10.0], 0.0, 1),
                 shapes::new_circle([50.0, 5.0], 4.0, 1),
             ];
-            d.ops = vec![putiacnc_core::model::Operation {
+            d.ops = vec![patiocnc_core::model::Operation {
                 name: String::new(),
                 id: 1,
                 p: shapes::default_op_params(""),
@@ -496,7 +496,7 @@ mod combine_app_tests {
             );
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let ids: Vec<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
         a.doc
@@ -538,7 +538,7 @@ mod history_tests {
     fn clamps_are_undoable_project_changes() {
         let mut a = App::new(None);
         a.edit(None, |d| {
-            d.clamps.push(putiacnc_core::model::Clamp {
+            d.clamps.push(patiocnc_core::model::Clamp {
                 x: 1.0,
                 y: 2.0,
                 w: 3.0,
@@ -614,7 +614,7 @@ mod history_tests {
         a.doc.set_selection([id].into_iter().collect());
         let sel = a.doc.selection().clone();
         a.edit(None, |d| {
-            shapes::add_operation(d, &sel, putiacnc_core::opkind::OpKind::Outside);
+            shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside);
         }); // the shape joins the operation: drawing and project change together
             // the toolbar takes back the compound step atomically (shape link AND operation together), leaving the earlier stock step alone
         a.do_undo_drawing();
@@ -654,7 +654,7 @@ mod history_tests {
 
     #[test]
     fn redo_after_the_operation_was_removed_leaves_no_shape_in_a_missing_operation() {
-        let mut d = putiacnc_core::shapes::blank_project().data;
+        let mut d = patiocnc_core::shapes::blank_project().data;
         d.loops.clear();
         d.loops
             .push(shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 7));
@@ -717,9 +717,9 @@ mod gen_tests {
         a.edit(None, |d| {
             let tool = d.tools[0].id.clone();
             let mut p = shapes::default_op_params(&tool);
-            p.kind = putiacnc_core::opkind::OpKind::Outside;
+            p.kind = patiocnc_core::opkind::OpKind::Outside;
             p.depth = 3.0;
-            d.ops.push(putiacnc_core::model::Operation {
+            d.ops.push(patiocnc_core::model::Operation {
                 name: String::new(),
                 id: 1,
                 p,
@@ -752,9 +752,9 @@ mod gen_tests {
         // a second operation on a second shape
         let tool = a.doc.data().tools[0].id.clone();
         let mut p = shapes::default_op_params(&tool);
-        p.kind = putiacnc_core::opkind::OpKind::Pocket;
+        p.kind = patiocnc_core::opkind::OpKind::Pocket;
         a.edit(None, |d| {
-            d.ops.push(putiacnc_core::model::Operation {
+            d.ops.push(patiocnc_core::model::Operation {
                 name: String::new(),
                 id: 2,
                 p,
@@ -765,7 +765,7 @@ mod gen_tests {
                 .push(shapes::new_rect([80.0, 10.0], [120.0, 40.0], 0.0, 2));
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         a.after_doc_edit();
         settle(&mut a);
@@ -818,7 +818,7 @@ mod gen_tests {
                 .push(shapes::new_rect([20.0, 20.0], [70.0, 50.0], 0.0, 0));
         });
         a.edit(None, |d| {
-            putiacnc_core::ids::normalize(d);
+            patiocnc_core::ids::normalize(d);
         });
         let redrawn = a.doc.data().loops[0].id;
         let id = a.doc.data().ops[0].id;
@@ -868,7 +868,7 @@ mod gen_tests {
             let o = &a.doc.data().ops;
             (o[o.len() - 2].id, o[o.len() - 1].id)
         };
-        let pc = putiacnc_core::pieces::default_piece(&a.doc.data().stock);
+        let pc = patiocnc_core::pieces::default_piece(&a.doc.data().stock);
         a.edit(None, |d| {
             shapes::put_plug_on_piece(d, pocket, plug, Some(pc));
         });
@@ -910,7 +910,7 @@ mod gen_tests {
             (o[o.len() - 2].id, o[o.len() - 1].id)
         };
         // a piece thinner than the plug is deep: the plug cuts into the table, the main stock is fine
-        let mut pc = putiacnc_core::pieces::default_piece(&a.doc.data().stock);
+        let mut pc = patiocnc_core::pieces::default_piece(&a.doc.data().stock);
         pc.t = 1.0;
         a.edit(None, |d| {
             shapes::put_plug_on_piece(d, pocket, plug, Some(pc));
@@ -927,7 +927,7 @@ mod gen_tests {
             a.tp.state
                 .checks
                 .rows()
-                .any(|(p, f)| p == 1 && f.kind == putiacnc_core::checks::Kind::Spoilboard),
+                .any(|(p, f)| p == 1 && f.kind == patiocnc_core::checks::Kind::Spoilboard),
             "{:?}",
             a.tp.state
                 .checks
@@ -952,7 +952,7 @@ mod gen_tests {
             let o = &a.doc.data().ops;
             (o[o.len() - 2].id, o[o.len() - 1].id)
         };
-        let pc = putiacnc_core::pieces::default_piece(&a.doc.data().stock);
+        let pc = patiocnc_core::pieces::default_piece(&a.doc.data().stock);
         a.edit(None, |d| {
             shapes::put_plug_on_piece(d, pocket, plug, Some(pc));
         });
@@ -999,14 +999,14 @@ mod gen_tests {
             let o = &a.doc.data().ops;
             (o[o.len() - 2].id, o[o.len() - 1].id)
         };
-        let pc = putiacnc_core::pieces::default_piece(&a.doc.data().stock);
+        let pc = patiocnc_core::pieces::default_piece(&a.doc.data().stock);
         let x = pc.x;
         a.edit(None, |d| {
             shapes::put_plug_on_piece(d, pocket, plug, Some(pc));
         });
         // a clamp on the table where the piece is drawn, at the corner of the plug's outline (10, 10) on the piece
         a.edit(None, |d| {
-            d.clamps.push(putiacnc_core::model::Clamp {
+            d.clamps.push(patiocnc_core::model::Clamp {
                 x: x + 8.0,
                 y: 8.0,
                 w: 6.0,
@@ -1026,7 +1026,7 @@ mod gen_tests {
             a.tp.state
                 .checks
                 .rows()
-                .filter(|(_, f)| f.kind == putiacnc_core::checks::Kind::Clamp)
+                .filter(|(_, f)| f.kind == patiocnc_core::checks::Kind::Clamp)
                 .map(|(p, _)| p)
                 .collect();
         assert_eq!(

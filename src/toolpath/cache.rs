@@ -234,12 +234,12 @@ impl Default for Cache {
 }
 
 fn env_no_cache() -> bool {
-    std::env::var_os("PUTIACNC_NO_CACHE").is_some_and(|v| !v.is_empty() && v != "0")
+    std::env::var_os("PATIOCNC_NO_CACHE").is_some_and(|v| !v.is_empty() && v != "0")
 }
 
 impl Cache {
     /// Creates a cache with the default memory budgets (256 MB prepared, 128 MB plans),
-    /// disabled when `PUTIACNC_NO_CACHE=1` is set in the environment.
+    /// disabled when `PATIOCNC_NO_CACHE=1` is set in the environment.
     pub fn new() -> Self {
         if env_no_cache() {
             Self::disabled()
@@ -248,7 +248,7 @@ impl Cache {
         }
     }
 
-    /// Creates an enabled cache with explicit byte budgets (ignores `PUTIACNC_NO_CACHE`).
+    /// Creates an enabled cache with explicit byte budgets (ignores `PATIOCNC_NO_CACHE`).
     pub fn with_budget(prep_max_bytes: usize, plan_max_bytes: usize) -> Self {
         Self(Arc::new(CacheInner {
             enabled: prep_max_bytes > 0 || plan_max_bytes > 0,
@@ -449,6 +449,19 @@ mod tests {
 
     fn key(d: &ProjectData) -> OpKey {
         op_key(d, &Machine::default(), 0, Units::Metric)
+    }
+
+    #[test]
+    fn typed_id_migration_preserves_fixture_fingerprints() {
+        let project = crate::load_project(include_str!(
+            "../../tests/data/two_ops_toolchange.project.json"
+        ))
+        .unwrap();
+        let data = &project.data;
+        let fingerprints = crate::history::part_fingerprints(data);
+        let operation = op_key(data, data.machine.as_ref().unwrap(), 0, Units::Metric);
+        assert_eq!(fingerprints, (5545660861280991604, 3308572194209289611));
+        assert_eq!(operation, OpKey([7981067967456040120, 6666108248032211518]));
     }
 
     #[test]

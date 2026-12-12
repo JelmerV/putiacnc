@@ -215,7 +215,7 @@ pub fn seed_tools() -> Vec<Tool> {
 
 pub fn blank_project() -> ProjectFile {
     ProjectFile {
-        app: "putia-cnc".into(),
+        app: "patio-cnc".into(),
         v: 1,
         name: "Untitled".into(),
         data: ProjectData {
