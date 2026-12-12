@@ -153,7 +153,8 @@ On `8340da7` plus the documentation of this log (no code changed after it):
   (commit `f1c1db8`), `tests/vcarve_optimization.rs` and the new `tests/data/oval_sign_phase5.project.json` (commit `f93f9bf`).
   The styling commits change no file under `tests/`.
 - `patio-i18n check it`: 0 stale. `patio-gcode examples/projects/oval-sign.project.json`: exit 0.
-- Sweep (`scripts/shot-sweep.py --full`, 222 pictures): see the line added after it finished.
+- Sweep (`scripts/shot-sweep.py --full`, 222 pictures: 37 states, 3 sizes, light and dark): no problems reported; the
+  tool library, machines and post, part edit, tab placement and dialogs looked at by eye as well.
 - Not run: the ignored release-mode stress, fuzz and benchmark tests (generation is unchanged).
 
 ## Open problems
