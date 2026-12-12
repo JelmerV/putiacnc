@@ -91,7 +91,7 @@ pub fn window(
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let del = if impacts.is_empty() { tr("Delete") } else { tr("Delete everywhere") };
-            if ui.add(egui::Button::new(del).fill(ui.visuals().selection.bg_fill)).on_hover_text(tr("Delete the shapes; every operation that used them loses them (Enter)")).clicked() { delete = true; }
+            if ui.add(crate::theme::components::danger(ui, del)).on_hover_text(tr("Delete the shapes; every operation that used them loses them (Enter)")).clicked() { delete = true; }
             if ui.button(if impacts.is_empty() { tr("Keep them") } else { tr("Cancel") }).on_hover_text(tr("Delete nothing (Esc)")).clicked() { keep = true; }
         });
     }));

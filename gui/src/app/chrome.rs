@@ -90,7 +90,6 @@ pub struct Chrome {
     pub last_title: String,
     /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).
     pub gl_info: String,
-    pub about_icon: Option<eframe::egui::TextureHandle>,
 
     // Units & display preferences
     pub imperial: bool,
@@ -148,7 +147,7 @@ pub struct Chrome {
 impl Chrome {
     pub fn new() -> Self {
         let desktop = crate::theme::read_desktop();
-        let theme = crate::theme::for_mode("system", &desktop);
+        let theme = crate::theme::for_mode("system", crate::theme::Colours::Brand, &desktop);
         Self {
             prefs: Default::default(),
             prefs_saved: Default::default(),
@@ -184,7 +183,6 @@ impl Chrome {
             esc_request: false,
             last_title: String::new(),
             gl_info: String::new(),
-            about_icon: None,
 
             imperial: false,
             disp_in: false,

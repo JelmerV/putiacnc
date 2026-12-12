@@ -3,7 +3,7 @@
 #[cfg(test)]
 use crate::app::App;
 use crate::app::Chrome;
-use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
+use eframe::egui::{self, Pos2, Rect, Vec2};
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use std::collections::HashMap;
 
@@ -125,7 +125,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
         .target
         .and_then(|n| rect_of(ctx, n))
         .map(|r| r.intersect(screen));
-    let acc = chrome.theme.accent;
+    let acc = chrome.theme.accent();
     // the dimming: one area over everything, taking the clicks, with the outlined part left clear
     egui::Area::new(egui::Id::new("tour_dim"))
         .order(egui::Order::Foreground)
@@ -133,7 +133,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
         .show(ctx, |ui| {
             ui.allocate_rect(screen, egui::Sense::click_and_drag());
             let p = ui.painter();
-            let dim = Color32::from_black_alpha(140);
+            let dim = crate::theme::tokens(ctx).scrim;
             match target {
                 Some(t) => {
                     let t = t.expand(6.0);
@@ -163,7 +163,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                         0.0,
                         dim,
                     );
-                    p.rect_stroke(t, 8.0, egui::Stroke::new(2.5_f32, acc));
+                    p.rect_stroke(t, crate::theme::radius::L, egui::Stroke::new(2.5_f32, acc));
                 }
                 None => {
                     p.rect_filled(screen, 0.0, dim);
@@ -180,7 +180,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style())
                 .inner_margin(16.0)
-                .rounding(12.0)
+                .rounding(crate::theme::radius::L)
                 .show(ui, |ui| {
                     ui.set_width(CARD_W);
                     ui.label(
@@ -192,7 +192,14 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                         .weak(),
                     );
                     ui.add_space(2.0);
-                    ui.label(egui::RichText::new(tr(s.title)).size(19.0).strong());
+                    ui.label(
+                        egui::RichText::new(tr(s.title))
+                            .size(crate::theme::font_size(
+                                ui.ctx(),
+                                crate::theme::type_scale::TITLE,
+                            ))
+                            .strong(),
+                    );
                     ui.add_space(6.0);
                     ui.add(egui::Label::new(tr(s.body)).wrap(true));
                     ui.add_space(14.0);
@@ -202,17 +209,15 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let last = step + 1 >= STEPS.len();
-                            let go = egui::Button::new(
-                                egui::RichText::new(if last {
+                            let go = crate::theme::components::primary(
+                                ui,
+                                if last {
                                     tr("  Done  ")
                                 } else {
                                     tr("  Next \u{2192}  ")
-                                })
-                                .color(Color32::WHITE)
-                                .strong(),
+                                },
                             )
-                            .fill(acc)
-                            .min_size(Vec2::new(86.0, 28.0));
+                            .min_size(Vec2::new(86.0, ui.spacing().interact_size.y));
                             if ui.add(go).clicked() {
                                 if last {
                                     close = true;
@@ -223,8 +228,10 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                             if step > 0
                                 && ui
                                     .add(
-                                        egui::Button::new(tr("\u{2190} Back"))
-                                            .min_size(Vec2::new(64.0, 28.0)),
+                                        egui::Button::new(tr("\u{2190} Back")).min_size(Vec2::new(
+                                            64.0,
+                                            ui.spacing().interact_size.y,
+                                        )),
                                     )
                                     .clicked()
                             {

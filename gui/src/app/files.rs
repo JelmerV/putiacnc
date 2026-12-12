@@ -665,7 +665,8 @@ impl App {
                     id
                 })
                 .collect();
-            let active = patiocnc_core::document::new_shape_layer_in(d);
+            let active = patiocnc_core::document::new_shape_layer_in(d)
+                .map(patiocnc_core::ids::LayerId::get);
             for mut l in imp.loops {
                 shapes::translate(&mut l, ox, oy);
                 l.set_operation(op);

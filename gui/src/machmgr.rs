@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::csd::ShowFollowing;
 use crate::toolmgr::{config_dir, rlabel};
 use crate::widgets::Tip;
-use eframe::egui::{self, Align, Color32, Layout, Sense, Ui};
+use eframe::egui::{self, Align, Layout, Sense, Ui};
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::machines::{self as machs, Loaded, Store};
 #[cfg(test)]
@@ -476,7 +476,8 @@ fn paste_panel(ui: &mut Ui, libs: &mut crate::app::Libraries) -> bool {
         .id_source("grblpaste")
         .max_height(110.0)
         .show(ui, |ui| {
-            ui.add(
+            crate::theme::components::field(
+                ui,
                 egui::TextEdit::multiline(text)
                     .desired_rows(5)
                     .desired_width(f32::INFINITY)
@@ -621,13 +622,17 @@ fn list(ui: &mut Ui, libs: &mut crate::app::Libraries, used: &str, h: f32) {
                 let sel = m.id == libs.mach_sel;
                 let vis = ui.visuals().clone();
                 if sel {
-                    ui.painter().rect_filled(rect, 6.0, vis.selection.bg_fill);
-                } else if resp.hovered() {
                     ui.painter()
-                        .rect_filled(rect, 6.0, vis.widgets.hovered.bg_fill);
+                        .rect_filled(rect, crate::theme::radius::M, vis.selection.bg_fill);
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(
+                        rect,
+                        crate::theme::radius::M,
+                        vis.widgets.hovered.bg_fill,
+                    );
                 }
                 let col = if sel {
-                    Color32::WHITE
+                    vis.selection.stroke.color
                 } else {
                     vis.text_color()
                 };
@@ -718,7 +723,7 @@ fn form(ui: &mut Ui, app: &mut App) {
 
     egui::Grid::new("mach_name").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
         rlabel(ui, lw, tr("Name"));
-        let r = ui.add(egui::TextEdit::singleline(&mut m.name).desired_width(aw - lw - sp + 8.0).char_limit(60));
+        let r = crate::theme::components::field(ui, egui::TextEdit::singleline(&mut m.name).desired_width(aw - lw - sp + 8.0).char_limit(60));
         changed |= r.changed();
         // two machines never share a name: a taken one gets a number when the field is left
         let taken = app.libs.machines.list.iter().any(|o| o.id != m.id && o.name == m.name.trim());
@@ -963,13 +968,13 @@ fn form(ui: &mut Ui, app: &mut App) {
         .spacing([sp, 8.0])
         .show(ui, |ui| {
             rlabel(ui, lw, tr("Notes"));
-            changed |= ui
-                .add(
-                    egui::TextEdit::multiline(&mut m.notes)
-                        .desired_rows(3)
-                        .desired_width(aw - lw - sp + 8.0),
-                )
-                .changed();
+            changed |= crate::theme::components::field(
+                ui,
+                egui::TextEdit::multiline(&mut m.notes)
+                    .desired_rows(3)
+                    .desired_width(aw - lw - sp + 8.0),
+            )
+            .changed();
             ui.end_row();
         });
     if changed {

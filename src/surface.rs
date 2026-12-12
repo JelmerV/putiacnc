@@ -62,7 +62,6 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<i64, String
         return Err(tr("The stock has no size.").into());
     }
     let r = tool.dia / 2.0;
-    let id = d.ops.iter().map(|o| o.id).max().unwrap_or(0).max(d.oid) + 1;
     let mut p = shapes::default_op_params(&tool.id);
     p.kind = OpKind::Pocket;
     p.depth = s.depth;
@@ -76,6 +75,7 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<i64, String
         so: Some(s.stepover),
         ..Default::default()
     });
+    let id = d.new_operation_id().get();
     let op = Operation {
         name: String::new(),
         id,
@@ -92,7 +92,6 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<i64, String
         0.0,
         id,
     ));
-    d.oid = id;
     d.act = id;
     Ok(id)
 }

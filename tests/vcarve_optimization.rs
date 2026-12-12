@@ -2806,6 +2806,35 @@ fn phase4_legal_links_and_obstacle_clamp_holder_safety() {
     assert!(rep_island.max_stepdown_excess_mm <= 0.015);
 }
 
+#[test]
+fn vcarve_generation_refuses_clamped_uninterrupted_cutting_paths() {
+    let mut vbit_cut = base_project(
+        100.0,
+        80.0,
+        18.0,
+        sharp_vbit("v90", 90.0, 8.0, 2.0),
+        8.0,
+        None,
+        None,
+    );
+    vbit_cut
+        .loops
+        .push(shapes::new_rect([20.0, 20.0], [60.0, 40.0], 0.0, 1));
+    vbit_cut.clamps.push(Clamp {
+        x: 39.0,
+        y: 29.5,
+        w: 4.0,
+        h: 1.0,
+        height: 0.1,
+    });
+
+    let result = generate(&vbit_cut, Units::Metric);
+    assert!(
+        matches!(&result, Err(message) if message.contains("clamp 1")),
+        "known collision on an uninterrupted cut must be a structured generation refusal; got {result:?}"
+    );
+}
+
 /// Phase 4: flat-end-mill clearance omits redundant V-bit roughing while preserving complete
 /// final engraving, wall stock, shallow-only clearance, and missing-tool fallback.
 #[test]
@@ -3162,13 +3191,14 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
             .count()
     };
 
-    // 1. Real shipped dense curved lettering project (`examples/projects/oval-sign.project.json`):
-    //    was 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
+    // 1. Dense curved lettering: the oval sign as shipped until the rebrand (`tests/data/oval_sign_phase5.project.json`, the
+    //    PutiaCNC lettering in FreeSerif and Poppins; the built-in sample now says PatioCNC in Inter). The numbers below are
+    //    measured on this geometry: 34,241 lines (arcs) / 39,588 lines (noarcs) in Phase 5.
     //    Note: `oval-sign.project.json` has `machine: None` (no machine selected), so missing-machine
     //    safety conservatively falls back to full safe-Z retracts on unconfigured projects while still
     //    cutting commands significantly; once a machine is configured, Phase 6 cuts >=22% (noarcs)
     //    and >=25% (arcs) with zero check hazards.
-    let oval_raw = std::fs::read_to_string("examples/projects/oval-sign.project.json").unwrap();
+    let oval_raw = std::fs::read_to_string("tests/data/oval_sign_phase5.project.json").unwrap();
     let oval_proj = patiocnc_core::load_project(&oval_raw).unwrap().data;
     assert!(
         oval_proj.machine.is_none(),
@@ -4240,11 +4270,12 @@ fn integration_every_planning_input_invalidates_only_the_vcarve_plan() {
         "the base machine is known: {:?}",
         first.notes
     );
+    // Keep this clamp clear of the cutter envelope even after the geometry edits below.
     let clamp = Clamp {
         x: 0.0,
-        y: 50.0,
+        y: 55.0,
         w: 10.0,
-        h: 8.0,
+        h: 3.0,
         height: 10.0,
     };
     type E = Box<dyn Fn(&mut ProjectData)>;
@@ -4326,16 +4357,20 @@ fn integration_every_planning_input_invalidates_only_the_vcarve_plan() {
         ("clamp width", Box::new(|d| d.clamps[0].w += 2.0)),
         ("clamp depth", Box::new(|d| d.clamps[0].h += 2.0)),
         ("clamp height", Box::new(|d| d.clamps[0].height += 2.0)),
-        (
-            "clamp with an invalid size",
-            Box::new(|d| d.clamps[0].w = -1.0),
-        ),
     ];
     for (what, edit) in &clamp_edits {
         if let Err(e) = check_edit(&clamped, Units::Metric, what, edit, (0, 1)) {
             panic!("expected a program: {e}");
         }
     }
+    let invalid = check_edit(
+        &clamped,
+        Units::Metric,
+        "clamp with an invalid size",
+        &|d| d.clamps[0].w = -1.0,
+        (0, 1),
+    );
+    assert!(invalid.is_err_and(|e| e.contains("clamp 1") && e.contains("invalid")));
     // inputs of the V-carve's prepare: its prepare and plan run again, the pocket stays cached
     let vcarve_prep: Vec<(&str, E)> = vec![
         (

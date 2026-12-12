@@ -335,7 +335,7 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
 // ---------------------------------------------------------------------------- window
 
 pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
-    let accent = chrome.theme.accent;
+    let accent = chrome.theme.accent();
     let up = &mut chrome.updater;
     if !up.open {
         return;
@@ -418,7 +418,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                                             Icon::Import,
                                             tr("Download and install"),
                                             Some(accent),
-                                            Some(egui::Color32::WHITE),
+                                            Some(ui.visuals().selection.stroke.color),
                                             true,
                                         )
                                         .on_hover_text(tr(
@@ -434,7 +434,7 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                                             Icon::Import,
                                             tr("Download"),
                                             Some(accent),
-                                            Some(egui::Color32::WHITE),
+                                            Some(ui.visuals().selection.stroke.color),
                                             true,
                                         )
                                         .on_hover_text(name.as_str())

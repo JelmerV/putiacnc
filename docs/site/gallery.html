@@ -7,7 +7,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PatioCNC gallery – example projects for a CNC router</title>
-<meta name="description" content="Example projects for PatioCNC, the free CNC toolpath studio: a name plate, a finger-joint box, an oval sign, two 3D reliefs, an inlay coaster, a phone stand, a cutting board, a pen holder and a photo portrait. Download the project files and open them in the program.">
+<meta name="description" content="Example projects for PatioCNC, the open-source design and CAM application for CNC routers: a name plate, a finger-joint box, an oval sign, two 3D reliefs, an inlay coaster, a phone stand, a cutting board, a pen holder and a photo portrait. Download the project files and open them in the program.">
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" href="favicon-48.png" sizes="48x48">
 <link rel="icon" type="image/png" href="icon-192.png" sizes="192x192">
@@ -18,54 +18,47 @@
 <meta property="og:description" content="Example projects for PatioCNC: download them and open them in the program.">
 <meta property="og:url" content="https://jelmerv.github.io/patiocnc/gallery.html">
 <meta property="og:image" content="https://jelmerv.github.io/patiocnc/social-preview.png">
+<link rel="stylesheet" href="patiocnc.css">
 <style>
-  :root {
-    --bg: #fafaf8; --fg: #1d1f23; --muted: #5b6068; --card: #ffffff; --line: #dcdcd6;
-    --accent: #1f5fb5; --accent-fg: #ffffff; --code: #efefea;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #17181a; --fg: #e8e8e4; --muted: #a2a6ad; --card: #202225; --line: #34373b;
-      --accent: #7cb7ff; --accent-fg: #0e1a2b; --code: #26282b;
-    }
-  }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; background: var(--surface); color: var(--text); font: 17px/1.6 var(--patio-font-ui); }
   .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px; }
   header { padding: 40px 0 8px; }
   header img { display: block; width: min(480px, 100%); height: auto; }
+  h1, h2 { font-family: var(--patio-font-brand); font-weight: 600; letter-spacing: -0.01em; }
   h1 { font-size: clamp(1.7rem, 4vw, 2.4rem); line-height: 1.2; margin: 24px 0 12px; }
   h2 { font-size: 1.4rem; margin: 48px 0 12px; }
   h3 { font-size: 1.05rem; margin: 0 0 6px; }
   p { margin: 0 0 14px; }
-  .lead { font-size: 1.15rem; color: var(--muted); max-width: 46em; }
+  .lead { font-size: 1.15rem; color: var(--text-muted); max-width: 46em; }
   .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 8px; }
-  .btn { display: inline-block; padding: 11px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; border: 1px solid var(--accent); }
-  .btn.primary { background: var(--accent); color: var(--accent-fg); }
+  .btn { display: inline-block; padding: 11px 20px; border-radius: var(--patio-radius); text-decoration: none; font-weight: 600; border: 1px solid var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
   .btn.secondary { color: var(--accent); }
   .btn svg { width: 18px; height: 18px; fill: currentColor; vertical-align: -3px; margin-right: 8px; }
-  .note { color: var(--muted); font-size: 0.95rem; }
+  .note { color: var(--text-muted); font-size: 0.95rem; }
   figure { margin: 28px 0; }
-  figure img, video { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  figure img, video { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--patio-radius-l); background: var(--surface-raised); }
   .player { position: relative; }
-  .player .play { position: absolute; left: 50%; top: 50%; width: 84px; height: 60px; margin: -30px 0 0 -42px; border: 0; border-radius: 16px; background: rgba(20,20,20,.82); cursor: pointer; padding: 0; transition: background .15s, transform .15s; }
+  .player .play { position: absolute; left: 50%; top: 50%; width: 84px; height: 60px; margin: -30px 0 0 -42px; border: 0; border-radius: 16px; background: rgba(24,35,33,.85); cursor: pointer; padding: 0; transition: background .15s, transform .15s; }
   .player .play::after { content: ""; position: absolute; left: 50%; top: 50%; margin: -13px 0 0 -9px; border-style: solid; border-width: 13px 0 13px 22px; border-color: transparent transparent transparent #fff; }
   .player .play:hover, .player .play:focus-visible { background: var(--accent); transform: scale(1.06); outline: none; }
   .player.playing .play { display: none; }
-  figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 8px; }
+  figcaption { color: var(--text-muted); font-size: 0.95rem; margin-top: 8px; }
   .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
-  .card p { margin: 0; color: var(--muted); font-size: 0.97rem; }
+  .card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--patio-radius-l); padding: 18px 20px; }
+  .card p { margin: 0; color: var(--text-muted); font-size: 0.97rem; }
   a { color: var(--accent); }
-  pre { background: var(--code); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: 0.92rem; line-height: 1.5; }
-  code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-  footer { border-top: 1px solid var(--line); margin-top: 56px; padding: 24px 0 48px; color: var(--muted); font-size: 0.95rem; }
+  pre { background: var(--surface-sunken); border-radius: var(--patio-radius); padding: 14px 16px; overflow-x: auto; font-size: 0.92rem; line-height: 1.5; }
+  code { font-family: var(--patio-font-mono); }
+  footer { border-top: 1px solid var(--line); margin-top: 56px; padding: 24px 0 48px; color: var(--text-muted); font-size: 0.95rem; }
   footer a { margin-right: 16px; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-  .thumb { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; margin-bottom: 12px; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .thumb { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--patio-radius); background: #fff; margin-bottom: 12px; }
   .card h3 { margin-top: 0; }
-  .card .ops { color: var(--muted); font-size: 0.92rem; margin: 8px 0 12px; padding-left: 1.1em; }
+  .card .ops { color: var(--text-muted); font-size: 0.92rem; margin: 8px 0 12px; padding-left: 1.1em; }
   .card .dl { font-size: 0.95rem; }
   .grid.gallery { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 </style>
@@ -86,7 +79,7 @@
     <div class="card">
       <img class="thumb" src="gallery/name-plate.png" alt="Name plate: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
       <h3>Name plate</h3>
-      <p>A rounded plate cut out of the stock, with a shallow recess and the name engraved in its floor.</p>
+      <p>A rounded plate cut out of the stock, with a shallow recess and “PatioCNC” engraved in its floor in a single-line font.</p>
       <ul class="ops"><li>Profile (outside) with holding tabs, 1/8″ flat end mill</li><li>Pocket, 2 mm deep</li><li>On the line: the lettering, 30° engraving bit</li><li>Stock 200 × 150 × 12 mm</li></ul>
       <p class="dl"><a href="gallery/name-plate.project.json" download>Download the project</a></p>
     </div>
@@ -100,7 +93,7 @@
     <div class="card">
       <img class="thumb" src="gallery/oval-sign.png" alt="Oval sign: the finished cut in the 3D preview" width="765" height="420" loading="lazy">
       <h3>Oval sign</h3>
-      <p>An oval sign with V-carved lettering, text along the top and bottom of the oval, and a fine engraved border.</p>
+      <p>An oval sign with “PatioCNC” V-carved in Inter SemiBold, “design and CAM” and “free open source software” in Inter along the top and bottom of the oval, and a fine engraved border.</p>
       <ul class="ops"><li>V-carve: the name, 60° V-bit</li><li>V-carve: curved text, 30° engraving bit</li><li>On the line: border; Profile (outside) for the oval</li><li>Stock 260 × 170 × 15 mm</li></ul>
       <p class="dl"><a href="gallery/oval-sign.project.json" download>Download the project</a></p>
     </div>

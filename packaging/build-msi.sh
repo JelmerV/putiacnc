@@ -28,7 +28,7 @@ OBJ=target/windows-msi
 "$CANDLE" -nologo -arch x64 -ext WixUIExtension \
   -dProductVersion="$VER" \
   -dSourceDir="$(winpath "$PWD/$STAGE")" \
-  -dIconPath="$(winpath "$PWD/assets/putiacnc.ico")" \
+  -dIconPath="$(winpath "$PWD/assets/patiocnc.ico")" \
   -dLicenseRtf="$(winpath "$PWD/$STAGE/license.rtf")" \
   -out "$(winpath "$PWD/$OBJ/patiocnc.wixobj")" \
   packaging/windows/patiocnc.wxs

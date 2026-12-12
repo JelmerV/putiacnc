@@ -77,7 +77,7 @@ pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<(Pick, Pictu
         let size = Vec2::new(dw, (dw * bh / bw).min(230.0));
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
+        painter.rect_filled(rect, crate::theme::radius::M, ui.visuals().extreme_bg_color);
         let k = (size.x / bw).min(size.y / bh);
         let img = Rect::from_center_size(rect.center(), Vec2::new(bw * k, bh * k));
         if let Some(t) = &pic.tex { painter.image(t.id(), img, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE); }
@@ -94,7 +94,7 @@ pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<(Pick, Pictu
             let resp = resp.tip(tip);
             let v = ui.visuals();
             let fill = if resp.hovered() { v.widgets.hovered.bg_fill } else { v.widgets.inactive.bg_fill };
-            ui.painter().rect(rect, 6.0, fill, if resp.hovered() { v.widgets.hovered.bg_stroke } else { v.widgets.inactive.bg_stroke });
+            ui.painter().rect(rect, crate::theme::radius::M, fill, if resp.hovered() { v.widgets.hovered.bg_stroke } else { v.widgets.inactive.bg_stroke });
             ui.painter().text(Pos2::new(rect.left() + 12.0, rect.top() + 9.0), egui::Align2::LEFT_TOP, name, egui::TextStyle::Button.resolve(ui.style()), v.strong_text_color());
             let galley = ui.painter().layout(text.to_string(), egui::TextStyle::Small.resolve(ui.style()), v.weak_text_color(), w - 24.0);
             ui.painter().galley(Pos2::new(rect.left() + 12.0, rect.top() + 28.0), galley, v.weak_text_color());

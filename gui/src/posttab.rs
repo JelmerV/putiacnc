@@ -314,9 +314,11 @@ fn settings(
                     .data(|d| d.get_temp(bid))
                     .unwrap_or_else(|| props::input_text(&cur, k));
                 ui.horizontal(|ui| {
-                    let r = ui
-                        .add(egui::TextEdit::singleline(&mut text).desired_width(80.0))
-                        .tip(tip.clone());
+                    let r = crate::theme::components::field(
+                        ui,
+                        egui::TextEdit::singleline(&mut text).desired_width(80.0),
+                    )
+                    .tip(tip.clone());
                     if length {
                         ui.weak(if disp_in { "in" } else { "mm" });
                     }
@@ -388,20 +390,29 @@ fn settings(
                     v => v.to_string(),
                 };
                 let one = p.prop_one_line(&def.key);
-                let edit = if one {
-                    egui::TextEdit::singleline(&mut s).desired_width(width)
-                } else {
-                    egui::TextEdit::multiline(&mut s)
-                        .code_editor()
-                        .desired_rows(3)
-                        .desired_width(width)
-                };
                 let hint = match def.key.as_str() {
                     post::START_CODE => "e.g. M3 S8000",
                     post::END_CODE => "e.g. G53 G0 X0 Y200",
                     _ => "",
                 };
-                let r = ui.add(edit.hint_text(hint)).tip(tip.clone());
+                let r = if one {
+                    crate::theme::components::field(
+                        ui,
+                        egui::TextEdit::singleline(&mut s)
+                            .desired_width(width)
+                            .hint_text(hint),
+                    )
+                } else {
+                    crate::theme::components::field(
+                        ui,
+                        egui::TextEdit::multiline(&mut s)
+                            .code_editor()
+                            .desired_rows(3)
+                            .desired_width(width)
+                            .hint_text(hint),
+                    )
+                }
+                .tip(tip.clone());
                 if r.changed() {
                     let v = PropValue::Text(if s.trim().is_empty() {
                         String::new()

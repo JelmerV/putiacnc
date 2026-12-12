@@ -28,6 +28,8 @@ mod checkui;
 mod cleanup;
 mod clipboard;
 mod colorpick;
+#[cfg(test)]
+mod colour_lint;
 mod combine;
 mod compareui;
 mod corners;
@@ -44,6 +46,7 @@ mod exportui;
 mod fingers;
 #[cfg(test)]
 mod fuzz;
+mod gallery;
 mod groupask;
 mod histui;
 mod hoverlink;
@@ -77,6 +80,8 @@ mod scenes;
 mod setup;
 mod shortcuts;
 mod startpt;
+#[cfg(test)]
+mod style_lint;
 mod surface;
 mod testpost;
 mod text;
@@ -105,7 +110,7 @@ use eframe::egui;
 
 /// Window icon (taskbar and window switcher), decoded from the bundled PNG.
 fn window_icon() -> Option<egui::IconData> {
-    let mut reader = png::Decoder::new(&include_bytes!("../../assets/icons/putiacnc-256.png")[..])
+    let mut reader = png::Decoder::new(&include_bytes!("../../assets/icons/patiocnc-256.png")[..])
         .read_info()
         .ok()?;
     let mut buf = vec![0; reader.output_buffer_size()];
@@ -210,7 +215,7 @@ fn main() -> eframe::Result<()> {
             } else if app.ui.updater.auto {
                 app.ui.updater.check(&app.ctx, true);
             }
-            theme::apply_fonts(&cc.egui_ctx);
+            theme::apply_fonts(&cc.egui_ctx, app.ui.prefs.desktop_fonts.unwrap_or(false));
             theme::apply_style(&cc.egui_ctx, &app.ui.theme);
             app.ui.recovery = recovery::State::start(toolmgr::config_dir(), &app.ctx);
             if let Some(path) = recovered {
@@ -232,7 +237,7 @@ impl App {
     fn show_left(&mut self, ctx: &egui::Context) -> egui::InnerResponse<egui::Rect> {
         egui::SidePanel::left("left")
             .resizable(false)
-            .exact_width(left_w())
+            .exact_width(left_w(ctx))
             .frame(side_frame(ctx))
             .show(ctx, |ui| {
                 egui::Frame::none()
@@ -246,7 +251,7 @@ impl App {
     fn show_right(&mut self, ctx: &egui::Context) -> egui::InnerResponse<egui::Rect> {
         egui::SidePanel::right("right")
             .resizable(false)
-            .exact_width(right_w())
+            .exact_width(right_w(ctx))
             .frame(side_frame(ctx))
             .show(ctx, |ui| {
                 egui::Frame::none()
@@ -369,8 +374,8 @@ impl App {
         let (fit_left, fit_right) = csd::fit_panels(
             ctx.screen_rect().width(),
             MIN_CANVAS_W,
-            left_w(),
-            right_w(),
+            left_w(ctx),
+            right_w(ctx),
             want_left,
             want_right,
         );
@@ -502,14 +507,10 @@ impl App {
         }
         cleanup::dialog(ctx, self);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
-        about::window(
-            ctx,
-            &mut self.ui.win.about,
-            &mut self.ui.about_icon,
-            &self.ui.gl_info,
-        );
+        about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
+        gallery::window(ctx);
         checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);
         checkui::export_gate(ctx, self);
         timeui::window(
@@ -650,13 +651,12 @@ fn bar_frame(ctx: &egui::Context, fill: egui::Color32) -> egui::Frame {
 /// Fixed side panel widths (content-driven: the left panel holds the stock grid, the right one the operation editor).
 const LEFT_W: f32 = 394.0;
 const RIGHT_W: f32 = 440.0;
-/// The panels' widths in the language in use (see `i18n::width_factor`).
-fn left_w() -> f32 {
-    LEFT_W
+/// The panels' widths: the same in every language (only the windows widen), wider with a larger UI font (`theme::text_scale`).
+fn left_w(ctx: &egui::Context) -> f32 {
+    (LEFT_W * theme::text_scale(ctx)).round()
 }
-// both panels keep their width in every language (only the windows widen)
-fn right_w() -> f32 {
-    RIGHT_W
+fn right_w(ctx: &egui::Context) -> f32 {
+    (RIGHT_W * theme::text_scale(ctx)).round()
 }
 /// Smallest canvas that still fits the bottom toolbar (view toggles left and right) and the floating palette.
 const MIN_CANVAS_W: f32 = 520.0;
@@ -816,8 +816,7 @@ mod layout_tests {
             for k in KINDS {
                 let mut p = patiocnc_core::shapes::default_op_params(&tool);
                 p.kind = k;
-                d.oid += 1;
-                let id = d.oid;
+                let id = d.new_operation_id().get();
                 d.ops.push(Operation {
                     name: String::new(),
                     id,
@@ -834,8 +833,9 @@ mod layout_tests {
             &ctx,
             &theme::Theme {
                 dark: true,
-                accent: egui::Color32::from_rgb(0x35, 0x84, 0xe4),
+                desktop_accent: egui::Color32::from_rgb(0x35, 0x84, 0xe4),
                 size: 14.0,
+                colours: theme::Colours::Brand,
             },
         );
         for inches in [false, true] {

@@ -187,7 +187,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut ModelTool) -> Option<Action> {
                     ui.add_space(4.0);
                     match (&t.err, &t.mesh) {
                         (Some(e), _) => {
-                            ui.colored_label(Color32::from_rgb(0xe0, 0x30, 0x30), e.as_str());
+                            ui.colored_label(ui.visuals().error_fg_color, e.as_str());
                         }
                         (None, Some(m)) => {
                             let s = m.size(t.orient);

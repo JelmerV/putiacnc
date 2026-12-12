@@ -715,7 +715,7 @@ impl App {
     }
 
     /// The layer a new shape goes on (none = the first layer).
-    pub fn new_shape_layer(&self) -> Option<i64> {
+    pub fn new_shape_layer(&self) -> Option<patiocnc_core::ids::LayerId> {
         self.doc.new_shape_layer()
     }
     pub fn stamp_layer(&self, ls: &mut [patiocnc_core::model::LoopData]) {
@@ -736,7 +736,7 @@ impl App {
     }
 
     pub fn add_loop(&mut self, mut l: patiocnc_core::model::LoopData) {
-        l.lay = self.new_shape_layer();
+        l.lay = self.new_shape_layer().map(patiocnc_core::ids::LayerId::get);
         let id = self.edit(None, |d| {
             l.id = patiocnc_core::ids::fresh(d);
             let id = l.id;

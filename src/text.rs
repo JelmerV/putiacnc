@@ -1542,3 +1542,387 @@ mod shape_tests {
         .is_err());
     }
 }
+
+/// The font [`relay_group`] sets a text in: an outline font (its file's bytes, the face in it, and the name the text records, as the Text
+/// tool lists it), or one of the built-in single-line fonts by its id (see [`crate::linetext::fonts`]).
+#[derive(Clone, Copy, Debug)]
+pub enum RelayFont<'a> {
+    Outline {
+        data: &'a [u8],
+        index: u32,
+        label: &'a str,
+    },
+    Line {
+        id: &'a str,
+    },
+}
+
+impl RelayFont<'_> {
+    /// The name the text's settings record for this font.
+    fn label(&self) -> Result<String, String> {
+        match self {
+            RelayFont::Outline { label, .. } => Ok((*label).to_string()),
+            RelayFont::Line { id } => crate::linetext::fonts()
+                .into_iter()
+                .find(|f| f.0 == *id)
+                .map(|f| f.1.to_string())
+                .ok_or_else(|| tr("This single-line font is not available.").to_string()),
+        }
+    }
+
+    /// `text` set with `style` at the origin; along a shape, set straight and bent along `path` as the Text tool does.
+    fn lay(
+        &self,
+        text: &str,
+        style: TextStyle,
+        path: &[[f64; 2]],
+        outside: bool,
+    ) -> Result<Vec<LoopData>, String> {
+        let set = |style: TextStyle| match self {
+            RelayFont::Outline { data, index, .. } => {
+                text_loops(data, *index, text, style, [0.0, 0.0], 0)
+            }
+            RelayFont::Line { id } => {
+                crate::linetext::line_text_loops(id, text, style, [0.0, 0.0], 0)
+            }
+        };
+        if style.flow != Flow::Shape {
+            return set(style);
+        }
+        let flat = set(TextStyle {
+            flow: Flow::Straight,
+            shadow: [0.0, 0.0],
+            ..style
+        })?;
+        let mut out = along_shape(
+            &flat,
+            path,
+            style.size_mm,
+            style.radius_mm,
+            style.arc_deg,
+            style.arc_in,
+            outside,
+        )?;
+        if style.shadow != [0.0, 0.0] {
+            let (dx, dy) = (
+                (style.shadow[0] * S).round() as i64,
+                (style.shadow[1] * S).round() as i64,
+            );
+            let mut sh: Vec<LoopData> = out
+                .iter()
+                .map(|l| LoopData {
+                    pts: l
+                        .pts
+                        .chunks(2)
+                        .flat_map(|p| [p[0] + dx, p[1] + dy])
+                        .collect(),
+                    ..l.clone()
+                })
+                .collect();
+            sh.extend(out);
+            out = sh;
+        }
+        Ok(out)
+    }
+}
+
+/// The text settings of a group as the style they lay out with.
+fn spec_style(spec: &crate::model::TextSpec) -> TextStyle {
+    TextStyle {
+        size_mm: spec.size,
+        spacing_mm: spec.spacing,
+        word_spacing_mm: spec.word_spacing,
+        kerning: spec.kerning,
+        align: spec.align,
+        flow: spec.flow,
+        radius_mm: spec.radius,
+        arc_deg: spec.arc_deg,
+        arc_in: spec.arc_in,
+        shadow: spec.shadow,
+    }
+}
+
+/// Sets the text of group `gid` again, with new words in another font, keeping its size, spacing, alignment and flow: the core of the
+/// Text tool's "Edit text" for a project without the program open (a generator that rewrites a demonstration project, say).
+///
+/// Where the new letters go:
+/// - along a shape (`Flow::Shape`), along the shape the settings recorded, as the Text tool sets them;
+/// - when `old_font` is given and it still draws the group's letters (they were not edited point by point since), the move, turn and
+///   size they have had since they were set apply to the new letters too, as "Edit text" does;
+/// - otherwise, for straight text only, the new letters' lowest point goes on the old letters' lowest point (the baseline, give or take
+///   the overshoot of round letters, for words without descenders), and they keep the old left edge, middle or right edge as the
+///   alignment says. Other flows need `old_font`.
+///
+/// The letters keep the group, the layer, the Edit > Group, the operations and the visibility of the old first letter. When there are as
+/// many shapes as before they also keep their ids (and with them any tabs, as "Edit text" does); else the old ones and their tabs go and
+/// the new ones get fresh ids, in the old letters' place in the drawing order. The group's name and its settings (`content`, `font`)
+/// follow. Nothing changes when an error is returned.
+pub fn relay_group(
+    d: &mut crate::model::ProjectData,
+    gid: i64,
+    font: RelayFont,
+    content: &str,
+    old_font: Option<RelayFont>,
+) -> Result<(), String> {
+    let spec = d
+        .groups
+        .iter()
+        .find(|g| g.id == gid)
+        .and_then(|g| g.text.clone())
+        .ok_or_else(|| format!("Group {gid} is not a text."))?;
+    let old: Vec<usize> = d
+        .loops
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.grp == Some(gid))
+        .map(|(i, _)| i)
+        .collect();
+    let first = *old
+        .first()
+        .ok_or_else(|| format!("Text group {gid} has no letters."))?;
+    let style = spec_style(&spec);
+    let mut loops = font.lay(content, style, &spec.path, spec.outside)?;
+    if loops.is_empty() {
+        return Err(tr("This font has none of those letters.").to_string());
+    }
+    if spec.flow != Flow::Shape {
+        let now: Vec<&LoopData> = old.iter().map(|&i| &d.loops[i]).collect();
+        let fit = match old_font {
+            Some(f) => {
+                let was = f.lay(&spec.content, style, &spec.path, spec.outside)?;
+                fit_affine(&was, &now).filter(|(_, res)| *res < 0.02)
+            }
+            None => None,
+        };
+        match fit {
+            Some((a, _)) => apply_affine(&mut loops, &a),
+            None if spec.flow == Flow::Straight => {
+                let (Some(b_old), Some(b_new)) = (
+                    crate::shapes::bbox_many(now.iter().copied()),
+                    crate::shapes::bbox_many(loops.iter()),
+                ) else {
+                    return Err(format!("Text group {gid} has no letters."));
+                };
+                let dx = match spec.align {
+                    Align::Left => b_old[0] - b_new[0],
+                    Align::Center => (b_old[0] + b_old[2] - b_new[0] - b_new[2]) / 2.0,
+                    Align::Right => b_old[2] - b_new[2],
+                };
+                // the lowest points meet: for the same words in the same font that is where they were, so doing it twice moves nothing
+                let dy = b_old[1] - b_new[1];
+                for l in &mut loops {
+                    crate::shapes::translate(l, dx, dy);
+                }
+            }
+            None => {
+                return Err(format!(
+                    "Text group {gid} is not straight: give the font it was set in, so its place can be found."
+                ))
+            }
+        }
+    }
+    let label = font.label()?;
+    let src = &d.loops[first];
+    let (ops, lay, ug, hide, lock) = (src.ops.clone(), src.lay, src.ug, src.hide, src.lock);
+    for l in &mut loops {
+        l.grp = Some(gid);
+        l.ops = ops.clone();
+        l.lay = lay;
+        l.ug = ug;
+        l.hide = hide;
+        l.lock = lock;
+    }
+    if loops.len() == old.len() {
+        // as many letters: each takes the place and the id of the old one, so tabs and order stay
+        for (&i, mut l) in old.iter().zip(loops) {
+            l.id = d.loops[i].id;
+            l.ops = d.loops[i].ops.clone();
+            d.loops[i] = l;
+        }
+    } else {
+        let gone: Vec<u64> = old.iter().map(|&i| d.loops[i].id).collect();
+        crate::shapes::tabs_drop(&mut d.ops, &gone);
+        for &i in old.iter().rev() {
+            d.loops.remove(i);
+        }
+        for l in &mut loops {
+            l.id = 0;
+        }
+        d.loops.splice(first..first, loops);
+    }
+    crate::ids::normalize(d);
+    let name: String = content
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(24)
+        .collect();
+    if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
+        g.name = format!("Text: {name}");
+        if let Some(t) = g.text.as_mut() {
+            t.content = content.to_string();
+            t.font = label;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+    use crate::model::ProjectData;
+    use crate::sample::{fill_kind, Kind};
+    use crate::shapes;
+
+    const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
+    const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+    const SEMIBOLD: RelayFont = RelayFont::Outline {
+        data: INTER_SEMIBOLD,
+        index: 0,
+        label: "Inter SemiBold",
+    };
+    const FUTURAL: RelayFont = RelayFont::Line { id: "futural" };
+
+    fn sample(kind: Kind) -> ProjectData {
+        let mut d = shapes::blank_project().data;
+        fill_kind(&mut d, false, kind).expect("the sample fits the default machine");
+        d
+    }
+
+    fn letters(d: &ProjectData, gid: i64) -> Vec<&LoopData> {
+        d.loops.iter().filter(|l| l.grp == Some(gid)).collect()
+    }
+
+    fn bbox(d: &ProjectData, gid: i64) -> [f64; 4] {
+        shapes::bbox_many(letters(d, gid)).expect("the text has letters")
+    }
+
+    fn text_group(d: &ProjectData) -> i64 {
+        d.groups
+            .iter()
+            .find(|g| g.text.is_some())
+            .map(|g| g.id)
+            .expect("the sample has a text")
+    }
+
+    #[test]
+    fn straight_text_is_set_again_in_the_middle_of_the_old_one_on_its_baseline() {
+        let mut d = sample(Kind::NamePlate);
+        let gid = text_group(&d);
+        let (before, ops) = (bbox(&d, gid), letters(&d, gid)[0].ops.clone());
+        let others: Vec<LoopData> = d
+            .loops
+            .iter()
+            .filter(|l| l.grp != Some(gid))
+            .cloned()
+            .collect();
+        relay_group(&mut d, gid, SEMIBOLD, "PatioCNC", None).unwrap();
+        let after = bbox(&d, gid);
+        assert!(
+            ((before[0] + before[2]) - (after[0] + after[2])).abs() < 0.002,
+            "{before:?} {after:?}"
+        );
+        assert!((after[1] - before[1]).abs() < 0.002, "{before:?} {after:?}");
+        let spec = d.groups[0].text.as_ref().unwrap();
+        assert_eq!(
+            (spec.content.as_str(), spec.font.as_str()),
+            ("PatioCNC", "Inter SemiBold")
+        );
+        assert_eq!(d.groups[0].name, "Text: PatioCNC");
+        // the letters of an outline font are closed shapes in the old letters' operation, with fresh, unique ids
+        let new = letters(&d, gid);
+        assert!(new.iter().all(|l| l.closed() && l.ops == ops && l.id != 0));
+        let ids: std::collections::BTreeSet<u64> = d.loops.iter().map(|l| l.id).collect();
+        assert_eq!(ids.len(), d.loops.len());
+        // nothing else moved
+        let kept: Vec<&LoopData> = d.loops.iter().filter(|l| l.grp != Some(gid)).collect();
+        assert_eq!(kept.len(), others.len());
+        assert!(kept.iter().zip(&others).all(|(a, b)| a.pts == b.pts));
+        // and the operation cuts the new letters
+        let out = crate::generate(&d, crate::Units::Metric).unwrap();
+        assert!(!out.lines.is_empty());
+    }
+
+    #[test]
+    fn with_the_old_font_the_new_letters_follow_the_moves_and_turns_since() {
+        let mut d = sample(Kind::NamePlate);
+        let gid = text_group(&d);
+        let turn = Affine::compose(90f64.to_radians(), [1.0, 0.0, 0.0, 1.0], [150.0, 20.0]);
+        for l in d.loops.iter_mut().filter(|l| l.grp == Some(gid)) {
+            apply_affine(std::slice::from_mut(l), &turn);
+        }
+        let before = bbox(&d, gid);
+        relay_group(&mut d, gid, FUTURAL, "PatioCNC", Some(FUTURAL)).unwrap();
+        let after = bbox(&d, gid);
+        // turned a quarter: the text runs up the drawing, round the same middle (both words are centred and as wide, nearly)
+        assert!(
+            after[3] - after[1] > 3.0 * (after[2] - after[0]),
+            "{after:?}"
+        );
+        assert!(((before[1] + before[3]) - (after[1] + after[3])).abs() < 2.0);
+        assert!((before[2] - after[2]).abs() < 0.5, "{before:?} {after:?}");
+        let spec = d.groups[0].text.as_ref().unwrap();
+        assert_eq!(spec.font, "Single line · Sans");
+        // a single-line font draws open strokes
+        assert!(letters(&d, gid).iter().any(|l| !l.closed()));
+    }
+
+    #[test]
+    fn as_many_letters_keep_their_ids_and_text_along_a_shape_follows_the_shape() {
+        let mut d = sample(Kind::Oval);
+        let gid = d
+            .groups
+            .iter()
+            .find(|g| g.text.as_ref().is_some_and(|t| t.flow == Flow::Shape))
+            .map(|g| g.id)
+            .unwrap();
+        let before = bbox(&d, gid);
+        let regular = RelayFont::Outline {
+            data: INTER_REGULAR,
+            index: 0,
+            label: "Inter",
+        };
+        relay_group(&mut d, gid, regular, "design and CAM", None).unwrap();
+        let after = bbox(&d, gid);
+        // the same band of the oval: the top line stays at the top (another font's ascenders reach a little higher or lower), across
+        // the middle
+        assert!((before[3] - after[3]).abs() < 2.0, "{before:?} {after:?}");
+        assert!(
+            ((before[0] + before[2]) - (after[0] + after[2])).abs() < 3.0,
+            "{before:?} {after:?}"
+        );
+        // the same words again, in the same font: as many shapes, so every one keeps its id
+        let ids: Vec<u64> = letters(&d, gid).iter().map(|l| l.id).collect();
+        let pts: Vec<Vec<i64>> = letters(&d, gid).iter().map(|l| l.pts.clone()).collect();
+        relay_group(&mut d, gid, regular, "design and CAM", None).unwrap();
+        assert_eq!(
+            letters(&d, gid).iter().map(|l| l.id).collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(
+            letters(&d, gid)
+                .iter()
+                .map(|l| l.pts.clone())
+                .collect::<Vec<_>>(),
+            pts
+        );
+    }
+
+    #[test]
+    fn a_group_that_is_no_text_or_a_turned_flow_without_its_font_changes_nothing() {
+        let mut d = sample(Kind::NamePlate);
+        let gid = text_group(&d);
+        let was = d.clone();
+        assert!(relay_group(&mut d, gid + 7, SEMIBOLD, "PatioCNC", None).is_err());
+        if let Some(t) = d.groups[0].text.as_mut() {
+            t.flow = Flow::Arc;
+        }
+        let arc = d.clone();
+        assert!(relay_group(&mut d, gid, SEMIBOLD, "PatioCNC", None).is_err());
+        assert_eq!(d, arc);
+        d.groups[0].text = was.groups[0].text.clone();
+        assert_eq!(d, was);
+    }
+}

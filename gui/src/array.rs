@@ -528,7 +528,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 crate::toolmgr::rlabel(ui, l1, tr("Copies")); field(ui, &mut a.pcount, 1.0, 200.0, 0, "");
                 ui.horizontal(|ui| {
                     let label = if a.picking { tr("Click a shape\u{2026}") } else { tr("Pick path") };
-                    if ui.add(egui::Button::new(label).selected(a.picking)).on_hover_text(tr("Then click the line or curve the copies should follow")).clicked() { a.picking = !a.picking; }
+                    if ui.add(crate::theme::components::toggle(ui, label, a.picking)).on_hover_text(tr("Then click the line or curve the copies should follow")).clicked() { a.picking = !a.picking; }
                     ui.weak(match path_pos { Some(i) => tr_f("shape {n}", &[("n", &(i + 1))]), None => tr("none chosen").to_string() });
                 });
                 ui.end_row();

@@ -54,7 +54,7 @@ pub fn window(ctx: &egui::Context, libs: &Libraries) -> Option<Answer> {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(tr("Use the machine's current post")).fill(ui.visuals().selection.bg_fill)).on_hover_text(tr("The post installed with the machine, as in its folder now")).clicked() { answer = Some(Answer::UseMachine); }
+                if ui.add(crate::theme::components::primary(ui, tr("Use the machine's current post"))).on_hover_text(tr("The post installed with the machine, as in its folder now")).clicked() { answer = Some(Answer::UseMachine); }
                 if ui.button(tr("Keep the project's post")).on_hover_text(tr("The copy saved with this project: the G-code stays as it was")).clicked() { answer = Some(Answer::KeepProject); }
             });
         });

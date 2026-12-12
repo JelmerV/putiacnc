@@ -87,7 +87,7 @@ pub(super) fn draw_rulers(
     // selection extent
     if let Some(b) = sel {
         let (a, c) = (view.w2s([b[0], b[1]]), view.w2s([b[2], b[3]]));
-        let fill = accent.gamma_multiply(0.28);
+        let fill = accent.gamma_multiply(0.16); // a quiet band: the ruler is not where the eye should go
         painter.rect_filled(
             Rect::from_min_max(
                 Pos2::new(a.x.max(top.min.x), top.min.y),

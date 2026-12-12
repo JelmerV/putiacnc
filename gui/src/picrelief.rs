@@ -168,16 +168,16 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Midtones"));
             ui.spacing_mut().slider_width = (cw - lw - 10.0 - 64.0 - 8.0).max(80.0);
-            if ui.add(egui::Slider::new(&mut t.p.gamma, 0.3..=3.0).logarithmic(true)).tip(tr("Below 1 lifts the shadows, above 1 deepens them")).changed() { changed = true; }
+            if crate::theme::components::slider(ui, egui::Slider::new(&mut t.p.gamma, 0.3..=3.0).logarithmic(true)).tip(tr("Below 1 lifts the shadows, above 1 deepens them")).changed() { changed = true; }
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Contrast"));
-            if ui.add(egui::Slider::new(&mut t.p.contrast, 0.3..=3.0).logarithmic(true)).tip(tr("Above 1 pulls the light and the dark apart, below 1 brings them together")).changed() { changed = true; }
+            if crate::theme::components::slider(ui, egui::Slider::new(&mut t.p.contrast, 0.3..=3.0).logarithmic(true)).tip(tr("Above 1 pulls the light and the dark apart, below 1 brings them together")).changed() { changed = true; }
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Brightness"));
-            if ui.add(egui::Slider::new(&mut t.p.brightness, -0.5..=0.5)).tip(tr("Lighter pictures are etched less deeply, darker ones more")).changed() { changed = true; }
+            if crate::theme::components::slider(ui, egui::Slider::new(&mut t.p.brightness, -0.5..=0.5)).tip(tr("Lighter pictures are etched less deeply, darker ones more")).changed() { changed = true; }
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Lighten background"));
-            if ui.add(egui::Slider::new(&mut t.p.lighten_bg, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)).custom_parser(|s| s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)))
+            if crate::theme::components::slider(ui, egui::Slider::new(&mut t.p.lighten_bg, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0)).custom_parser(|s| s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|v| v / 100.0)))
                 .tip(tr("Makes the plain backdrop behind the subject lighter, so that it is etched less; at 100 % it is not etched at all. The backdrop is found from the top of the picture, so check the preview")).changed() { changed = true; }
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Smoothing"));
@@ -200,7 +200,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         if let (None, Some((tool, spacing, depth))) = (&t.err, &t.info) {
             ui.weak(crate::widgets::localize(ui, &tr_f("Shown with {tool}: lines {s} apart, up to {d} deep. Change them in the operation.", &[("tool", tool), ("s", &crate::widgets::fmt_len(ui, *spacing)), ("d", &crate::widgets::fmt_len(ui, *depth))])));
         }
-        if let Some(e) = &t.err { ui.colored_label(Color32::from_rgb(0xe0, 0x30, 0x30), e.as_str()); }
+        if let Some(e) = &t.err { ui.colored_label(ui.visuals().error_fg_color, e.as_str()); }
         else { ui.weak(crate::widgets::localize(ui, &tr_f("{w} × {h} mm.", &[("w", &format!("{:.1}", t.p.width_mm)), ("h", &format!("{:.1}", t.p.width_mm * t.aspect))]))); }
         ui.add_space(8.0);
         ui.horizontal(|ui| {

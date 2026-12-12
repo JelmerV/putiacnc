@@ -360,6 +360,7 @@ impl App {
             self.tools.model3d.remember_stl = prefs.model_orient_stl;
             self.apply_settings(prefs);
             crate::theme::apply_style(&self.ctx, &self.ui.theme);
+            crate::theme::apply_fonts(&self.ctx, self.ui.prefs.desktop_fonts.unwrap_or(false));
         }
         if let Some(libs) = libs {
             let missing: std::collections::BTreeSet<_> = self
@@ -504,7 +505,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(tr("Restore")).fill(ui.visuals().selection.bg_fill)).clicked() { go = true; }
+                if ui.add(crate::theme::components::primary(ui, tr("Restore"))).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { cancel = true; }
             });
         });

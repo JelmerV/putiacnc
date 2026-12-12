@@ -459,7 +459,10 @@ pub fn num_with(
         drag: false,
         focusable: !typing,
     };
-    let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(size[0], size[1]), sense);
+    // the widths callers give are for the default font size; larger text gets a wider and taller box
+    let k = crate::theme::text_scale(ui.ctx());
+    let box_size = egui::vec2(size[0] * k, size[1] * k);
+    let (rect, mut resp) = ui.allocate_exact_size(box_size, sense);
     let id = resp.id;
     let frac = unit_mm.is_some_and(|k| k > 25.0) && fractions(ui);
     let edit_id = id.with("edit");
@@ -575,7 +578,8 @@ pub fn num_with(
         );
         let vis = ui.style().interact(&a);
         if a.hovered() {
-            ui.painter().rect_filled(ar, 2.0, vis.bg_fill);
+            ui.painter()
+                .rect_filled(ar, crate::theme::radius::S, vis.bg_fill);
         }
         let c = ar.center();
         let dy = if up { -1.0 } else { 1.0 };
@@ -717,7 +721,8 @@ pub fn num_with(
         let te_id = id.with("te");
         let mut child = ui.child_ui(text_rect, egui::Layout::left_to_right(Align::Center));
         let edit_font = egui::TextStyle::Small.resolve(ui.style());
-        let out = child.add(
+        let out = crate::theme::components::field(
+            &mut child,
             egui::TextEdit::singleline(&mut text)
                 .id(te_id)
                 .font(edit_font)
@@ -746,7 +751,7 @@ pub fn num_with(
         {
             ui.painter().rect_stroke(
                 text_rect,
-                3.0,
+                crate::theme::radius::S,
                 egui::Stroke::new(1.0_f32, ui.visuals().error_fg_color),
             );
             out.clone().on_hover_text(patiocnc_core::i18n::tr(
@@ -804,8 +809,14 @@ pub fn num_with(
         start_edit(ui, *v);
     }
     let vis = *ui.style().interact(&resp);
+    // an input: its boundary stays when buttons lose theirs (a pressed or focused field keeps the ring)
+    let edge = if vis.bg_stroke.width > crate::theme::stroke::HAIRLINE {
+        vis.bg_stroke
+    } else {
+        crate::theme::components::input_stroke(ui)
+    };
     ui.painter()
-        .rect(text_rect, vis.rounding, vis.weak_bg_fill, vis.bg_stroke);
+        .rect(text_rect, vis.rounding, vis.weak_bg_fill, edge);
     let font = egui::TextStyle::Button.resolve(ui.style());
     let col = ui
         .visuals()
@@ -1008,13 +1019,13 @@ pub fn check(ui: &mut Ui, on: &mut bool, label: impl Into<egui::WidgetText>) -> 
         };
         ui.painter().rect(
             bx,
-            4.0,
+            crate::theme::radius::S,
             fade(fill),
             egui::Stroke::new(1.0_f32, fade(stroke)),
         );
         if *on {
             let c = bx.center();
-            let tick = egui::Stroke::new(2.0_f32, fade(egui::Color32::WHITE));
+            let tick = egui::Stroke::new(2.0_f32, fade(v.selection.stroke.color));
             ui.painter().line_segment(
                 [
                     egui::pos2(c.x - 4.0, c.y + 0.5),
@@ -2143,7 +2154,11 @@ pub fn paint_flag(painter: &egui::Painter, r: egui::Rect, code: &str, ink: egui:
             return;
         }
     }
-    painter.rect_stroke(r, 1.5, Stroke::new(1.0_f32, Color32::from_gray(110)));
+    painter.rect_stroke(
+        r,
+        1.5,
+        Stroke::new(1.0_f32, crate::theme::tokens(painter.ctx()).line_strong),
+    );
 }
 
 /// Collapsible sidebar headers, saved with the user's preferences.
@@ -2219,8 +2234,11 @@ pub fn anchor_picker(ui: &mut Ui, anchor: &mut usize) {
                     let r = ui
                         .add_sized(
                             [26.0, 26.0],
-                            egui::Button::new(if i == *anchor { "●" } else { "·" })
-                                .selected(i == *anchor),
+                            crate::theme::components::toggle(
+                                ui,
+                                if i == *anchor { "●" } else { "·" },
+                                i == *anchor,
+                            ),
                         )
                         .on_hover_text(*label);
                     if r.clicked() {
