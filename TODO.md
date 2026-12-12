@@ -105,8 +105,8 @@ Done: "…" and "×" everywhere in the app's texts, sentence case in the menus. 
 - [ ] This fork has no project page yet (parked): the README, the About window, the metainfo and the issue form link the repository.
   `docs/site/` is a PatioCNC page (brand styles and self-hosted fonts, the gallery), marked parked. To publish it: Settings → Pages →
   Source: "GitHub Actions", put back the push trigger in `.github/workflows/pages.yml`, then point the README, `gui/src/about.rs` and
-  the metainfo's homepage at the page. Before that, `index.html` still counts visits with the upstream's GoatCounter site
-  (`putiacnc.goatcounter.com`): replace it with one of this project's, or remove the script.
+  the metainfo's homepage at the page. The page counts no visits: the upstream's GoatCounter script was removed, and no analytics
+  replace it for now.
 
 ## Later
 - [ ] macOS notarization: the procedure is written down in `docs/macos-notarization.md`. It needs a paid Apple Developer Program
