@@ -1,13 +1,16 @@
 //! Writes the projects of the gallery on the project page (docs/site/gallery.html), as plain project files that fit a 300 x 200 x 60 mm machine
 //! with the starter tools: the program's sample projects, and some more that are drawn here with the same functions the program's own
-//! buttons use. Every run gives the tools new ids, so a project that is already in the gallery is only written again with `--all`.
-//! Usage: cargo run --release --example gallery -- docs/site/gallery [--all] [--only id]
+//! buttons use. Every run gives the tools new ids, so a project that is already in the gallery is only written again with `--all`
+//! (or `--only` and its id).
+//! `--relay-oval-sample` instead re-lays the lettering of the built-in oval sign (`examples/projects/oval-sign.project.json`) from
+//! PutiaCNC's words and fonts to PatioCNC's in the bundled Inter ([`relay_oval`]); it does nothing once the sample says PatioCNC.
+//! Usage: cargo run --release --example gallery -- docs/site/gallery [--all] [--only id] | --relay-oval-sample
 use patiocnc_core::joints::{reliefs, Cut, Relief};
 use patiocnc_core::model::{
     LoopData, Operation, PlugPiece, ProjectData, ShapeGroup, TextSpec, Tool,
 };
 use patiocnc_core::sample::Kind;
-use patiocnc_core::text::{Align, TextStyle};
+use patiocnc_core::text::{relay_group, Align, RelayFont, TextStyle};
 use patiocnc_core::{generate, linetext, pieces, sample, save_project, shapes, Units};
 
 /// Standard base64 (the project file keeps height maps in it).
@@ -283,33 +286,98 @@ fn pen_holder(d: &mut ProjectData) {
     d.notes = "PEN HOLDER\nA desk pen holder cut from a block of wood 40 mm thick.\n\nOperations\n1. Pocket: three round holes of 12 mm, 30 mm deep, for pens and pencils. The tool enters each one in a spiral instead of plunging.\n2. Pocket: a slot 70 x 10 mm, 22 mm deep, for visiting cards or sticky notes.\n3. Profile (outside): cuts the block out with rounded corners, leaving 4 small holding tabs.\n\nBefore cutting for real\n- The holes are deep: enter the flute length of your cutter in the tool's settings and the program warns you if it is too short.\n- Set X0 Y0 at the lower-left corner and Z0 on the top of the stock, and tick \"Air cut\" in each operation for a first run.".into();
 }
 
+/// The bundled UI faces (`assets/fonts/`, SIL OFL 1.1), so the gallery's lettering is the same on every computer.
+const INTER_REGULAR: RelayFont = RelayFont::Outline {
+    data: include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    index: 0,
+    label: "Inter",
+};
+const INTER_SEMIBOLD: RelayFont = RelayFont::Outline {
+    data: include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    index: 0,
+    label: "Inter SemiBold",
+};
+
+/// The text group whose words are `content`.
+fn text_group(d: &ProjectData, content: &str) -> i64 {
+    d.groups
+        .iter()
+        .find(|g| g.text.as_ref().is_some_and(|t| t.content == content))
+        .map(|g| g.id)
+        .unwrap_or_else(|| panic!("no text \"{content}\""))
+}
+
+/// Sets a sample's lettering again as a PatioCNC demonstration: the name plate's word in the same single-line font, in its exact place;
+/// the oval sign's name in Inter SemiBold, centred where the old one was, and its two lines along the oval in Inter, along the same
+/// curve. The notes name the new words. The other samples have no lettering.
+/// Re-lays the oval sign's lettering as PatioCNC's, in the bundled Inter, each line centred where the old one was. `false` when the
+/// sample has no PutiaCNC lettering left.
+fn relay_oval(d: &mut ProjectData) -> bool {
+    if !d
+        .groups
+        .iter()
+        .any(|g| g.text.as_ref().is_some_and(|t| t.content == "PutiaCNC"))
+    {
+        return false;
+    }
+    let relay = |d: &mut ProjectData, old: &str, font: RelayFont, new: &str| {
+        let gid = text_group(d, old);
+        relay_group(d, gid, font, new, None).unwrap_or_else(|e| panic!("\"{old}\": {e}"));
+    };
+    relay(d, "PutiaCNC", INTER_SEMIBOLD, "PatioCNC");
+    relay(d, "toolpath studio", INTER_REGULAR, "design and CAM");
+    let foss = "free open source software";
+    relay(d, foss, INTER_REGULAR, foss);
+    true
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--relay-oval-sample") {
+        let path = "examples/projects/oval-sign.project.json";
+        let mut f = patiocnc_core::load_project(&std::fs::read_to_string(path).unwrap()).unwrap();
+        if relay_oval(&mut f.data) {
+            std::fs::write(path, save_project(&f).unwrap()).unwrap();
+            println!("{path}: re-laid as PatioCNC");
+        } else {
+            println!("{path}: already PatioCNC");
+        }
+        return;
+    }
     let out = args
         .iter()
         .find(|a| !a.starts_with("--"))
         .cloned()
         .unwrap_or_else(|| "docs/site/gallery".into());
     std::fs::create_dir_all(&out).unwrap();
-    if args.iter().any(|a| a == "--all") {
-        for (id, kind) in [
-            ("name-plate", Kind::NamePlate),
-            ("finger-joint-box", Kind::Box),
-            ("oval-sign", Kind::Oval),
-            ("relief-rosette", Kind::Relief),
-            ("relief-from-shapes", Kind::ShapedRelief),
-        ] {
-            let mut f = shapes::blank_project();
-            sample::fill_kind(&mut f.data, false, kind).unwrap();
-            f.name = kind.title().into();
-            write(&out, id, &f);
-        }
-    }
+    let all = args.iter().any(|a| a == "--all");
     let only = args
         .iter()
         .position(|a| a == "--only")
         .and_then(|i| args.get(i + 1))
         .cloned();
+    for (id, kind) in [
+        ("name-plate", Kind::NamePlate),
+        ("finger-joint-box", Kind::Box),
+        ("oval-sign", Kind::Oval),
+        ("relief-rosette", Kind::Relief),
+        ("relief-from-shapes", Kind::ShapedRelief),
+    ] {
+        if !all && only.as_deref() != Some(id) {
+            continue;
+        }
+        let mut f = shapes::blank_project();
+        sample::fill_kind(&mut f.data, false, kind).unwrap();
+        f.name = kind.title().into();
+        write(&out, id, &f);
+        let o = generate(&f.data, Units::Metric).unwrap_or_else(|e| panic!("{id}: {e}"));
+        println!(
+            "   {id}: {} lines, {:.1} min, notes: {:?}",
+            o.lines.len(),
+            o.time_min,
+            o.notes
+        );
+    }
     type Build = fn(&mut ProjectData);
     let drawn: [(&str, &str, Build); 5] = [
         ("inlay-coaster", "Inlay coaster", coaster),

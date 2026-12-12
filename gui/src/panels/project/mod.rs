@@ -98,30 +98,32 @@ fn machine_stock_chip(ui: &mut Ui, d: &patiocnc_core::model::ProjectData, machin
         .map(|(_, l)| tr(l))
         .unwrap_or_default();
     let mut edit = false;
-    egui::Frame::group(ui.style()).rounding(8.0).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            ui.strong(if machine.is_empty() {
-                tr("No machine")
-            } else {
-                machine
+    egui::Frame::group(ui.style())
+        .rounding(crate::theme::radius::M)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.strong(if machine.is_empty() {
+                    tr("No machine")
+                } else {
+                    machine
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    edit = ui
+                        .link(tr("Edit in Design"))
+                        .on_hover_text(tr("Machine and stock are set in Design"))
+                        .clicked();
+                });
             });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                edit = ui
-                    .link(tr("Edit in Design"))
-                    .on_hover_text(tr("Machine and stock are set in Design"))
-                    .clicked();
-            });
+            let mut line = size;
+            if let Some(m) = material {
+                line = format!("{line} · {m}");
+            }
+            if !z.is_empty() {
+                line = format!("{line} · Z0 {z}");
+            }
+            ui.weak(line);
         });
-        let mut line = size;
-        if let Some(m) = material {
-            line = format!("{line} · {m}");
-        }
-        if !z.is_empty() {
-            line = format!("{line} · Z0 {z}");
-        }
-        ui.weak(line);
-    });
     ui.add_space(4.0);
     edit
 }

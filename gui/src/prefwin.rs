@@ -7,11 +7,9 @@ use eframe::egui;
 use patiocnc_core::i18n::tr;
 use patiocnc_core::toollib::SPEED_UNITS;
 
-/// A section title with a thin rule under it, the same in every section.
+/// A section title with a thin rule under it, the same in every section and window.
 fn section(ui: &mut egui::Ui, title: &str) {
-    ui.add_space(4.0);
-    ui.label(egui::RichText::new(title).strong());
-    ui.separator();
+    crate::theme::components::section_header(ui, title);
 }
 
 pub fn dialog(ctx: &egui::Context, app: &mut App) {
@@ -20,13 +18,15 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }
     let mut close = false;
     let mut theme: Option<&str> = None;
+    let mut look_changed = false;
+    let mut fonts_changed = false;
     let mut lang: Option<String> = None;
     egui::Window::new("Preferences").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .current_pos(crate::csd::spot(ctx, "Preferences", egui::pos2(560.0, 120.0))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(crate::csd::dialog_w(420.0));
         if crate::csd::dialog_header(ui, tr("Preferences"), true) { close = true; }
         crate::csd::scroll(ui, 90.0, |ui| {
-            let lw = [tr("Theme"), tr("Language"), tr("Show"), tr("Show lengths in"), tr("Speeds in"), tr("Decimals in millimetres"), tr("Decimals in inches"), tr("Smallest fraction"), tr("Projects"), tr("Imports"), tr("G-code"), tr("Settings")].iter().map(|t| crate::panels::tw(ui, t)).fold(0.0_f32, f32::max);
+            let lw = [tr("Theme"), tr("Colours"), tr("Fonts"), tr("Language"), tr("Show"), tr("Show lengths in"), tr("Speeds in"), tr("Decimals in millimetres"), tr("Decimals in inches"), tr("Smallest fraction"), tr("Projects"), tr("Imports"), tr("G-code"), tr("Settings")].iter().map(|t| crate::panels::tw(ui, t)).fold(0.0_f32, f32::max);
             // the choices sit in one column, as wide as the widest of them
             let field_w = |ui: &egui::Ui| (ui.available_width() - lw - 10.0).max(120.0);
             section(ui, tr("Appearance"));
@@ -35,6 +35,22 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 let sel = match app.ui.theme_mode.as_str() { "light" => 1, "dark" => 2, _ => 0 };
                 let (c, _) = seg3(ui, [tr("System"), tr("Light"), tr("Dark")], [tr("Follow the light or dark setting of the desktop"), tr("Always light, whatever the desktop uses"), tr("Always dark, whatever the desktop uses")], sel);
                 if let Some(i) = c { theme = Some(["system", "light", "dark"][i]); }
+                ui.end_row();
+                crate::toolmgr::rlabel(ui, lw, tr("Colours"));
+                let colours = crate::theme::Colours::parse(app.ui.prefs.colours.as_deref());
+                let sel = usize::from(colours == crate::theme::Colours::Desktop);
+                let (c, _) = seg2(ui, ["PatioCNC", tr("Desktop")], [tr("The PatioCNC colours: petrol and jade on calm neutral surfaces"), tr("The accent colour of the desktop on grey surfaces, like other apps of the desktop")], sel);
+                if let Some(i) = c {
+                    app.ui.prefs.colours = Some([crate::theme::Colours::Brand, crate::theme::Colours::Desktop][i].key().to_string());
+                    look_changed = true;
+                }
+                ui.end_row();
+                crate::toolmgr::rlabel(ui, lw, tr("Fonts"));
+                let mut desktop_fonts = app.ui.prefs.desktop_fonts.unwrap_or(false);
+                if crate::widgets::check(ui, &mut desktop_fonts, tr("Use desktop fonts")).tip(tr("The fonts of the desktop instead of Inter and IBM Plex Mono, which come with PatioCNC")).changed() {
+                    app.ui.prefs.desktop_fonts = Some(desktop_fonts);
+                    fonts_changed = true;
+                }
                 ui.end_row();
                 crate::toolmgr::rlabel(ui, lw, tr("Language"));
                 let saved = app.ui.prefs.language.clone().unwrap_or_else(|| "auto".into());
@@ -71,7 +87,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             ui.horizontal(|ui| {
                 crate::toolmgr::rlabel(ui, lw, tr("Toolpath opacity"));
                 let mut opacity = app.ui.prefs.toolpath_opacity.unwrap_or(0.4);
-                if ui.add(egui::Slider::new(&mut opacity, 0.1..=1.0).show_value(true)).changed() { app.ui.prefs.toolpath_opacity = Some(opacity); }
+                if crate::theme::components::slider(ui, egui::Slider::new(&mut opacity, 0.1..=1.0).show_value(true)).changed() { app.ui.prefs.toolpath_opacity = Some(opacity); }
             });
             ui.add_space(8.0);
             section(ui, tr("Units"));
@@ -213,8 +229,14 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
     }));
     if let Some(m) = theme {
         app.ui.theme_mode = m.to_string();
-        app.ui.theme = crate::theme::for_mode(m, &app.ui.desktop);
+        look_changed = true;
+    }
+    if look_changed {
+        app.ui.theme = app.current_theme();
         crate::theme::apply_style(ctx, &app.ui.theme);
+    }
+    if fonts_changed {
+        crate::theme::apply_fonts(ctx, app.ui.prefs.desktop_fonts.unwrap_or(false));
     }
     if let Some(code) = lang {
         patiocnc_core::i18n::set_language(&code);

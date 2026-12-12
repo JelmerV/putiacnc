@@ -371,7 +371,12 @@ pub(super) fn operations_section(
         let card_hdr: (egui::Rect, bool, Color32);
         {
             let kind_icon = crate::icons::kind_icon(o_kind);
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(lw, 40.0), egui::Sense::click());
+            // two lines (the name and its summary) with room around them: 40 px at the default font size, taller with larger text
+            let head_h = (crate::theme::font_size(ui.ctx(), crate::theme::type_scale::BODY)
+                + crate::theme::font_size(ui.ctx(), crate::theme::type_scale::SMALL))
+            .mul_add(1.25, 6.0)
+            .max(40.0);
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(lw, head_h), egui::Sense::click());
             let selected = hi_ids.contains(&id) || crate::hoverlink::active(ui.ctx(), id);
             if resp.hovered() {
                 crate::hoverlink::operation(ui.ctx(), Some(id));
@@ -383,25 +388,25 @@ pub(super) fn operations_section(
                 }
             });
             let folded = collapsed.contains(&id);
+            // A neutral card: the operation's colour (the same as in the drawing and the 3D preview) is a narrow stripe at
+            // its left edge, the title and summary are in the text colours, and the operation that owns the shapes selected in
+            // the drawing is tinted and outlined in the accent.
             let base = crate::theme::op_color(i, dark);
+            let k = crate::theme::tokens(ui.ctx());
             let fill = if selected {
-                base
+                crate::theme::components::tint(k.surface_raised, k.selection_bg, 0.12)
             } else if resp.hovered() {
-                base.gamma_multiply(0.82)
+                k.control_rest
             } else {
-                base.gamma_multiply(0.66)
+                k.surface_raised
             };
-            let fill = if in3d && hidden_now.contains(&id) {
-                fill.gamma_multiply(0.55)
-            } else {
-                fill
-            };
+            let rm = crate::theme::radius::M;
             let rnd = if folded {
-                egui::Rounding::same(6.0)
+                egui::Rounding::same(rm)
             } else {
                 egui::Rounding {
-                    nw: 6.0,
-                    ne: 6.0,
+                    nw: rm,
+                    ne: rm,
                     sw: 0.0,
                     se: 0.0,
                 }
@@ -415,9 +420,9 @@ pub(super) fn operations_section(
             if selected {
                 if folded {
                     ui.painter().rect_stroke(
-                        rect.expand(1.5),
-                        7.0,
-                        egui::Stroke::new(2.5_f32, ui.visuals().text_color()),
+                        rect.shrink(0.75),
+                        rm,
+                        egui::Stroke::new(crate::theme::stroke::FOCUS, k.focus),
                     );
                 }
                 if hi_scroll {
@@ -425,15 +430,18 @@ pub(super) fn operations_section(
                     hi_scroll = false;
                 }
             }
-            // white text on dark colours, near-black on light ones
-            let lum = 0.299 * base.r() as f32 + 0.587 * base.g() as f32 + 0.114 * base.b() as f32;
-            let ink = if lum > 150.0 {
-                Color32::from_rgb(0x1e, 0x1e, 0x1e)
+            // the text colours of the theme; an operation hidden in the 3D preview is drawn faded
+            let shown = !(in3d && hidden_now.contains(&id));
+            let ink = if shown {
+                ui.visuals().text_color()
             } else {
-                Color32::WHITE
+                ui.visuals().weak_text_color()
             };
             let col = ink;
-            let sub_col = ink.gamma_multiply(0.8);
+            let sub_col = ui.visuals().weak_text_color();
+            if folded {
+                paint_stripe(ui.painter(), rect, base, shown);
+            }
             let body = egui::TextStyle::Body.resolve(ui.style());
             let small = egui::TextStyle::Small.resolve(ui.style());
             let chev_rect = egui::Rect::from_min_size(rect.min, egui::vec2(30.0, rect.height()));
@@ -451,8 +459,8 @@ pub(super) fn operations_section(
             if chev.hovered() {
                 ui.painter().rect_filled(
                     chev_rect.shrink2(egui::vec2(3.0, 8.0)),
-                    5.0,
-                    ink.gamma_multiply(0.18),
+                    crate::theme::radius::M,
+                    k.control_hover,
                 );
             }
             paint_icon(
@@ -460,11 +468,14 @@ pub(super) fn operations_section(
                 if folded { Icon::ChevR } else { Icon::ChevD },
                 egui::pos2(rect.min.x + 15.0, rect.center().y),
                 ink,
-                0.62,
+                crate::theme::icon::SMALL,
             );
             crate::opdrag::handle(
                 ui,
-                egui::Rect::from_min_size(rect.min + egui::vec2(30.0, 0.0), egui::vec2(25.0, 40.0)),
+                egui::Rect::from_min_size(
+                    rect.min + egui::vec2(30.0, 0.0),
+                    egui::vec2(25.0, head_h),
+                ),
                 id,
             );
             paint_icon(
@@ -472,7 +483,7 @@ pub(super) fn operations_section(
                 kind_icon,
                 egui::pos2(rect.min.x + 42.0, rect.center().y),
                 ink,
-                0.6,
+                crate::theme::icon::SMALL,
             );
             let btn_w = if in3d {
                 5.0 * 26.0 + 4.0 * 2.0
@@ -540,14 +551,14 @@ pub(super) fn operations_section(
             if multi && op_sel.contains(&id) {
                 ui.painter().rect_stroke(
                     rect.shrink(1.0),
-                    6.0,
-                    egui::Stroke::new(2.0_f32, ui.visuals().selection.stroke.color),
+                    rm,
+                    egui::Stroke::new(crate::theme::stroke::FOCUS, k.focus),
                 );
                 ui.painter().text(
                     egui::pos2(rect.max.x - btn_w - 14.0, rect.min.y + 9.0),
                     egui::Align2::CENTER_CENTER,
                     "✔",
-                    egui::FontId::proportional(12.0),
+                    crate::theme::font(ui.ctx(), crate::theme::type_scale::SMALL),
                     ink,
                 );
             }
@@ -611,14 +622,17 @@ pub(super) fn operations_section(
                     .collect()
             };
             let o = &mut d.ops[i];
-            // one card with the header: the same colour all round, flat where the two meet
-            let card_col = if card_hdr.1 {
-                card_hdr.2
-            } else {
-                card_hdr.2.gamma_multiply(0.66)
-            };
+            // one card with the header: the raised surface under both, a hairline between them
+            let k = crate::theme::tokens(ui.ctx());
             let mut set_active_op = None;
             let body_card = egui::Frame::none()
+                .fill(k.surface_raised)
+                .rounding(egui::Rounding {
+                    nw: 0.0,
+                    ne: 0.0,
+                    sw: crate::theme::radius::M,
+                    se: crate::theme::radius::M,
+                })
                 .inner_margin(egui::Margin::same(7.5))
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = sy;
@@ -668,34 +682,25 @@ pub(super) fn operations_section(
                 d.act = act_id;
             }
 
-            // the border is painted on the header's own width, so the two always match; the operation that owns the
-            // selected shapes gets a stronger one in the text colour in its place
+            // painted on the header's own width, so the two always match: the hairline under the header, the colour stripe
+            // down the whole card, and the accent outline of the operation that owns the selected shapes
             {
                 let card = egui::Rect::from_min_max(
                     card_hdr.0.min,
                     egui::pos2(card_hdr.0.max.x, body_card.response.rect.max.y),
                 );
-                // the colour border only below the header (above it the header is the border); its corners are concentric
-                // with the header's, so nothing pokes out at the top
-                let below = ui.painter().with_clip_rect(egui::Rect::from_min_max(
-                    egui::pos2(card.min.x - 2.0, card_hdr.0.max.y),
-                    card.max + egui::vec2(2.0, 2.0),
-                ));
-                below.rect_stroke(
-                    card.shrink(0.75),
-                    egui::Rounding {
-                        nw: 0.0,
-                        ne: 0.0,
-                        sw: 5.25,
-                        se: 5.25,
-                    },
-                    egui::Stroke::new(1.5_f32, card_col),
+                ui.painter().hline(
+                    card_hdr.0.x_range(),
+                    card_hdr.0.max.y,
+                    egui::Stroke::new(crate::theme::stroke::HAIRLINE, k.line_subtle),
                 );
+                let shown = !(in3d && hidden_now.contains(&id));
+                paint_stripe(ui.painter(), card, card_hdr.2, shown);
                 if card_hdr.1 {
                     ui.painter().rect_stroke(
-                        card.shrink(1.0),
-                        5.0,
-                        egui::Stroke::new(2.0_f32, ui.visuals().text_color()),
+                        card.shrink(0.75),
+                        crate::theme::radius::M,
+                        egui::Stroke::new(crate::theme::stroke::FOCUS, k.focus),
                     );
                 }
             }
@@ -783,4 +788,25 @@ pub(super) fn operations_section(
         preset_update,
         piece_act,
     }
+}
+
+/// The operation's colour as a narrow stripe down the left edge of its card (`rect`), with the card's own rounded corners; faded
+/// for an operation hidden in the 3D preview.
+fn paint_stripe(painter: &egui::Painter, rect: egui::Rect, colour: Color32, shown: bool) {
+    let r = crate::theme::radius::M;
+    let stripe = egui::Rect::from_min_size(rect.min, egui::vec2(r - 1.0, rect.height()));
+    painter.rect_filled(
+        stripe,
+        egui::Rounding {
+            nw: r,
+            sw: r,
+            ne: 0.0,
+            se: 0.0,
+        },
+        if shown {
+            colour
+        } else {
+            colour.gamma_multiply(0.4)
+        },
+    );
 }

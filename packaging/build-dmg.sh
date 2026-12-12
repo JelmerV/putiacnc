@@ -16,11 +16,11 @@ strip "$APP/Contents/MacOS/patiocnc"
 # icon: .icns from the PNGs in assets/icons
 IS=target/patiocnc.iconset
 rm -rf "$IS" && mkdir -p "$IS"
-for s in 16 32 128 256 512; do cp "assets/icons/putiacnc-$s.png" "$IS/icon_${s}x${s}.png"; done
-cp assets/icons/putiacnc-32.png  "$IS/icon_16x16@2x.png"
-cp assets/icons/putiacnc-64.png  "$IS/icon_32x32@2x.png"
-cp assets/icons/putiacnc-256.png "$IS/icon_128x128@2x.png"
-cp assets/icons/putiacnc-512.png "$IS/icon_256x256@2x.png"
+for s in 16 32 128 256 512; do cp "assets/icons/patiocnc-$s.png" "$IS/icon_${s}x${s}.png"; done
+cp assets/icons/patiocnc-32.png  "$IS/icon_16x16@2x.png"
+cp assets/icons/patiocnc-64.png  "$IS/icon_32x32@2x.png"
+cp assets/icons/patiocnc-256.png "$IS/icon_128x128@2x.png"
+cp assets/icons/patiocnc-512.png "$IS/icon_256x256@2x.png"
 iconutil -c icns "$IS" -o "$APP/Contents/Resources/patiocnc.icns"
 
 cp LICENSE THIRD-PARTY-LICENSES.txt "$APP/Contents/Resources/"

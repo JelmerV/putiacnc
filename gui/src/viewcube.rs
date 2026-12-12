@@ -2,7 +2,7 @@
 //! Click a face for that view, an edge for the 45 degree view between two faces, a corner for an
 //! isometric view; drag it to orbit. The camera glides to the new view.
 use crate::app::App;
-use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 type V3 = [f32; 3];
@@ -195,7 +195,7 @@ fn inside(q: &[Pos2; 4], p: Pos2) -> bool {
 
 /// Draws the cube and its two small buttons in the top right corner of `rect`, and acts on clicks and drags.
 pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
-    let accent = app.ui.theme.accent;
+    let accent = app.ui.theme.accent();
     let text = app.ui.theme.text();
     // what the pointer is over, explained to the left of the cube (a tooltip would run over the right panel)
     let mut tip: Option<&'static str> = None;
@@ -224,7 +224,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
             for c in list.iter().filter(|c| c.centre) {
                 let mid = Pos2::new(c.quad.iter().map(|p| p.x).sum::<f32>() / 4.0, c.quad.iter().map(|p| p.y).sum::<f32>() / 4.0);
                 let hot = !dragging && hover == Some(c.dir);
-                ui.painter().text(mid, egui::Align2::CENTER_CENTER, patiocnc_core::i18n::tr(FACES[c.face].2), FontId::proportional(9.5), if hot { Color32::WHITE } else { text });
+                ui.painter().text(mid, egui::Align2::CENTER_CENTER, patiocnc_core::i18n::tr(FACES[c.face].2), crate::theme::font(ui.ctx(), crate::theme::type_scale::MICRO), if hot { ui.visuals().selection.stroke.color } else { text });
             }
             if hover.is_some() || dragging { ui.ctx().set_cursor_icon(if dragging { egui::CursorIcon::Grabbing } else { egui::CursorIcon::PointingHand }); }
             if dragging {
@@ -254,7 +254,7 @@ pub fn show(ctx: &egui::Context, app: &mut App, rect: Rect) {
                 if let Some(h) = hov { tip = Some(what[h]); }
                 if let Some(c) = clicked { app.ui.v3.ortho = c == 1; }
                 ui.add_space(10.0);
-                let r = crate::zoomcard::button(ui, Vec2::new(w, 30.0), false, patiocnc_core::i18n::tr("Fit the stock in view (F)"), |p, rc, fg| crate::icons::paint_icon(p, crate::icons::Icon::Fit, rc.center(), fg, 0.8));
+                let r = crate::zoomcard::button(ui, Vec2::new(w, 30.0), false, patiocnc_core::i18n::tr("Fit the stock in view (F)"), |p, rc, fg| crate::icons::paint_icon(p, crate::icons::Icon::Fit, rc.center(), fg, crate::theme::icon::MEDIUM));
                 if r.clicked() { fit_click = true; }
             });
             // zoom out and in, the zoom level and Fit, in the same card

@@ -80,6 +80,8 @@ pub struct State {
     pub playing: bool,
     pub speed_idx: usize,
     /// Fraction to jump to after the first build (testing aid).
+    /// Screenshots only (`PATIOCNC_HIDE=step`): leave out the highlight of the step the preview is at.
+    pub hide_step: bool,
     pub init_frac: Option<f64>,
     pub gen: u64,
     pub uploaded: Option<(u64, usize)>,
@@ -199,6 +201,7 @@ impl Default for State {
             playing: false,
             speed_idx: 2,
             init_frac: None,
+            hide_step: false,
             gen: 0,
             uploaded: None,
             catching_up: false,
@@ -701,7 +704,7 @@ pub fn tabs_badged<T: PartialEq + Copy>(
     cur: &mut T,
     items: &[(T, &str, usize)],
 ) {
-    let (accent, strong) = (theme.accent, theme.text());
+    let (accent, strong) = (theme.accent(), theme.text());
     let weak = ui.visuals().weak_text_color();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
@@ -871,12 +874,16 @@ pub fn play_bar(ui: &mut Ui, v3: &mut State) {
         (ui.available_width() - lw - 2.0 * ui.spacing().item_spacing.x - 8.0).max(40.0);
     let total = v3.total.max(1e-6);
     let mut t = v3.t;
-    let r = ui
-        .add_enabled(
-            have,
-            egui::Slider::new(&mut t, 0.0..=total).show_value(false),
-        )
-        .on_disabled_hover_text(tr("No toolpath to play yet"));
+    let r = crate::widgets::why_ui(
+        ui.add_enabled_ui(have, |ui| {
+            crate::theme::components::slider(
+                ui,
+                egui::Slider::new(&mut t, 0.0..=total).show_value(false),
+            )
+        }),
+        (!have).then(|| tr("No toolpath to play yet")),
+    )
+    .inner;
     if r.changed() {
         v3.t = t;
         v3.playing = false;
@@ -1197,7 +1204,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             painter.add(Shape::mesh(cached.above.clone()));
         }
         // the steps of the G-code lines highlighted in the G-code tab (the event in progress, or the one clicked): drawn over the toolpath
-        if let Some(r) = app.current_gcode_lines() {
+        if let Some(r) = app.current_gcode_lines().filter(|_| !app.ui.v3.hide_step) {
             let st = &app.ui.v3;
             let (a, b) = (
                 st.step_lines.partition_point(|&l| l < r.start),

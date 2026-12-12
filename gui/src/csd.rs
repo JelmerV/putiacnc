@@ -177,8 +177,13 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     let (mut name_on, mut undo_on, mut cc_on, mut action_on, mut menus_on) =
         (true, true, true, action.is_some(), true);
     let name_min = 80.0;
+    // the mark at the far left: who the window belongs to
+    let mark_h = crate::theme::icon::HEADER;
+    let mark_w =
+        crate::theme::space::L + crate::theme::mark_width(mark_h) + crate::theme::space::XS;
     let layout = |name_on: bool, undo_on: bool, cc_on: bool, action_on: bool, menus_on: bool| {
         let left = rect.min.x
+            + mark_w
             + if menus_on { menus_full } else { ICON_W + 10.0 }
             + if undo_on { GAP + 2.0 * ICON_W } else { 0.0 }
             + if name_on { GAP + name_min } else { 0.0 };
@@ -208,9 +213,20 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
     );
     out.steps = steps;
 
-    // left: the menus (or ☰), Undo / Redo, the project name
+    // left: the mark, the menus (or ☰), Undo / Redo, the project name
+    crate::theme::paint_mark(
+        &ctx,
+        ui.painter(),
+        Pos2::new(
+            rect.min.x + crate::theme::space::L,
+            rect.min.y + (HEADER_H - mark_h) / 2.0,
+        ),
+        mark_h,
+        crate::theme::mark_ink(ui.visuals().dark_mode),
+    );
+    let left0 = rect.min + egui::vec2(mark_w, 0.0);
     let mut x;
-    let left_r = Rect::from_min_max(rect.min, Pos2::new(steps.min.x - GAP, rect.max.y));
+    let left_r = Rect::from_min_max(left0, Pos2::new(steps.min.x - GAP, rect.max.y));
     if menus_on {
         let end = ui
             .allocate_ui_at_rect(left_r, |ui| {
@@ -218,11 +234,11 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
                 crate::panels::menu_bar(ui, app, false)
             })
             .inner;
-        out.menus = Some(Rect::from_min_max(rect.min, Pos2::new(end, rect.max.y)));
+        out.menus = Some(Rect::from_min_max(left0, Pos2::new(end, rect.max.y)));
         x = end;
     } else {
         let r = Rect::from_min_size(
-            Pos2::new(rect.min.x + 4.0, rect.min.y + (HEADER_H - 30.0) / 2.0),
+            Pos2::new(left0.x, rect.min.y + (HEADER_H - 30.0) / 2.0),
             egui::vec2(ICON_W + 6.0, 30.0),
         );
         ui.allocate_ui_at_rect(r, |ui| crate::panels::menu_bar(ui, app, true));
@@ -313,13 +329,8 @@ pub fn header(ui: &mut Ui, app: &mut App) -> HeaderLayout {
             egui::vec2(action_w, 28.0),
         );
         ui.allocate_ui_at_rect(r, |ui| {
-            let fill = ui.visuals().selection.bg_fill;
-            let text = egui::RichText::new(tr(label)).color(ui.visuals().selection.stroke.color);
-            app.action_button(
-                ui,
-                id,
-                egui::Button::new(text).fill(fill).min_size(r.size()),
-            );
+            let primary = crate::theme::components::primary(ui, tr(label)).min_size(r.size());
+            app.action_button(ui, id, primary);
         });
         out.action = Some(r);
     }
@@ -348,7 +359,7 @@ fn step_tabs(
 ) -> Option<ActionId> {
     let vis = ui.visuals().clone();
     ui.painter()
-        .rect_filled(r, 8.0, vis.widgets.inactive.bg_fill);
+        .rect_filled(r, crate::theme::radius::M, vis.widgets.inactive.bg_fill);
     let mut x = r.min.x + 3.0;
     let mut clicked = None;
     for step in STEPS {
@@ -375,10 +386,11 @@ fn step_tabs(
         ));
         let on = now == step;
         if on {
-            ui.painter().rect_filled(cell, 6.0, vis.selection.bg_fill);
+            ui.painter()
+                .rect_filled(cell, crate::theme::radius::M, vis.selection.bg_fill);
         } else if resp.hovered() {
             ui.painter()
-                .rect_filled(cell, 6.0, vis.widgets.hovered.bg_fill);
+                .rect_filled(cell, crate::theme::radius::M, vis.widgets.hovered.bg_fill);
         }
         let col = if on {
             vis.selection.stroke.color
@@ -412,18 +424,14 @@ fn step_tabs(
             ui.ctx().request_repaint();
         }
         if step == Step::Export && warnings > 0 {
-            let amber = if vis.dark_mode {
-                egui::Color32::from_rgb(0xf8, 0xe4, 0x5c)
-            } else {
-                egui::Color32::from_rgb(0xb5, 0x83, 0x00)
-            };
+            let amber = crate::theme::status(vis.dark_mode).attention;
             ui.painter().circle_filled(corner, 6.0, amber);
             ui.painter().text(
                 corner,
                 egui::Align2::CENTER_CENTER,
                 warnings.min(99).to_string(),
-                egui::FontId::proportional(9.0),
-                egui::Color32::BLACK,
+                crate::theme::font(ui.ctx(), crate::theme::type_scale::MICRO),
+                crate::theme::ink_on(amber),
             );
         }
         if resp.clicked() {
@@ -441,7 +449,7 @@ fn search_button(ui: &mut Ui, r: Rect, tip: &str) -> bool {
     let vis = ui.visuals();
     if resp.hovered() {
         ui.painter()
-            .rect_filled(r, 7.0, vis.widgets.hovered.bg_fill);
+            .rect_filled(r, crate::theme::radius::M, vis.widgets.hovered.bg_fill);
     }
     let col = vis.text_color();
     let c = r.center() + egui::vec2(-2.0, -2.0);
@@ -462,7 +470,7 @@ fn panel_toggle(ui: &mut Ui, left: bool, on: bool, tip: &str) -> bool {
     if resp.hovered() {
         ui.painter().rect_filled(
             rect.shrink2(egui::vec2(1.0, 1.0)),
-            7.0,
+            crate::theme::radius::M,
             vis.widgets.hovered.bg_fill,
         );
     }
@@ -486,7 +494,7 @@ fn panel_toggle(ui: &mut Ui, left: bool, on: bool, tip: &str) -> bool {
         ui.painter()
             .rect_filled(strip.shrink(1.0), 1.0, col.gamma_multiply(0.8));
     }
-    ui.painter().rect_stroke(body, 3.0, st);
+    ui.painter().rect_stroke(body, crate::theme::radius::S, st);
     let x = if left { strip.max.x } else { strip.min.x };
     ui.painter().line_segment(
         [Pos2::new(x, body.min.y), Pos2::new(x, body.max.y)],
@@ -863,7 +871,7 @@ fn dialog_header_inner(
         ui.ctx().request_repaint();
     }
     let vis = ui.visuals().clone();
-    let font = egui::FontId::proportional(14.5);
+    let font = crate::theme::font(ui.ctx(), crate::theme::type_scale::BODY);
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -915,7 +923,7 @@ fn dialog_header_inner(
             b.center(),
             egui::Align2::CENTER_CENTER,
             "?",
-            egui::FontId::proportional(12.0),
+            crate::theme::font(ui.ctx(), crate::theme::type_scale::SMALL),
             col,
         );
         resp.on_hover_ui(|ui| {
@@ -1282,19 +1290,16 @@ pub fn tab_skip(ctx: &egui::Context) {
 /// A ring round the control that has the keyboard focus, drawn after everything else so that every control shows it the same way, the
 /// custom ones (tick boxes, icon buttons, the zero corner picker) included. Not while a text field is being typed in: it has its cursor.
 pub fn focus_ring(ctx: &egui::Context) {
-    if !ctx
-        .data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS)))
-        .unwrap_or(false)
-    {
-        return;
-    }
     let Some(id) = ctx.memory(|m| m.focused()) else {
         return;
     };
-    if !tab_allowed(ctx, id) {
-        return;
-    }
-    if egui::text_edit::TextEditState::load(ctx, id).is_some() {
+    // A text field being typed in always shows its ring, however it got the focus: egui outlines a focused field in the colour
+    // of selected text (the light text on the accent), which does not show on a white field.
+    let field = egui::text_edit::TextEditState::load(ctx, id).is_some();
+    let keyboard = ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::new(KEYBOARD_FOCUS)))
+        .unwrap_or(false);
+    if !field && !(keyboard && tab_allowed(ctx, id)) {
         return;
     }
     let Some(r) = ctx.read_response(id) else {
@@ -1304,9 +1309,20 @@ pub fn focus_ring(ctx: &egui::Context) {
     if rect.width() < 4.0 || rect.height() < 4.0 {
         return;
     }
-    let col = ctx.style().visuals.selection.bg_fill;
-    ctx.layer_painter(r.layer_id)
-        .rect_stroke(rect.expand(2.0), 5.0, Stroke::new(2.0_f32, col));
+    let col = crate::theme::tokens(ctx).focus;
+    let ring = Stroke::new(crate::theme::stroke::FOCUS, col);
+    if field {
+        // on the field's own outline, clipped to the part of it that is shown (a field in a scrolled list)
+        ctx.layer_painter(r.layer_id)
+            .with_clip_rect(rect.expand(ring.width))
+            .rect_stroke(r.rect, crate::theme::radius::M, ring);
+    } else {
+        ctx.layer_painter(r.layer_id).rect_stroke(
+            rect.expand(2.0),
+            crate::theme::radius::M,
+            Stroke::new(2.0_f32, col),
+        );
+    }
 }
 
 /// Call at the end of a scroll area's contents: when Tab has just moved the focus to a control inside it, the area scrolls to show it
@@ -1498,7 +1514,7 @@ mod trap_tests {
                 });
                 focus_ring(ctx);
             });
-            let col = self.ctx.style().visuals.selection.bg_fill;
+            let col = crate::theme::tokens(&self.ctx).focus;
             fn rings(s: &egui::Shape, col: egui::Color32, n: &mut usize) {
                 match s {
                     egui::Shape::Rect(r)
@@ -1782,5 +1798,46 @@ mod trap_tests {
             "twelve Tabs later the list must have scrolled with the focus: offset {last}"
         );
         let _ = &mut tops;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A focused text field gets a ring in the focus colour: egui alone outlines it in the light text-on-accent colour.
+    #[test]
+    fn a_focused_field_gets_the_focus_ring() {
+        let t = crate::theme::for_mode(
+            "light",
+            crate::theme::Colours::Brand,
+            &crate::theme::Desktop::default(),
+        );
+        let k = t.tokens();
+        let ctx = egui::Context::default();
+        crate::theme::apply_style(&ctx, &t);
+        let id = egui::Id::new("field");
+        let mut text = String::from("12");
+        let mut run = || {
+            ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::theme::components::field(
+                        ui,
+                        egui::TextEdit::singleline(&mut text).id(id),
+                    );
+                });
+                ctx.memory_mut(|m| m.request_focus(id));
+                focus_ring(ctx);
+            })
+        };
+        run();
+        let out = run();
+        let ring = out.shapes.iter().any(|c| match &c.shape {
+            egui::Shape::Rect(r) => {
+                r.stroke.color == k.focus && r.stroke.width == crate::theme::stroke::FOCUS
+            }
+            _ => false,
+        });
+        assert!(ring, "no focus ring painted");
     }
 }

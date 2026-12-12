@@ -71,15 +71,14 @@ pub fn window(
                     ui.horizontal(|ui| {
                         let c = l.rgb().unwrap_or([0x80, 0x80, 0x80]);
                         let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                        ui.painter().rect_filled(dot_rect.shrink(1.0), 3.0, egui::Color32::from_rgb(c[0], c[1], c[2]));
+                        ui.painter().rect_filled(dot_rect.shrink(1.0), crate::theme::radius::S, egui::Color32::from_rgb(c[0], c[1], c[2]));
                         let label = if involved.contains(&l.id) {
                             l.name.clone()
                         } else {
                             tr_f("{name} (other layer)", &[("name", &l.name)])
                         };
                         let enabled = movable && objects::layer_accepts_objects(doc.data(), l.id);
-                        if ui.add_enabled(enabled, egui::RadioButton::new(current.target == l.id, label))
-                            .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
+                        if crate::theme::components::input_scope(ui, |ui| ui.add_enabled(enabled, egui::RadioButton::new(current.target == l.id, label)).on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE)))
                             .clicked()
                         {
                             current.target = l.id;
@@ -100,7 +99,7 @@ pub fn window(
             confirm &= can_move && changes.is_empty();
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.add_enabled(can_move, egui::Button::new(tr("Group")).fill(ui.visuals().selection.bg_fill))
+                if ui.add_enabled(can_move, crate::theme::components::primary(ui, tr("Group")))
                     .on_disabled_hover_text(tr(crate::layers::MOVE_UNAVAILABLE))
                     .on_hover_text(tr("Move the selected objects to this layer and group them"))
                     .clicked()

@@ -18,7 +18,7 @@
     <Package InstallerVersion="405"
              Compressed="yes"
              InstallScope="perMachine"
-             Description="PatioCNC $(var.ProductVersion), CNC toolpath studio"
+             Description="PatioCNC $(var.ProductVersion), design and CAM software for CNC routers"
              Comments="GPL-3.0-or-later. This installer is not code-signed." />
 
     <MajorUpgrade DowngradeErrorMessage="A newer version of PatioCNC is already installed." />
@@ -41,7 +41,7 @@
               <Shortcut Id="StartMenuShortcut"
                         Directory="ProgramMenuShortcutFolder"
                         Name="PatioCNC"
-                        Description="CNC toolpath studio"
+                        Description="Design and CAM software for CNC routers"
                         Advertise="yes"
                         WorkingDirectory="APPLICATIONFOLDER" />
             </File>

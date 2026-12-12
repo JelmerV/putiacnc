@@ -31,7 +31,7 @@ modules:
       - install -Dm644 packaging/patiocnc-project.xml
         /app/share/mime/packages/patiocnc-project.xml
       - for s in 16 24 32 48 64 128 256 512; do
-          install -Dm644 "assets/icons/putiacnc-$s.png"
+          install -Dm644 "assets/icons/patiocnc-$s.png"
             "/app/share/icons/hicolor/${s}x${s}/apps/io.github.jelmerv.patiocnc.png";
         done
     sources:

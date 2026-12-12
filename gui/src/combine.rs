@@ -54,7 +54,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             (BoolOp::Intersect, tr("Intersect"), tr("Keep only the part all the shapes share")),
             (BoolOp::Exclude, tr("Exclude"), tr("Keep the parts that belong to only one shape (overlaps are removed)")),
         ] {
-            if ui.radio(app.tools.combine.op == op, name).on_hover_text(tip).clicked() { app.tools.combine.op = op; }
+            if crate::theme::components::field(ui, egui::RadioButton::new(app.tools.combine.op == op, name)).on_hover_text(tip).clicked() { app.tools.combine.op = op; }
             // the choice of base belongs to Subtract, so it sits right under it (greyed out while another operation is chosen)
             if op == BoolOp::Subtract {
                 ui.indent("combine_sub", |ui| {

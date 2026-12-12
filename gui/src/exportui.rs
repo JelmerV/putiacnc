@@ -196,7 +196,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             ui.label(egui::RichText::new(tr("Split into")).strong());
             ui.add_space(4.0);
             for (mode, label, sub) in OPTIONS {
-                ui.radio_value(&mut app.ui.export_split, mode, tr(label));
+                crate::theme::components::input_scope(ui, |ui| ui.radio_value(&mut app.ui.export_split, mode, tr(label)));
                 ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(tr(sub)).color(ui.visuals().weak_text_color()).small())); });
                 ui.add_space(3.0);
             }
@@ -241,7 +241,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(ready, egui::Button::new(tr("Export…")).fill(ui.visuals().selection.bg_fill)).on_disabled_hover_text(why_not).clicked() { go = true; }
+                if ui.add_enabled(ready, crate::theme::components::primary(ui, tr("Export…"))).on_disabled_hover_text(why_not).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
             });
         });

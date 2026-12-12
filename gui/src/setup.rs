@@ -161,13 +161,9 @@ fn key(ui: &mut egui::Ui, t: &str) {
     crate::toolmgr::rlabel(ui, LABEL_W, t);
 }
 
-/// A section title with a hairline under it.
+/// A section title with a hairline under it ([`crate::theme::components::section_header`]).
 pub(crate) fn section(ui: &mut egui::Ui, t: &str) {
-    ui.add_space(10.0);
-    ui.label(egui::RichText::new(t).strong());
-    ui.add_space(2.0);
-    ui.separator();
-    ui.add_space(4.0);
+    crate::theme::components::section_header(ui, t);
 }
 
 /// A number field followed by its unit; it shows a length or a speed in the chosen unit (`k` mm or mm/min per unit) while the value is kept in mm.
@@ -278,8 +274,12 @@ fn card(ui: &mut egui::Ui, w: f32, on: bool, title: &str, sub: &str) -> bool {
     } else {
         (egui::Color32::TRANSPARENT, egui::Color32::TRANSPARENT)
     };
-    ui.painter()
-        .rect(rect, 4.0, fill, egui::Stroke::new(1.0_f32, stroke));
+    ui.painter().rect(
+        rect,
+        crate::theme::radius::M,
+        fill,
+        egui::Stroke::new(1.0_f32, stroke),
+    );
     let (c1, c2) = if on {
         (v.selection.stroke.color, v.selection.stroke.color)
     } else {
@@ -311,8 +311,7 @@ fn card(ui: &mut egui::Ui, w: f32, on: bool, title: &str, sub: &str) -> bool {
 
 // ------------------------------------------------------------------------------------------------ look
 
-const BRAND: Color32 = Color32::from_rgb(0x25, 0x63, 0xd6);
-/// Width of the blue panel at the left of the window.
+/// Width of the brand panel at the left of the window.
 const BRAND_W: f32 = 250.0;
 /// Width of the whole window.
 const WIN_W: f32 = 900.0;
@@ -369,7 +368,7 @@ fn tile_at(
     } else if resp.hovered() {
         v.widgets.hovered.weak_bg_fill
     } else {
-        v.widgets.noninteractive.weak_bg_fill
+        v.widgets.inactive.weak_bg_fill
     };
     let stroke = if on {
         egui::Stroke::new(2.5_f32, acc)
@@ -382,7 +381,7 @@ fn tile_at(
     let p = ui
         .painter()
         .with_clip_rect(rect.expand(1.0).intersect(ui.clip_rect()));
-    p.rect(rect, 10.0, fill, stroke);
+    p.rect(rect, crate::theme::radius::L, fill, stroke);
     draw(&p, rect.shrink2(egui::vec2(14.0, 12.0)), ink, weak);
     if on {
         let c = egui::pos2(rect.max.x - 18.0, rect.min.y + 18.0);
@@ -394,7 +393,7 @@ fn tile_at(
                 c + egui::vec2(-1.5, 3.5),
                 c + egui::vec2(4.5, -3.5),
             ],
-            egui::Stroke::new(2.0_f32, Color32::WHITE),
+            egui::Stroke::new(2.0_f32, ui.visuals().selection.stroke.color),
         );
     }
     (
@@ -404,46 +403,26 @@ fn tile_at(
     )
 }
 
-/// The blue panel at the left: what the program is, and where the person is in the setup.
+/// The brand panel at the left: what the program is, and where the person is in the setup.
 fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(BRAND_W, h), egui::Sense::hover());
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, 12.0, BRAND);
-    let white = Color32::WHITE;
-    let logo = egui::Rect::from_min_size(rect.min + egui::vec2(28.0, 32.0), egui::vec2(54.0, 54.0));
-    // the program's own icon; a letter on a white tile only if it cannot be loaded
-    match crate::about::app_icon(ui.ctx()) {
-        Some(tex) => {
-            p.image(
-                tex.id(),
-                logo,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                white,
-            );
-        }
-        None => {
-            p.rect_filled(logo, 14.0, white);
-            p.text(
-                logo.center(),
-                egui::Align2::CENTER_CENTER,
-                "P",
-                egui::FontId::proportional(32.0),
-                BRAND,
-            );
-        }
-    }
+    let k = crate::theme::tokens(ui.ctx());
+    p.rect_filled(rect, crate::theme::radius::L, k.brand_fill);
+    let white = k.text_on_brand;
+    crate::theme::paint_mark(ui.ctx(), &p, rect.min + egui::vec2(28.0, 32.0), 56.0, white);
     p.text(
         rect.min + egui::vec2(28.0, 104.0),
         egui::Align2::LEFT_TOP,
         "PatioCNC",
-        egui::FontId::proportional(26.0),
+        egui::FontId::new(26.0, egui::TextStyle::Heading.resolve(ui.style()).family),
         white,
     );
     p.text(
         rect.min + egui::vec2(28.0, 142.0),
         egui::Align2::LEFT_TOP,
-        tr("From drawing to G-code,\nchecked before it cuts."),
-        egui::FontId::proportional(14.0),
+        tr("Design and CAM software\nfor CNC routers.\nFrom design to machining."),
+        crate::theme::font(ui.ctx(), crate::theme::type_scale::BODY),
         white.gamma_multiply(0.85),
     );
     for (i, t) in [
@@ -474,7 +453,7 @@ fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
             egui::pos2(rect.min.x + 56.0, y),
             egui::Align2::LEFT_TOP,
             *t,
-            egui::FontId::proportional(14.0),
+            crate::theme::font(ui.ctx(), crate::theme::type_scale::BODY),
             white,
         );
     }
@@ -486,7 +465,7 @@ fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
             "Step {n} of {total}",
             &[("n", &(step + 1)), ("total", &STEPS)],
         ),
-        egui::FontId::proportional(13.0),
+        crate::theme::font(ui.ctx(), crate::theme::type_scale::SMALL),
         white.gamma_multiply(0.75),
     );
 }
@@ -516,24 +495,31 @@ fn dots(ui: &mut egui::Ui, step: usize) {
 }
 
 fn title(ui: &mut egui::Ui, t: &str) {
-    ui.label(egui::RichText::new(t).size(26.0).strong());
+    ui.label(
+        egui::RichText::new(t)
+            .size(crate::theme::font_size(
+                ui.ctx(),
+                crate::theme::type_scale::DISPLAY,
+            ))
+            .strong(),
+    );
 }
 
 fn sub(ui: &mut egui::Ui, t: &str) {
     ui.add(egui::Label::new(egui::RichText::new(t).weak()).wrap(true));
 }
 
+// A picture of a wooden ruler and a sheet of wood: the colours of the real things, the same in both themes.
+const WOOD: Color32 = Color32::from_rgb(0xf6, 0xe7, 0xbd);
+const WOOD_EDGE: Color32 = Color32::from_rgb(0xbe, 0xa0, 0x5a);
+const WOOD_INK: Color32 = Color32::from_rgb(0x6f, 0x5a, 0x28);
+
 /// A ruler for the unit tiles: ticks every unit, longer every fifth (mm) or at the halves (inches).
 fn ruler(p: &egui::Painter, r: egui::Rect, inches: bool) {
     let bar = egui::Rect::from_min_size(r.min, egui::vec2(r.width(), 30.0));
-    p.rect(
-        bar,
-        3.0,
-        Color32::from_rgb(0xf6, 0xe7, 0xbd),
-        egui::Stroke::new(1.0_f32, Color32::from_rgb(0xbe, 0xa0, 0x5a)),
-    );
+    p.rect(bar, 3.0, WOOD, egui::Stroke::new(1.0_f32, WOOD_EDGE));
     let n = if inches { 8 } else { 20 };
-    let ink = Color32::from_rgb(0x6f, 0x5a, 0x28);
+    let ink = WOOD_INK;
     for k in 1..n {
         let x = bar.min.x + bar.width() * k as f32 / n as f32;
         let long = if inches { k % 4 == 0 } else { k % 5 == 0 };
@@ -582,7 +568,14 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     // (up to four to a row) and wrap onto further rows.
     let now = patiocnc_core::i18n::language();
     let mut pick: Option<&str> = None;
-    ui.label(egui::RichText::new(tr("Language")).strong().size(16.0));
+    ui.label(
+        egui::RichText::new(tr("Language"))
+            .strong()
+            .size(crate::theme::font_size(
+                ui.ctx(),
+                crate::theme::type_scale::HEADING,
+            )),
+    );
     ui.add_space(8.0);
     let langs = patiocnc_core::i18n::LANGUAGES;
     let cols = langs.len().clamp(1, 4);
@@ -606,7 +599,7 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
                         egui::pos2(r.center().x, r.min.y + 48.0),
                         egui::Align2::CENTER_TOP,
                         *name,
-                        egui::FontId::proportional(18.0),
+                        crate::theme::font(p.ctx(), crate::theme::type_scale::TITLE),
                         ink,
                     );
                 }) {
@@ -626,7 +619,10 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     ui.label(
         egui::RichText::new(tr("How do you measure?"))
             .strong()
-            .size(16.0),
+            .size(crate::theme::font_size(
+                ui.ctx(),
+                crate::theme::type_scale::HEADING,
+            )),
     );
     ui.add_space(8.0);
     let tw = (ui.available_width() - 14.0) / 2.0;
@@ -655,14 +651,14 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
                         egui::pos2(r.center().x, r.min.y + 60.0),
                         egui::Align2::CENTER_TOP,
                         name,
-                        egui::FontId::proportional(19.0),
+                        crate::theme::font(p.ctx(), crate::theme::type_scale::TITLE),
                         ink,
                     );
                     p.text(
                         egui::pos2(r.center().x, r.min.y + 90.0),
                         egui::Align2::CENTER_TOP,
                         hint,
-                        egui::FontId::proportional(13.0),
+                        crate::theme::font(p.ctx(), crate::theme::type_scale::SMALL),
                         weak,
                     );
                 },
@@ -703,7 +699,8 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
     ui.add_space(4.0);
     sub(ui, tr("Pick yours and the sizes, speeds and controller fill in. Not listed? Choose \u{201c}Other\u{201d}."));
     ui.add_space(10.0);
-    ui.add(
+    crate::theme::components::field(
+        ui,
         egui::TextEdit::singleline(&mut w.query)
             .hint_text(tr("Search: maker or model"))
             .desired_width(ui.available_width())
@@ -744,8 +741,8 @@ fn machine_step(ui: &mut egui::Ui, w: &mut Wizard) {
                     let (clicked, trect) =
                         tile_at(ui, egui::vec2(tw, 72.0), on, |p, r, ink, weak| {
                             let (f1, f2) = (
-                                egui::FontId::proportional(14.5),
-                                egui::FontId::proportional(12.5),
+                                crate::theme::font(p.ctx(), crate::theme::type_scale::BODY),
+                                crate::theme::font(p.ctx(), crate::theme::type_scale::SMALL),
                             );
                             let room = r.width() - 20.0;
                             p.text(
@@ -820,18 +817,18 @@ fn details_step(ui: &mut egui::Ui, w: &mut Wizard) {
 /// The chosen machine: its work area drawn to scale, a name to change, and the figures that matter.
 fn spec_card(ui: &mut egui::Ui, w: &mut Wizard) {
     let acc = accent(ui);
-    egui::Frame::none().fill(ui.visuals().widgets.noninteractive.weak_bg_fill).stroke(ui.visuals().widgets.noninteractive.bg_stroke).rounding(10.0).inner_margin(12.0).show(ui, |ui| {
+    egui::Frame::none().fill(ui.visuals().widgets.inactive.weak_bg_fill).stroke(ui.visuals().widgets.noninteractive.bg_stroke).rounding(crate::theme::radius::L).inner_margin(12.0).show(ui, |ui| {
         ui.horizontal(|ui| {
             // the work area, to scale in a 110 x 76 box
             let (box_rect, _) = ui.allocate_exact_size(egui::vec2(124.0, 84.0), egui::Sense::hover());
             let (mx, my) = (w.machine.x.max(1.0), w.machine.y.max(1.0));
             let k = ((box_rect.width() - 8.0) / mx as f32).min((box_rect.height() - 8.0) / my as f32);
             let r = egui::Rect::from_center_size(box_rect.center(), egui::vec2(mx as f32 * k, my as f32 * k));
-            ui.painter().rect(r, 3.0, Color32::from_rgb(0xf6, 0xe7, 0xbd), egui::Stroke::new(1.5_f32, Color32::from_rgb(0xbe, 0xa0, 0x5a)));
+            ui.painter().rect(r, 3.0, WOOD, egui::Stroke::new(1.5_f32, WOOD_EDGE));
             ui.painter().circle_filled(r.left_bottom(), 3.5, acc);
             ui.add_space(8.0);
             ui.vertical(|ui| {
-                ui.horizontal(|ui| { ui.label(tr("Name")); ui.add(egui::TextEdit::singleline(&mut w.machine.name).desired_width(ui.available_width().min(300.0))); });
+                ui.horizontal(|ui| { ui.label(tr("Name")); crate::theme::components::field(ui, egui::TextEdit::singleline(&mut w.machine.name).desired_width(ui.available_width().min(300.0))); });
                 let m = &w.machine;
                 let area = if w.inches { format!("{:.1} \u{d7} {:.1} \u{d7} {:.1} in", m.x / 25.4, m.y / 25.4, m.z / 25.4) } else { format!("{:.0} \u{d7} {:.0} \u{d7} {:.0} mm", m.x, m.y, m.z) };
                 let spindle = m.rpm_max.map_or(tr("not set").to_string(), |r| tr_f("up to {rpm} rpm", &[("rpm", &format!("{:.0}", r))]));
@@ -975,14 +972,14 @@ fn tools_step(ui: &mut egui::Ui, w: &mut Wizard) {
                         r.min + egui::vec2(0.0, 4.0),
                         egui::Align2::LEFT_TOP,
                         opts[i].0,
-                        egui::FontId::proportional(15.0),
+                        crate::theme::font(p.ctx(), crate::theme::type_scale::BODY),
                         ink,
                     );
                     p.text(
                         r.min + egui::vec2(0.0, 30.0),
                         egui::Align2::LEFT_TOP,
                         opts[i].1,
-                        egui::FontId::proportional(13.0),
+                        crate::theme::font(p.ctx(), crate::theme::type_scale::SMALL),
                         weak,
                     );
                 }) {
@@ -1012,7 +1009,7 @@ fn tools_step(ui: &mut egui::Ui, w: &mut Wizard) {
 
 fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
-    let green = Color32::from_rgb(0x2e, 0xa0, 0x59);
+    let green = crate::theme::status(ui.visuals().dark_mode).success;
     ui.painter()
         .circle_filled(rect.center(), 30.0, green.gamma_multiply(0.18));
     ui.painter().circle_filled(rect.center(), 22.0, green);
@@ -1023,7 +1020,7 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
             rect.center() + egui::vec2(-2.5, 8.0),
             rect.center() + egui::vec2(10.0, -7.0),
         ],
-        egui::Stroke::new(3.5_f32, Color32::WHITE),
+        egui::Stroke::new(3.5_f32, crate::theme::ink_on(green)),
     );
     ui.add_space(8.0);
     title(ui, tr("You're set up"));
@@ -1079,16 +1076,16 @@ fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
             let v = ui.visuals();
             ui.painter().rect(
                 rect,
-                10.0,
-                v.widgets.noninteractive.weak_bg_fill,
+                crate::theme::radius::L,
+                v.widgets.inactive.weak_bg_fill,
                 v.widgets.noninteractive.bg_stroke,
             );
             let (ink, weak) = (v.text_color(), v.weak_text_color());
             let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
             let (f1, f2, f3) = (
-                egui::FontId::proportional(12.0),
-                egui::FontId::proportional(15.5),
-                egui::FontId::proportional(12.5),
+                crate::theme::font(ui.ctx(), crate::theme::type_scale::SMALL),
+                crate::theme::font(ui.ctx(), crate::theme::type_scale::BODY),
+                crate::theme::font(ui.ctx(), crate::theme::type_scale::SMALL),
             );
             p.text(
                 rect.min + egui::vec2(12.0, 10.0),
@@ -1131,7 +1128,7 @@ fn dim(ctx: &egui::Context) {
         .interactable(false)
         .show(ctx, |ui| {
             ui.painter()
-                .rect_filled(ctx.screen_rect(), 0.0, Color32::from_black_alpha(110));
+                .rect_filled(ctx.screen_rect(), 0.0, crate::theme::tokens(ctx).scrim);
         });
 }
 
@@ -1178,11 +1175,11 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let last = app.ui.setup.step + 1 >= STEPS;
                         let label = if last { tr("  Start  ") } else { tr("  Next \u{2192}  ") };
-                        let go = egui::Button::new(egui::RichText::new(label).color(Color32::WHITE).strong()).fill(accent(ui)).min_size(egui::vec2(96.0, 28.0));
+                        let go = crate::theme::components::primary(ui, label).min_size(egui::vec2(96.0, ui.spacing().interact_size.y));
                         if ui.add(go).clicked() { if last { done = true; } else { next = true; } }
-                        if last && ui.add(egui::Button::new(tr("Start with a quick tour")).min_size(egui::vec2(72.0, 28.0))).on_hover_text(tr("Finish the setup, then a two-minute look at where things are")).clicked() { done = true; tour = true; }
-                        if last && ui.add(egui::Button::new(tr("Try a sample")).min_size(egui::vec2(72.0, 28.0))).on_hover_text(tr("Finish the setup and open a small name plate made to fit your machine. Help \u{2192} Try a sample has more samples")).clicked() { done = true; sample = true; }
-                        if app.ui.setup.step > 0 && ui.add(egui::Button::new(tr("\u{2190} Back")).min_size(egui::vec2(72.0, 28.0))).clicked() { back = true; }
+                        if last && ui.add(egui::Button::new(tr("Start with a quick tour")).min_size(egui::vec2(72.0, ui.spacing().interact_size.y))).on_hover_text(tr("Finish the setup, then a two-minute look at where things are")).clicked() { done = true; tour = true; }
+                        if last && ui.add(egui::Button::new(tr("Try a sample")).min_size(egui::vec2(72.0, ui.spacing().interact_size.y))).on_hover_text(tr("Finish the setup and open a small name plate made to fit your machine. Help \u{2192} Try a sample has more samples")).clicked() { done = true; sample = true; }
+                        if app.ui.setup.step > 0 && ui.add(egui::Button::new(tr("\u{2190} Back")).min_size(egui::vec2(72.0, ui.spacing().interact_size.y))).clicked() { back = true; }
                     });
                 });
             });

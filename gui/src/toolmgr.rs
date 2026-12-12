@@ -469,7 +469,8 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
         } else {
             56.0
         };
-        let r = ui.add(
+        let r = crate::theme::components::field(
+            ui,
             egui::TextEdit::singleline(&mut app.libs.tool_query)
                 .hint_text(tr("Search tools (name, type, size)"))
                 .desired_width(ui.available_width() - clear_w - 6.0),
@@ -581,16 +582,20 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                                 let sel = t.id == app.libs.tool_sel;
                                 let vis = ui.visuals().clone();
                                 if sel {
-                                    ui.painter().rect_filled(rect, 6.0, vis.selection.bg_fill);
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        crate::theme::radius::M,
+                                        vis.selection.bg_fill,
+                                    );
                                 } else if resp.hovered() {
                                     ui.painter().rect_filled(
                                         rect,
-                                        6.0,
+                                        crate::theme::radius::M,
                                         vis.widgets.hovered.bg_fill,
                                     );
                                 }
                                 let col = if sel {
-                                    Color32::WHITE
+                                    vis.selection.stroke.color
                                 } else {
                                     vis.text_color()
                                 };
@@ -610,7 +615,7 @@ fn tool_list(ui: &mut Ui, app: &mut App, h: f32) {
                                     },
                                     (t.arc / (t.dia / 2.0).max(1e-6), t.concave),
                                     if sel {
-                                        Color32::WHITE
+                                        vis.selection.stroke.color
                                     } else {
                                         vis.text_color()
                                     },
@@ -960,7 +965,8 @@ fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct
                 act = Some(LibAct::New);
             }
             ui.add_space(6.0);
-            let r = ui.add(
+            let r = crate::theme::components::field(
+                ui,
                 egui::TextEdit::singleline(&mut libs.lib_name_buf)
                     .desired_width(180.0)
                     .hint_text(tr("Library name")),
@@ -1006,7 +1012,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             let gap = (aw - 2.0 * (lw + fw) - 4.0 * sp).max(8.0); // space between the two column pairs
             egui::Grid::new("tool_form_top").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                 rlabel(ui, lw, tr("Name"));
-                changed |= ui.add(egui::TextEdit::singleline(&mut t.name).desired_width(aw - lw - sp).char_limit(60)).changed(); ui.end_row();
+                changed |= crate::theme::components::field(ui, egui::TextEdit::singleline(&mut t.name).desired_width(aw - lw - sp).char_limit(60)).changed(); ui.end_row();
             });
             ui.add_space(2.0);
             // two columns of label + field pairs
@@ -1144,7 +1150,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
                         let (txt, col) = match load_level(&t) {
                             Some(Load::Light) => (tr("light: the cutter may rub and heat up"), crate::msg::colour(crate::app::Level::Warning, dark)),
                             Some(Load::Heavy) => (tr("heavy: risk of a rough cut or a broken bit"), crate::msg::colour(crate::app::Level::Error, dark)),
-                            _ => (tr("in the usual range"), if dark { Color32::from_rgb(0x8f, 0xd1, 0x8a) } else { Color32::from_rgb(0x2a, 0x8a, 0x3e) }),
+                            _ => (tr("in the usual range"), crate::theme::status(dark).success),
                         };
                         // the help sits on both texts: a row that holds them would not get the pointer, the texts do
                         let help = tr_f("Feed / (spindle speed x flutes). A usual range for wood and plastics at this size is {lo} to {hi} {unit}/tooth; adjust it for your material and machine.", &[("lo", &format!("{:.4}", lo / per)), ("hi", &format!("{:.4}", hi / per)), ("unit", &unit_len)]);
@@ -1187,7 +1193,7 @@ fn tool_form(ui: &mut Ui, app: &mut App) {
             }
             egui::Grid::new("tool_form_notes").num_columns(2).spacing([sp, 8.0]).show(ui, |ui| {
                 rlabel(ui, lw, tr("Notes"));
-                changed |= ui.add(egui::TextEdit::multiline(&mut t.notes).desired_rows(3).desired_width(aw - lw - sp)).changed(); ui.end_row();
+                changed |= crate::theme::components::field(ui, egui::TextEdit::multiline(&mut t.notes).desired_rows(3).desired_width(aw - lw - sp)).changed(); ui.end_row();
             });
         });
     });

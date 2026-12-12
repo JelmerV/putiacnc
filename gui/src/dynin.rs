@@ -375,7 +375,8 @@ pub fn drive(
                             for (k, lab) in labels.iter().enumerate() {
                                 ui.label(patiocnc_core::i18n::tr_dyn(lab)); // the words are texts of other windows too
                                 let id = egui::Id::new(("dynin_field", k));
-                                let r = ui.add(
+                                let r = crate::theme::components::field(
+                                    ui,
                                     egui::TextEdit::singleline(&mut d.vals[k])
                                         .id(id)
                                         .desired_width(64.0),

@@ -73,8 +73,11 @@ pub(super) fn spin_arrows(ui: &mut Ui, v: &mut f64, lo: f64, hi: f64) -> bool {
         let resp = ui.interact(r, ui.id().with(("spin", k)), egui::Sense::click());
         let enabled = if up { *v < hi } else { *v > lo };
         if resp.hovered() && enabled {
-            ui.painter()
-                .rect_filled(r.shrink(1.0), 3.0, ui.visuals().widgets.hovered.bg_fill);
+            ui.painter().rect_filled(
+                r.shrink(1.0),
+                crate::theme::radius::S,
+                ui.visuals().widgets.hovered.bg_fill,
+            );
         }
         let col = if enabled {
             ui.visuals().text_color()
@@ -328,11 +331,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
             }
             // the `Export` tab has what the program will do; the `G-code` tab its lines
             if let (ExportTab::Export, Some((_, rows))) = (tab, &app.tp.state.summary) {
-                let warn_col = if ui.visuals().dark_mode {
-                    Color32::from_rgb(0xf8, 0xe4, 0x5c)
-                } else {
-                    Color32::from_rgb(0xb5, 0x83, 0x00)
-                };
+                let warn_col = crate::theme::status(ui.visuals().dark_mode).attention;
                 // on a short window the summary scrolls, so the G-code list and the buttons below it always keep their room
                 let cap = (ui.available_height() - 60.0).max(90.0);
                 egui::ScrollArea::vertical()
@@ -452,7 +451,7 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
                             let g = ui.painter().layout_no_wrap(o.lines[i].clone(), egui::TextStyle::Monospace.resolve(ui.style()), col);
                             let w = g.size().x.max(ui.available_width());
                             let (r, resp) = ui.allocate_exact_size(egui::vec2(w, row_h), egui::Sense::click());
-                            if cur.as_ref().is_some_and(|c| c.contains(&i)) { ui.painter().rect_filled(r, 2.0, hi); } else if resp.hovered() { ui.painter().rect_filled(r, 2.0, hover); }
+                            if cur.as_ref().is_some_and(|c| c.contains(&i)) { ui.painter().rect_filled(r, crate::theme::radius::S, hi); } else if resp.hovered() { ui.painter().rect_filled(r, crate::theme::radius::S, hover); }
                             ui.painter().galley(r.min, g, col);
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { clicked = Some(i); }
                         }
@@ -510,7 +509,8 @@ pub(super) fn notes_panel(ui: &mut Ui, doc: &mut crate::app::Document) -> bool {
         .auto_shrink([false, false])
         .max_height(ui.available_height())
         .show(ui, |ui| {
-            ui.add(
+            crate::theme::components::field(
+                ui,
                 egui::TextEdit::multiline(&mut notes)
                     .desired_width(f32::INFINITY)
                     .desired_rows(rows)
@@ -563,7 +563,7 @@ pub(super) fn xy_picker(ui: &mut Ui, val: &mut String) -> bool {
     let p = ui.painter();
     p.rect(
         sq,
-        3.0,
+        crate::theme::radius::S,
         vis.extreme_bg_color,
         egui::Stroke::new(1.5_f32, vis.widgets.inactive.fg_stroke.color),
     );
@@ -594,7 +594,8 @@ pub(super) fn xy_picker(ui: &mut Ui, val: &mut String) -> bool {
         let sel = *val == k;
         if sel {
             p.circle_filled(q, 6.5, accent);
-            p.circle_stroke(q, 6.5, egui::Stroke::new(1.5_f32, Color32::WHITE));
+            let ring = vis.selection.stroke.color;
+            p.circle_stroke(q, 6.5, egui::Stroke::new(1.5_f32, ring));
         } else {
             let hot = near == Some(k);
             p.circle(
@@ -744,17 +745,23 @@ pub fn clamp_bar(ui: &mut Ui, tp: &crate::app::Toolpaths, chrome: &mut crate::ap
 }
 
 pub(super) fn icon_close(ui: &mut Ui) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
+    let (r, resp) = ui.allocate_exact_size(
+        egui::Vec2::splat(crate::theme::button::SMALL),
+        egui::Sense::click(),
+    );
     if resp.hovered() {
-        ui.painter()
-            .rect_filled(r, 5.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        ui.painter().rect_filled(
+            r,
+            crate::theme::radius::M,
+            ui.visuals().widgets.hovered.weak_bg_fill,
+        );
     }
     paint_icon(
         ui.painter(),
         Icon::Close,
         r.center(),
         ui.visuals().text_color(),
-        0.55,
+        crate::theme::icon::SMALL,
     );
     resp.on_hover_text(tr("Dismiss"))
 }
@@ -835,7 +842,10 @@ impl App {
 impl ExportOps {
     fn show(&mut self, ui: &mut Ui) {
         if self.rows.is_empty() {
-            ui.weak(tr("No operations yet: add them in Operations."));
+            crate::theme::components::empty_state(
+                ui,
+                tr("No operations yet: add them in Operations."),
+            );
             return;
         }
         for (id, name, tool, min, off, solo) in &self.rows {
@@ -931,11 +941,7 @@ impl ExportChecks {
             return;
         }
         if self.rows.is_empty() {
-            let green = if ui.visuals().dark_mode {
-                Color32::from_rgb(0x8f, 0xd1, 0x7f)
-            } else {
-                Color32::from_rgb(0x2e, 0x7d, 0x32)
-            };
+            let green = crate::theme::status(ui.visuals().dark_mode).success;
             ui.label(
                 egui::RichText::new(tr(
                     "✔ No warnings: nothing too deep, outside the machine or in a clamp's way.",

@@ -118,13 +118,16 @@ variables below, and can be repeated. The same variables work when you start the
 | `PATIOCNC_CONFIG_DIR` | Where preferences and libraries are read and written. `shot.sh` uses a throwaway folder; set it in the environment (not with `-e`) to start from a prepared one, e.g. with `machines/tx35` copied from `examples/machines/tx35` (a folder of its own per picture: the app saves its preferences there, the right panel's tab included). |
 | `PATIOCNC_WIN=WxH` | Window size (the smallest allowed is about 1354 wide). |
 | `PATIOCNC_THEME=light\|dark` | Overrides the desktop theme. |
+| `PATIOCNC_COLOURS=patiocnc\|desktop`, `PATIOCNC_FONTS=bundled\|desktop` | Overrides Preferences → Colours and *Use desktop fonts* (the PatioCNC palette or the desktop's accent on grey; Inter and IBM Plex Mono or the desktop's fonts). |
+| `PATIOCNC_COMPONENT_GALLERY=1` | Covers the window with the component gallery (`gui/src/gallery.rs`, development only): every shared control in each state, the type and colour roles and the semantic variants, in the current theme. |
+| `PATIOCNC_FONT_SIZE=px` | Overrides the desktop's UI font size, in logical pixels (the default is 14.7; try 18 or 22 for large text). |
 | `PATIOCNC_LANG=code` | Overrides the UI language (`en`, `it`, `pseudo`, …). |
 | `PATIOCNC_UNITS=in\|mm`, `PATIOCNC_FRACTIONS=1\|0` | Overrides display units and fractional inches. |
 | `PATIOCNC_STEP=design\|operations\|export` | The step of the workflow (`export` shows the 3D preview). `PATIOCNC_OPS_SPLIT` opens `Operations` with the 2D + 3D split. |
 | `PATIOCNC_PLAY=0..1` (or `-n`: at the n-th stop for the operator), `PATIOCNC_SPEED=n`, `PATIOCNC_T_FILE=path` | Playback position, speed index, or a file whose number sets the time. |
 | `PATIOCNC_PART=n`, `PATIOCNC_GCODE_PART=n` | The 3D view or the G-code tab shows plug piece n (1 = the first; 0 = the main stock). |
 | `PATIOCNC_ZOOM=f` | Scales the 3D camera distance. |
-| `PATIOCNC_HIDE=left,right,machine,toolpaths` | Hides the side panels, the machine area outline, or the toolpath lines (any mix). |
+| `PATIOCNC_HIDE=left,right,machine,toolpaths,step` | Hides the side panels, the machine area outline, the toolpath lines, or the highlight of the step the 3D preview is at (any mix). |
 | `PATIOCNC_OBJ_QUERY=text` | Sets the initial search query in the Objects panel. |
 | `PATIOCNC_SELECT=1,4,7` / `PATIOCNC_SELECT_ALL` / `PATIOCNC_SELECT_ONE` | Selects shapes by index (no expansion to their group), all shapes, or only shape 0. |
 | `PATIOCNC_EDIT_PART=1` | Opens the first placed Part instance in the Part editor (Design): the edit bar, the Part's shapes and the rest of the drawing dimmed. |

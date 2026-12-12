@@ -69,7 +69,7 @@ This project was made for your machine and tools: a plate of {pw} x {ph} on a pi
 Operations
 1. Profile (outside): cuts the plate out, all the way through, leaving 4 small holding tabs so it stays in place.
 2. Pocket: a shallow recess in the plate.
-3. Online: engraves \"PutiaCNC\" into the floor of the recess, along the lines of the letters.
+3. Online: engraves \"PatioCNC\" into the floor of the recess, along the lines of the letters.
 
 Look around
 - The 2D + 3D view shows the stock being cut as the preview plays; use the Play button at the bottom.
@@ -120,7 +120,7 @@ Before cutting for real
             .push(shapes::new_rect([px0, py0], [px1, py1], 0.0, 2));
     }
     // the lettering: as large as the recess allows, centred
-    let text = "PutiaCNC";
+    let text = "PatioCNC";
     let probe = line_text_loops(
         "futural",
         text,
@@ -248,14 +248,14 @@ pub fn fill_oval(d: &mut ProjectData) -> Result<(), String> {
 An oval plate on a piece of stock {w} x {h} x {t} mm. The lettering is stored as outlines, so it looks the same on every computer.
 
 Operations
-1. V-carve: \"PutiaCNC\" in the middle, with the {v}.
-2. V-carve: \"toolpath studio\" along the top of the oval and \"free open source software\" along the bottom, with the {f}.
+1. V-carve: \"PatioCNC\" in the middle, with the {v}.
+2. V-carve: \"design and CAM\" along the top of the oval and \"free open source software\" along the bottom, with the {f}.
 3. On the line: a fine border engraved inside the edge of the oval, with the {f}.
 4. Profile (outside): cuts the oval out with the {c}, leaving 4 small holding tabs.
 
 Look around
 - The 3D preview shows the stock being cut; use the Play button at the bottom.
-- The two lines of small text follow the oval: select one and press \"Edit text\" in the Text card of the left panel to change the words (the font it was made with may be missing from your computer: then pick another).
+- The two lines of small text follow the oval: select one and press \"Edit text\" in the Text card of the left panel to change the words (it is set in Inter; when Inter is not on your computer, pick another font).
 - Change the depth of the V-carve and see how wide the letters become.
 
 Before cutting for real

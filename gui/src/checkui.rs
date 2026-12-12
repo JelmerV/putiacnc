@@ -280,7 +280,7 @@ pub fn export_gate(ctx: &egui::Context, app: &mut App) {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new(tr("Export anyway")).fill(ui.visuals().selection.bg_fill)).clicked() { go = true; }
+                if ui.add(crate::theme::components::primary(ui, tr("Export anyway"))).clicked() { go = true; }
                 if ui.button(tr("Review warnings")).clicked() { review = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
             });

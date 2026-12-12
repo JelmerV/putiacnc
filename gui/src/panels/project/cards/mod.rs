@@ -97,13 +97,13 @@ pub(super) fn show_card_body(
 
     ui.horizontal(|ui| {
         ui.label(tr("Name"));
-        changed |= ui
-            .add(
-                egui::TextEdit::singleline(&mut o.name)
-                    .hint_text(tr("Operation name"))
-                    .desired_width(ui.available_width() - 4.0),
-            )
-            .changed();
+        changed |= crate::theme::components::field(
+            ui,
+            egui::TextEdit::singleline(&mut o.name)
+                .hint_text(tr("Operation name"))
+                .desired_width(ui.available_width() - 4.0),
+        )
+        .changed();
     });
     // made from a preset: whether it still matches, and the ways back
     if !matches!(pstatus, patiocnc_core::op_presets::Status::None) {
@@ -152,7 +152,7 @@ pub(super) fn show_card_body(
                             ui.menu_button(tr("Cut whole layers"), |ui| {
                                 for (lid, name) in layer_names {
                                     let mut on = p.layers.contains(lid);
-                                    if ui.checkbox(&mut on, name.as_str()).on_hover_text(tr("Cut every shape on this layer, also the ones drawn on it later")).changed() {
+                                    if crate::theme::components::field(ui, egui::Checkbox::new(&mut on, name.as_str())).on_hover_text(tr("Cut every shape on this layer, also the ones drawn on it later")).changed() {
                                         if on { p.layers.push(*lid); p.layers.sort_unstable(); } else { p.layers.retain(|x| x != lid); }
                                         changed = true;
                                     }

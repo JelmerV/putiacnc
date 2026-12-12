@@ -19,8 +19,8 @@ cp "packaging/$ID.desktop" "$A/usr/share/applications/$ID.desktop"
 mkdir -p "$A/usr/share/metainfo" && cp "packaging/$ID.metainfo.xml" "$A/usr/share/metainfo/$ID.appdata.xml"
 mkdir -p "$A/usr/share/mime/packages"
 cp packaging/patiocnc-project.xml "$A/usr/share/mime/packages/"
-cp assets/icons/putiacnc-256.png "$A/$ID.png"
-cp assets/icons/putiacnc-256.png "$A/usr/share/icons/hicolor/256x256/apps/$ID.png"
+cp assets/icons/patiocnc-256.png "$A/$ID.png"
+cp assets/icons/patiocnc-256.png "$A/usr/share/icons/hicolor/256x256/apps/$ID.png"
 # The windowing libraries the program loads at run time (winit opens them with dlopen, so ldd does not list them).
 # Bundled so that the AppImage starts on a system that lacks them; a few are on every desktop, these often are not.
 mkdir -p "$A/usr/lib"
