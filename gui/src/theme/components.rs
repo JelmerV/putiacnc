@@ -91,6 +91,16 @@ pub fn badge(ui: &mut Ui, text: &str, tone: Tone) -> egui::Response {
         .response
 }
 
+/// `t` of the way from `base` to `over` (opaque colours): a surface lightly tinted with the accent, for a selected card.
+pub fn tint(base: Color32, over: Color32, t: f32) -> Color32 {
+    let m = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+    Color32::from_rgb(
+        m(base.r(), over.r()),
+        m(base.g(), over.g()),
+        m(base.b(), over.b()),
+    )
+}
+
 /// The frame of a bar floating over the drawing (the tool palette, the selection bar, the zoom card): the raised surface with a
 /// close, light shadow and no outline, so the bars weigh less than the drawing under them. *Colours: Desktop* keeps egui's
 /// popup frame.
