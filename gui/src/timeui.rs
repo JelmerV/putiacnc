@@ -45,11 +45,11 @@ pub fn window(
                         ui.painter().with_clip_rect(r).galley(egui::pos2(r.min.x, r.center().y - g.size().y / 2.0), g, ui.visuals().text_color());
                     });
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(bar_w, 14.0), Sense::hover());
-                    ui.painter().rect_filled(r, 3.0, ui.visuals().faint_bg_color);
+                    ui.painter().rect_filled(r, crate::theme::radius::S, ui.visuals().faint_bg_color);
                     let (wc, wt) = ((cut / widest) as f32 * bar_w, (travel / widest) as f32 * bar_w);
                     let mid = egui::pos2(r.min.x + wc, r.min.y);
-                    if wc > 0.0 { ui.painter().rect_filled(egui::Rect::from_min_max(r.min, egui::pos2(mid.x, r.max.y)), 3.0, dot); }
-                    if wt > 0.0 { ui.painter().rect_filled(egui::Rect::from_min_max(mid, egui::pos2((mid.x + wt).min(r.max.x), r.max.y)), 3.0, dot.gamma_multiply(0.45)); }
+                    if wc > 0.0 { ui.painter().rect_filled(egui::Rect::from_min_max(r.min, egui::pos2(mid.x, r.max.y)), crate::theme::radius::S, dot); }
+                    if wt > 0.0 { ui.painter().rect_filled(egui::Rect::from_min_max(mid, egui::pos2((mid.x + wt).min(r.max.x), r.max.y)), crate::theme::radius::S, dot.gamma_multiply(0.45)); }
                     resp.on_hover_text(tip);
                     ui.add_sized([time_w, 20.0], egui::Label::new(egui::RichText::new(fmt_time(cut + travel)).monospace()));
                     ui.allocate_ui_with_layout(Vec2::new(pct_w, 20.0), egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(egui::RichText::new(pct(cut + travel)).color(weak)));
@@ -61,7 +61,7 @@ pub fn window(
                     row(ui, crate::theme::op_color(i, dark), format!("{} · {}", i + 1, kind), o.cut, o.travel, &tip);
                 }
                 if t.waits > 0.0 {
-                    row(ui, Color32::from_gray(if dark { 150 } else { 120 }), tr("Waiting for the spindle").into(), t.waits, 0.0, tr("The program waits after the spindle starts or changes speed (machine settings: Spindle wait)"));
+                    row(ui, ui.visuals().weak_text_color(), tr("Waiting for the spindle").into(), t.waits, 0.0, tr("The program waits after the spindle starts or changes speed (machine settings: Spindle wait)"));
                 }
                 // the total in the same columns, so the times line up
                 ui.label(egui::RichText::new(tr("Total")).strong());

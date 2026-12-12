@@ -9,6 +9,12 @@
 > brand palette and bundled fonts to the app. The brand assets (logos, palette, type) are in [`assets/brand/`](../../../assets/brand/README.md).
 > The inventory below was refreshed at `a3e2835`; surfaces added since `fd73fbe` (Flatpak, MSI, setup backup, CI scripts) are
 > marked *(new at a3e2835)*.
+>
+> **Phase 5 changed this spec too (11 Dec 2026).** The maintainer revised **D4** to an explicit palette (Carbon, Petrol, Jade,
+> Mist, Canvas) that supersedes the colours read from the reference sheets, set the brand direction and product language
+> ([Phase 5](#phase-5-visual-branding-icon-banners-and-screenshots)), prepared the repository description for phase 6, and
+> extended **phase 7** from a colour and font swap into an application styling system
+> ([Phase 7](#phase-7-app-theme-and-fonts-new-in-phase-0-d6d7)).
 
 ## Summary
 
@@ -163,7 +169,7 @@ follow it and win where they differ.
 | **D1** | Name | **PatioCNC** (`patiocnc`, `patio-gcode`, `patio-i18n`, `.patio`, `.patiomachine`, `.patiobackup`) | As the identity map. |
 | **D2** | Upstream / legacy files | **Import, by a direct single-step translation to the current format at load; save only ever writes the current format.** Not the strict cutover. | Phase 2 adds the compat rules (below); `AGENTS.md` "No legacy readers" gets one named exception in the same commit. |
 | **D3** | Scope | **Full rename** (crates, binaries, `PATIOCNC_*`, formats, UI, packaging, repo) | As written. No aliases for old binaries or env vars. |
-| **D4** | Palette | **The brand guidelines sheet** (Deep Machine Green `#163F35`, Petrol `#1F5A4E`, Jade `#58B79B`, Warm Light `#F4F2EC`, Slate `#6E7875`); the overview sheet's palette is not used | Phase 5 and 7; recorded in [`assets/brand/README.md`](../../../assets/brand/README.md). |
+| **D4** | Palette | **Revised 11 Dec 2026 (phase 5):** Carbon `#182321`, Petrol `#205C4E`, Jade `#45B892`, Mist `#DCE7E3`, Canvas `#F6F8F7`, explicitly approved by the maintainer. Petrol and Jade are identifying accents; Carbon, Canvas and neutrals derived from them carry the app and the website; Jade is never small text on a light surface. The reference sheets are illustrative, not a source of exact colours. *(Phase 0 had locked the guidelines sheet's Deep Machine Green `#163F35`, Petrol `#1F5A4E`, Jade `#58B79B`, Warm Light `#F4F2EC`, Slate `#6E7875`; no longer used.)* | Phase 5 and 7; recorded, with contrast ratios, in [`assets/brand/README.md`](../../../assets/brand/README.md) and as tokens in [`assets/brand/patiocnc.css`](../../../assets/brand/patiocnc.css). |
 | **D5** | The old config folder | **Silent automatic import on first start**: when the PatioCNC folder does not exist and the PutiaCNC one does, read it, translate it, write the new folder, show a one-time banner naming the source. The old folder is never changed. | Phase 2 (core function + GUI start-up hook + banner). |
 | **D6** | App colours | **Brand palette by default**; Preferences → Appearance gets *Accent colour: PatioCNC / Desktop* (Desktop = today's behaviour) | Phase 7. |
 | **D7** | App fonts | **Bundle Inter (UI) and IBM Plex Mono (G-code, numbers), used by default**; Preferences → *Use desktop fonts* restores today's `fc-match` path; egui's fonts stay as glyph fallback | Phase 7. |
@@ -316,7 +322,7 @@ paths, strings, or env vars and must stay green at every phase:
 | [`gui/src/recovery.rs`](../../../gui/src/recovery.rs) | `"patio-recovery-v1"`, `.patio-recovery` extension & unit tests |
 | [`src/toolpath/cache.rs`](../../../src/toolpath/cache.rs) | `PATIOCNC_NO_CACHE` |
 | [`gui/src/scenes.rs`](../../../gui/src/scenes.rs) | All `PUTIACNC_*` → `PATIOCNC_*` and `extract_patiocnc_vars` parity test against `docs/testing.md` |
-| [`gui/src/text.rs`](../../../gui/src/text.rs), [`gui/src/theme.rs`](../../../gui/src/theme.rs), [`gui/src/update.rs`](../../../gui/src/update.rs), [`gui/src/view3d.rs`](../../../gui/src/view3d.rs), [`gui/src/wmstate.rs`](../../../gui/src/wmstate.rs), [`gui/src/prefwin.rs`](../../../gui/src/prefwin.rs), [`gui/src/histui.rs`](../../../gui/src/histui.rs), [`gui/src/panels/bottom.rs`](../../../gui/src/panels/bottom.rs), [`gui/src/canvas/palette.rs`](../../../gui/src/canvas/palette.rs), [`gui/src/app/generate.rs`](../../../gui/src/app/generate.rs), [`gui/src/audit.rs`](../../../gui/src/audit.rs) | Non-`scenes.rs` `PUTIACNC_*` env vars (`EDIT_SIZE`, `FONT_LIST`, `THEME`, `UPDATE_URL`, `T_FILE`, `ZOOM`, `NO_WMSTATE`, `PSEUDO`, `HISTORY_HOVER`, `DROPUP`, `SUBMENU`, `STALE_DEMO`, `CHECK_SHOW`, `CARDS_LANG`, `CONFIG_DIR`) |
+| [`gui/src/text.rs`](../../../gui/src/text.rs), [`gui/src/theme.rs`](../../../gui/src/theme/mod.rs), [`gui/src/update.rs`](../../../gui/src/update.rs), [`gui/src/view3d.rs`](../../../gui/src/view3d.rs), [`gui/src/wmstate.rs`](../../../gui/src/wmstate.rs), [`gui/src/prefwin.rs`](../../../gui/src/prefwin.rs), [`gui/src/histui.rs`](../../../gui/src/histui.rs), [`gui/src/panels/bottom.rs`](../../../gui/src/panels/bottom.rs), [`gui/src/canvas/palette.rs`](../../../gui/src/canvas/palette.rs), [`gui/src/app/generate.rs`](../../../gui/src/app/generate.rs), [`gui/src/audit.rs`](../../../gui/src/audit.rs) | Non-`scenes.rs` `PUTIACNC_*` env vars (`EDIT_SIZE`, `FONT_LIST`, `THEME`, `UPDATE_URL`, `T_FILE`, `ZOOM`, `NO_WMSTATE`, `PSEUDO`, `HISTORY_HOVER`, `DROPUP`, `SUBMENU`, `STALE_DEMO`, `CHECK_SHOW`, `CARDS_LANG`, `CONFIG_DIR`) |
 | [`tests/checks_samples.rs`](../../../tests/checks_samples.rs), [`tests/draw.rs`](../../../tests/draw.rs), [`tests/relief.rs`](../../../tests/relief.rs) | `PATIO_SAMPLES`, `PATIO_DUMP`, `PATIO_STL` |
 | [`scripts/shot.sh`](../../../scripts/shot.sh), [`scripts/shot-sweep.py`](../../../scripts/shot-sweep.py) | Binary path `patiocnc`, all `PATIOCNC_*` env vars, `@tx35.patiomachine` |
 | [`docs/testing.md`](../../../docs/testing.md) | All `PATIOCNC_*` env vars and CLI/script invocations (must stay in lockstep with `gui/src/scenes.rs`) |
@@ -375,9 +381,10 @@ paths, strings, or env vars and must stay green at every phase:
 | `assets/icons/putiacnc-{16,24,32,48,64,128,256,512}.png` → `assets/icons/patiocnc-*.png` | Exported crisp PNGs from `assets/patiocnc.svg` |
 | `assets/putiacnc.ico` → `assets/patiocnc.ico` | Multi-size Windows icon generated from the PNG set |
 | [`gui/src/main.rs`](../../../gui/src/main.rs), [`gui/src/about.rs`](../../../gui/src/about.rs), [`gui/build.rs`](../../../gui/build.rs), [`packaging/build-appimage.sh`](../../../packaging/build-appimage.sh), [`packaging/build-dmg.sh`](../../../packaging/build-dmg.sh), [`packaging/install.sh`](../../../packaging/install.sh) | Point all `include_bytes!` and packaging icon paths to `assets/patiocnc.*` / `assets/icons/patiocnc-*.png` |
-| `docs/site/{banner-light.png,banner-dark.png,favicon.ico,favicon-48.png,icon-192.png,apple-touch-icon.png,social-preview.png}` | Regenerated from `assets/brand/patiocnc-logo.svg` (light), `patiocnc-logo-reversed.svg` on Deep Machine Green (dark, social preview) and `patiocnc-icon.svg` (favicons) |
+| `docs/site/{banner-light.png,banner-dark.png,favicon.ico,favicon-48.png,icon-192.png,apple-touch-icon.png,social-preview.png}` | Regenerated from `assets/brand/` by `tools/export_rasters.py`: transparent banners with the light and reversed lockups (`patiocnc-banner-{light,dark}.svg`), favicons from the hinted icons, a full-bleed apple-touch icon, and the social preview on Carbon (`patiocnc-social-preview.svg`) |
 | `docs/site/*.html` styles | Use the tokens of [`assets/brand/patiocnc.css`](../../../assets/brand/patiocnc.css) (copy or link; `docs/site/` is what Pages publishes, so a copy at `docs/site/patiocnc.css` with a note naming the source) |
-| `docs/site/{screenshot-2d.png,screenshot-3d.png}` & `docs/screenshot-projects/sign-{mm,in}.project.json` | Update sample sign text in screenshot projects to `"PatioCNC"` and recapture screenshots (via `screenshots.yml` or `scripts/shot.sh`); recapture `demo.mp4` / `demo-poster.jpg` if they show the old wordmark |
+| `docs/site/{screenshot-2d.png,screenshot-3d.png}` & `docs/screenshot-projects/sign-{mm,in}.project.json` | Update sample sign text in screenshot projects to `"PatioCNC"` and recapture screenshots (via `screenshots.yml` or `scripts/shot.sh`); recapture `demo.mp4` / `demo-poster.jpg` if they show the old wordmark. **Deferred to after phase 7** (decided in phase 5): see [Phase 5](#phase-5-visual-branding-icon-banners-and-screenshots), "Deferred" |
+| `README.md`, `docs/site/index.html`, `packaging/*.metainfo.xml`, `*.desktop`, `windows/patiocnc.wxs` *(added in phase 5)* | Product language: PatioCNC introduced as a product of its own; fork comparison moved to *Project origins* |
 
 ### 6. GitHub cutover & final audit (Phase 6)
 
@@ -391,11 +398,14 @@ paths, strings, or env vars and must stay green at every phase:
 
 | Path | Changes |
 |---|---|
-| [`gui/src/theme.rs`](../../../gui/src/theme.rs) | A brand palette (`Brand` consts from D4) and the light/dark surfaces derived from it (light: Warm Light window, white view, Slate borders; dark: Deep Machine Green family); `Theme.accent` = Jade (dark) / Petrol (light) unless *Accent colour: Desktop*; `apply_fonts` puts bundled Inter / IBM Plex Mono first unless *Use desktop fonts* |
+| [`gui/src/theme.rs`](../../../gui/src/theme/mod.rs) | The palette (D4, revised in phase 5) and the semantic and component tokens derived from it (light: Canvas window, white raised surfaces, Mist hairlines; dark: Carbon window and lighter raised surfaces); `accent` = Petrol (light) / Jade (dark) unless *Accent colour: Desktop*; `apply_fonts` puts bundled Inter / IBM Plex Mono first unless *Use desktop fonts*. Phase 5 extended this row into the styling system of [Phase 7](#phase-7-app-theme-and-fonts-new-in-phase-0-d6d7) |
 | `gui/assets/fonts/` (or `assets/fonts/`) + licence | Inter (Regular, Medium, Semibold) and IBM Plex Mono (Regular) static TTFs, `include_bytes!`; `OFL.txt` for each; `about.hbs`/`THIRD-PARTY-LICENSES.txt` and the About window list them |
 | [`gui/src/prefs.rs`](../../../gui/src/prefs.rs), [`gui/src/prefwin.rs`](../../../gui/src/prefwin.rs) | Two settings: `accent: "brand" \| "desktop"` (default `brand`), `desktop_fonts: bool` (default `false`); both `#[serde(default)]` |
 | [`gui/src/csd.rs`](../../../gui/src/csd.rs), [`gui/src/about.rs`](../../../gui/src/about.rs), [`gui/src/setup.rs`](../../../gui/src/setup.rs) | Header bar / About / Setup welcome use the mark and wordmark (`assets/brand/`), rasterized once at start-up or shipped as PNG |
 | Op colours, materials, canvas | Unchanged unless a colour clashes with Jade/Petrol selection (check shape-selected vs op colour 0 in both modes) |
+| *(added in phase 5)* `gui/src/theme.rs` → `gui/src/theme/` (`mod.rs`, `tokens.rs`, `palette.rs`, `fonts.rs`, `viewport.rs`, `style.rs`) | One styling system: brand palette, semantic tokens, component tokens, spacing/radius/stroke scales and type roles, applied once by `apply_style` (see [Phase 7](#phase-7-app-theme-and-fonts-new-in-phase-0-d6d7)) |
+| *(added in phase 5)* `gui/src/widgets.rs`, `panels/`, `csd.rs`, `msg.rs`, `setup.rs`, `canvas/render.rs`, `view3d.rs` and the other files with literal colours | Literal `Color32::from_rgb`/`from_gray` values replaced by tokens (≈100 today, in 15 files), except functional viewport colours, which move into `theme::viewport` |
+| *(added in phase 5)* `gui/src/about.rs`, `locales/` | About's tagline says "Design and CAM software for CNC routers. From design to machining." (today: "A CNC toolpath studio for GRBL and Mach3 / LinuxCNC machines."); fork line kept |
 
 ## Phases in detail
 
@@ -584,7 +594,29 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
 
 ### Phase 5: Visual branding (icon, banners and screenshots)
 
-**Goal:** Give PatioCNC a distinct icon, banners, favicons, and refreshed screenshots so it is visually unmistakable from upstream PutiaCNC.
+**Goal:** Give PatioCNC a distinct icon, banners, favicons and social preview, and the product language of a project in its own
+right, so it is visually and verbally unmistakable from upstream PutiaCNC.
+
+**Maintainer direction (11 Dec 2026), binding for this phase and phase 7:**
+
+- **Brand direction.** Modern, professional, approachable design and CAM software for CNC routers, in the company of
+  contemporary creative and engineering software, not a woodworking business, an equipment maker or a hobby toolkit. Principles:
+  precision, clarity, consistency, approachable professional capability. Tagline: **From design to machining**.
+- **Logo.** Keep the approved geometric P (sharp outer chamfers, separate accent triangle, one routed-pocket fillet radius inside)
+  and the single-source, reproducible vector generator. Review optical alignment, clear space, wordmark proportions and
+  small-icon legibility; refine only where needed, no redesign. No badges, gradients in the core logo, textures, dashed toolpaths,
+  crossed tools or vintage styling.
+- **Palette.** D4 revised (above). Validate contrast; darker derived colours for text where needed.
+- **Typography.** Manrope Semibold for brand and marketing headings; the outlined Manrope wordmark keeps its approved weight
+  (ExtraBold); Inter Regular, Medium and Semibold for UI and documentation; IBM Plex Mono for G-code, coordinates and numbers.
+  Font licences (OFL 1.1) preserved.
+- **Product language.** The README and website introduce PatioCNC with the maintainer's text (*"PatioCNC is a modern,
+  open-source design and CAM application for CNC routers. …"*), describe only what exists, keep future goals apart, organise the
+  overview around design, toolpaths, simulation, manufacturing and extensibility, and move the fork comparison out of the
+  introduction while keeping the origins, upstream attribution and GPL licensing.
+- **Repository description for phase 6:** "Modern, open-source design and CAM software for CNC routers. Built with Rust — from
+  design to machining."
+- **Out of scope:** goldens, CAM behaviour, file compatibility, architecture, workspaces and the interaction model.
 
 **Files to change:** Every row in [Subsystem 5](#5-visual-branding-phase-5).
 
@@ -592,12 +624,34 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
 1. Copy `assets/brand/patiocnc-icon.svg` to `assets/patiocnc.svg` and export the crisp PNG set (`16, 24, 32, 48, 64, 128, 256, 512` px) into `assets/icons/patiocnc-<size>.png` and multi-size `assets/patiocnc.ico`. Remove the old `assets/putiacnc.*` and `assets/icons/putiacnc-*.png`.
 2. Update all icon paths in [`gui/src/main.rs`](../../../gui/src/main.rs), [`gui/src/about.rs`](../../../gui/src/about.rs), [`gui/build.rs`](../../../gui/build.rs), [`packaging/build-appimage.sh`](../../../packaging/build-appimage.sh), [`packaging/build-dmg.sh`](../../../packaging/build-dmg.sh), and [`packaging/install.sh`](../../../packaging/install.sh).
 3. Regenerate `docs/site/{banner-light.png,banner-dark.png,favicon.ico,favicon-48.png,icon-192.png,apple-touch-icon.png,social-preview.png}`.
-4. Update engraved wordmark in `docs/screenshot-projects/sign-{mm,in}.project.json` (and `docs/site/gallery/{name-plate,oval-sign}.project.json`) from `"PutiaCNC"` to `"PatioCNC"`, then recapture `docs/site/screenshot-2d.png` and `docs/site/screenshot-3d.png` (and update `demo.mp4` / `demo-poster.jpg` if the old name is visible).
+4. Update engraved wordmark in `docs/screenshot-projects/sign-{mm,in}.project.json` (and `docs/site/gallery/{name-plate,oval-sign}.project.json`) from `"PutiaCNC"` to `"PatioCNC"`, then recapture `docs/site/screenshot-2d.png` and `docs/site/screenshot-3d.png` (and update `demo.mp4` / `demo-poster.jpg` if the old name is visible). **Deferred** (below).
+5. *(added 11 Dec)* Apply the revised palette to the generator, the SVGs, `patiocnc.css` and the brand README; make the
+   rasters deterministic and scripted (`assets/brand/tools/export_rasters.py`); rewrite the README introduction, the site copy and
+   the packaging summaries; extend phase 7 (below).
+
+**Deferred to after phase 7 (decided in phase 5):** the promotional screenshots show the app's look, which phase 7 changes, and
+the engraved "PutiaCNC" that step 4 replaces. Regenerating them now would mean doing it twice. Once phase 7 has landed, one
+change does step 4 and recaptures:
+
+| File | Shows | How |
+|---|---|---|
+| `docs/site/screenshot-2d.png`, `docs/site/screenshot-3d.png` | the engraved "PutiaCNC", the old window title "Sign - PutiaCNC", the pre-phase-7 theme | `screenshots.yml` (`.github/ci/capture-sign.sh`) after editing the sign projects' text. **Done** in phase 7 (text re-laid in Inter Bold) |
+| `docs/images/appstream-2d.png` (the metainfo's default screenshot) | the same as `screenshot-2d.png` | `scripts/shot.sh` on `docs/screenshot-projects/sign-mm.project.json`. **Done** in phase 7 |
+| `docs/site/demo.mp4`, `docs/site/demo-poster.jpg` | the engraved "PutiaCNC" | recorded by hand |
+| `docs/site/gallery/name-plate.png`, `oval-sign.png` and their `.project.json` | the engraved "PutiaCNC" | re-lay the text in the app (the outlines are stored), then recapture |
+
+The engraved text of the **built-in samples** (`src/sample.rs` name plate, `examples/projects/oval-sign.project.json`) feeds the
+golden matrix (`tests/golden/sample-name-plate/`, `sample-oval/`), so changing it changes goldens; the maintainer kept goldens
+unchanged in this sprint's phase 5, so it stays "PutiaCNC" until a separate, explicitly approved change regenerates those goldens
+with the reason in its commit message. The phase 6 audit lists these lines.
 
 **Gate:**
 - `cargo test --workspace` (including `tests/docs_links.rs`) and `cargo clippy --workspace --all-targets -- -D warnings` pass.
 - Visually inspect `scripts/shot.sh` captures of the main window and About dialog (`PATIOCNC_SHOW_ABOUT=1`) confirming the new PatioCNC icon renders crisply at 256 px and in window chrome.
 - Verify no old `assets/putiacnc*` files remain in `git ls-files assets/`.
+- *(added 11 Dec)* Rerunning the three `assets/brand/tools/` scripts changes no file; the 16, 24 and 32 px icons are inspected
+  enlarged; both banners on GitHub's light and dark page colours; `desktop-file-validate` and `appstreamcli validate --no-net`;
+  `git diff --stat <base> -- src tests` empty.
 
 **Traps:**
 - The brand vectors are outlined paths and need no font, but rasterizing needs a renderer (`rsvg-convert`, Inkscape or headless
@@ -605,6 +659,8 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
   PNGs by eye: the P's counter closes up at 16 px and may need a hinted variant.
 - `packaging/build-dmg.sh` expects exact sizes (`16, 32, 64, 128, 256, 512`) to assemble `iconutil`'s `.iconset`; missing `64` breaks macOS `icon_32x32@2x.png`.
 - `gui/build.rs` emits `cargo:rerun-if-changed=../assets/patiocnc.ico` — update both `set_icon` and `rerun-if-changed`.
+- *(added 11 Dec)* Pillow's ICO writer resizes the largest image unless every size is passed in `append_images`; pass the hinted
+  bitmaps, or the 16 px entry is a blurred 256.
 
 ---
 
@@ -624,7 +680,7 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
      --glob '!CHANGELOG.md'
    ```
    Verify every match is strictly upstream attribution (or the intentional `"putia-cnc"` refusal/import rule per D2).
-2. Rename `JelmerV/putiacnc` → `JelmerV/patiocnc` in GitHub repository settings; update description, topics, and social preview image; update local `origin` remote URL.
+2. Rename `JelmerV/putiacnc` → `JelmerV/patiocnc` in GitHub repository settings; update description, topics, and social preview image; update local `origin` remote URL. The description, prepared in phase 5: **"Modern, open-source design and CAM software for CNC routers. Built with Rust — from design to machining."** The social preview is `docs/site/social-preview.png`. Land phase 7 (and the deferred screenshot refresh of phase 5) before this cutover and the release check.
 3. Run `.github/workflows/release.yml` (`workflow_dispatch` on `main`) to produce draft Linux AppImage (+ `.zsync`), macOS `.dmg`, and Windows `.zip` artifacts; verify every filename, embedded icon, metadata, and launch smoke test. (Keep or delete the draft depending on whether you are shipping immediately.)
 4. Test in-app "Check for updates" against the new `JelmerV/patiocnc` endpoint.
 
@@ -637,34 +693,85 @@ zero tags; baseline green at `a3e2835`; inventory re-counted. Phase 0 also added
 
 ### Phase 7: App theme and fonts (new in phase 0, D6/D7)
 
-**Goal:** The app itself looks like the brand sheet: brand palette and Inter / IBM Plex Mono by default, layout unchanged, with
-Preferences choices that bring back the desktop accent and fonts. May land any time after phase 3 (it touches `gui/` strings and
-`locales/`), independent of phases 4–6.
+**Goal:** The app itself looks like PatioCNC: one coherent styling system, built on the existing egui theme (`gui/src/theme.rs`),
+with the brand palette and Inter / IBM Plex Mono by default, the layout and interaction model unchanged, and Preferences
+choices that bring back the desktop accent and fonts. **Extended in phase 5 (11 Dec 2026)** from a colour and font replacement
+to a styling system: centralised tokens, neutral surfaces, consistent type, spacing, radii and states, and compact desktop
+components. May land any time after phase 3 (it touches `gui/` strings and `locales/`); **land it before phase 6**, so the
+cutover, the release check and the deferred phase 5 screenshots show the final look.
 
 **Files to change:** Every row in [Subsystem 7](#7-app-theme-and-fonts-phase-7-new-in-phase-0).
 
-**Steps:**
-1. Fonts: add the static TTFs and their `OFL.txt`; in `theme.rs`, a `bundled_fonts()` that inserts Inter first in
-   `Proportional` and IBM Plex Mono first in `Monospace`, keeping egui's fonts and Hack as fallbacks; `apply_fonts` uses it
-   unless `desktop_fonts`. Keep `every_symbol_in_the_interface_can_be_drawn` passing with the bundled set; add a test that
-   Italian text and every `tr()` string of `locales/it.json` has glyphs.
-2. Colours: brand constants from D4 and the derived light/dark surfaces; `for_mode` takes the accent choice. Check contrast:
-   body text ≥ 4.5:1 on its surface in both modes (Jade is never text on light surfaces; see `assets/brand/README.md`). A unit
-   test computes the ratios for the text/surface pairs `apply_style` sets.
-3. Preferences → Appearance: *Accent colour* (PatioCNC / Desktop) and *Use desktop fonts*; `tr()` strings, `patio-i18n extract`,
-   `locales/it.json`.
-4. Header bar, About and Setup welcome show the mark (`assets/brand/`).
-5. Record the binary size before and after (fonts add roughly 1–2 MB) in the phase log.
+**Principles.**
 
-**Gate:** `cargo test --workspace` and clippy green; `tests/i18n.rs` green; screenshots via `scripts/shot.sh` of the main window
-(Design, Operations, Export), Preferences, About and Setup in **light and dark** (`PATIOCNC_THEME`), plus one with
-*Accent: Desktop* and *Use desktop fonts*, inspected and attached to the log; no golden change.
+- **One system, not two.** Extend `theme.rs` (split into `gui/src/theme/` if it grows past one file's worth); keep `Theme`,
+  `for_mode`, `apply_style` and the `Desktop` reading as the entry points. No second styling path, no per-panel palettes, no
+  `Visuals` edits outside `apply_style`. Widgets ask the theme for a *role*, never for a colour value.
+- **Brand accents are scarce.** Petrol (light) and Jade (dark) mark the primary action, the selection and focus. Surfaces, text
+  and lines are neutrals derived from Carbon and Canvas. The viewport's functional colours do not change with the brand.
+- **Desktop-native stays one click away.** *Accent colour: Desktop* and *Use desktop fonts* (D6, D7), and the existing theme
+  choice (light, dark, follow the desktop), keep working and are tested.
+- **Out of scope:** workspaces, panel structure, the three-step workflow, interaction design, CAM behaviour, goldens.
+
+**The token layers** (Rust consts and a `Tokens` struct built by `for_mode`; names mirror `assets/brand/patiocnc.css`):
+
+| Layer | What | Examples |
+|---|---|---|
+| Palette | The five D4 colours, nothing else | `CARBON`, `PETROL`, `JADE`, `MIST`, `CANVAS` |
+| Semantic (per mode) | Surfaces, text, lines, accent and status roles, derived from the palette | `surface.window` (light Canvas, dark Carbon), `surface.panel`, `surface.raised` (cards, popovers), `surface.sunken` (inputs, code), `text.primary`, `text.secondary`, `text.disabled`, `text.on_accent`, `line.subtle`, `line.strong`, `accent`, `accent.hover`, `accent.pressed`, `focus`, `selection`, `error`, `warning`, `success` |
+| Component | Each widget's states, from semantic tokens only | `button.{primary,secondary,ghost}.{rest,hover,active,disabled}`, `input.{rest,hover,focus,error,disabled}`, `card.{rest,hover,selected}`, `menu.{item,item_hover}`, `tab.{rest,active}`, `tooltip`, `banner.{error,warning,info}` |
+| Scale | Spacing, radius, stroke, icon and type sizes | spacing 2/4/6/8/12/16/24 px; radius 3 (inputs, chips), 5 (buttons, cards), 8 (windows, popovers); stroke 1 px (1.5 px focus ring); icons 16 px in toolbars and cards, 14 px inline, 20 px in the header bar; type roles `body` (Inter Regular), `label` (Medium), `heading` (Semibold), `small`, `mono` (IBM Plex Mono) at sizes relative to `Desktop.size` |
+| Viewport (functional) | Colours that carry meaning on the canvas and in 3D, independent of the brand accent | operation colours (`op_color`), shape idle/selected, rapids, toolpath and cut-cue colours, warnings in the viewport, materials, grid, axes, the view cube, the HUD |
+
+**Steps:**
+1. **Inventory.** List every literal colour, rounding, spacing and font size in `gui/src` (≈100 `Color32::from_rgb`/`from_gray`
+   in 15 files today: `canvas/render.rs`, `view3d.rs`, `theme.rs`, `msg.rs`, `setup.rs`, `widgets.rs`, `trace.rs`, `panels/` …,
+   and ≈130 `Rounding`/`item_spacing`/`button_padding` settings). Sort each into *semantic*, *component*, *viewport* or
+   *intentional exception*, in the phase log.
+2. **Fonts** (D7). Add the static TTFs and their `OFL.txt` (Inter Regular, Medium, Semibold; IBM Plex Mono Regular); in the
+   theme, a `bundled_fonts()` that inserts Inter first in `Proportional` and IBM Plex Mono first in `Monospace`, with named
+   families for Medium and Semibold, keeping egui's fonts and Hack as fallbacks; `apply_fonts` uses it unless `desktop_fonts`.
+   G-code, coordinates and numeric fields use `mono`. Keep `every_symbol_in_the_interface_can_be_drawn` passing with the bundled
+   set; add a test that every `tr()` string of `locales/it.json` has glyphs. List the fonts in `about.hbs`,
+   `THIRD-PARTY-LICENSES.txt` and the About window.
+3. **Tokens and surfaces** (D6). The palette and semantic layers for light and dark; `for_mode` takes the accent choice
+   (*PatioCNC* or *Desktop*: with *Desktop*, `accent`, `selection` and `focus` come from the desktop as today, everything else
+   stays neutral). Neutral surfaces: light Canvas window, white raised surfaces, Mist hairlines; dark Carbon window with lighter
+   raised surfaces (see `patiocnc.css` for the derived values).
+4. **Components and states.** Map egui's `Visuals`/`Spacing` (`widgets.{noninteractive,inactive,hovered,active,open}`,
+   `selection`, `window_*`, `menu_*`, `button_padding`, `interact_size`) from the component tokens in `apply_style`, then move the
+   app's own widgets (`widgets.rs`, operation cards, header bar `csd.rs`, banners `msg.rs`, Setup) onto the tokens. Every
+   interactive widget shows distinct **hover, active, selected, focused (keyboard), disabled and error** states. Compact desktop
+   sizes: 24–28 px control height at the default font size, operation cards and the objects list no taller than today.
+5. **Icons.** One size per context (above), one stroke weight, icons tinted by `text.secondary` at rest and `text.primary` or
+   `accent` when active, `text.disabled` when disabled; the GitHub mark and the app icon stay as they are.
+6. **Viewport.** Move the canvas and 3D colours into `theme::viewport` unchanged, except where one clashes with the new selection
+   accent (check shape-selected against operation colour 0, and the selection outline against wood materials, in both modes).
+7. **Contrast and accessibility.** A unit test computes WCAG ratios for every text/surface pair the tokens produce in both modes
+   (≥ 4.5:1 body text, ≥ 3:1 large text, focus rings and input borders); Jade is never small text on a light surface. Keyboard
+   focus stays visible on every widget.
+8. **Preferences → Appearance:** *Accent colour* (PatioCNC / Desktop) and *Use desktop fonts*; `tr()` strings,
+   `patio-i18n extract`, `locales/it.json`. About's tagline becomes "Design and CAM software for CNC routers. From design to
+   machining." (fork line unchanged). Header bar, About and Setup welcome show the mark (`assets/brand/`).
+9. **Guard.** A lint test (beside `app_lint`) fails on a new literal colour outside `theme/` and the viewport module, with an
+   allowlist for the exceptions step 1 recorded.
+10. Record the binary size before and after (fonts add roughly 1–2 MB) in the phase log.
+
+**Gate:** `cargo test --workspace` and clippy green; `tests/i18n.rs` green; the contrast test and the colour lint green;
+screenshots via `scripts/shot.sh` of the main window (Design, Operations, Export), an operation card hovered and focused, a menu
+open, Preferences, About, Setup and the error banner, in **light and dark** (`PATIOCNC_THEME`), plus one with *Accent: Desktop*
+and *Use desktop fonts*, and the main window at display scale **1.0, 1.5 and 2.0** (`WINIT_X11_SCALE_FACTOR` under Xvfb),
+inspected and attached to the log; no golden change. Then do the deferred phase 5 screenshot refresh.
 
 **Traps:**
-- `scenes.rs` screenshots and `docs/site/` screenshots change look: recapture the site screenshots after this phase if phase 5
-  ran first.
+- `scenes.rs` screenshots and `docs/site/` screenshots change look: recapture the site screenshots after this phase (phase 5
+  deferred them; its list says which).
 - egui sizes are tuned to the desktop font size (`Desktop.size`); Inter's metrics differ from Cantarell's, so check that dense
-  panels (operation cards, the objects list) do not clip.
+  panels (operation cards, the objects list) do not clip, at every scale factor.
+- egui 0.27 has one `Rounding` per widget state and no per-widget token lookup: component tokens become `Visuals` fields where
+  egui has one, and small helpers in `widgets.rs` where it does not; do not fork egui.
+- The *Desktop* accent may be any colour: compute `text.on_accent` from it (black or white, whichever contrasts more), as
+  today's `apply_style` should.
 
 ## Verification
 
@@ -686,9 +793,11 @@ Preferences choices that bring back the desktop accent and fonts. May land any t
 | 2 | Rename `APP_ID`, `config_dir`, file formats/extensions, fixtures, `PATIOCNC_*` env vars; legacy-name import (D2) and config-folder import (D5) | zero golden `.nc` changes; compat tests; `scenes_matches_testing_docs`, `walkthrough`, `shot.sh` green | open | |
 | 3 | Update G-code comment headers + goldens; update UI copy & `locales/` | golden diff comment-only; `tests/i18n.rs`, `tests/tx35.rs`, screenshots clean | open | |
 | 4 | Rename `packaging/` files; update CI/release workflows, `about.hbs`, docs & site HTML | `desktop-file-validate`, `appstreamcli`, `docs_links`, install/uninstall clean | open | |
-| 5 | Replace/rename icons, banners, favicons & refreshed screenshots | builds cleanly; About & window screenshots verified; `docs_links` green | open | |
+| 5 | Replace/rename icons, banners, favicons, social preview; revised palette (D4); product language; phase 7 extended; screenshot refresh deferred to after 7 | builds cleanly; About & window screenshots verified; `docs_links` green; deterministic regeneration | done (11 Dec 2026) | |
 | 6 | Rename GitHub repo `JelmerV/patiocnc`; leftover audit; dry-run release build | leftover audit clean; all-platform release workflow green | open | |
-| 7 | Brand palette and bundled Inter / IBM Plex Mono in the app, with desktop opt-outs (D6, D7) | light/dark screenshots inspected; contrast test; i18n green | open | |
+| 7 | Application styling system: tokens, neutral surfaces, type, spacing, states; brand palette and bundled Inter / IBM Plex Mono, with desktop opt-outs (D6, D7); then the deferred phase 5 screenshots | light/dark and 1.0/1.5/2.0 screenshots inspected; contrast test; colour lint; i18n green | done (11 Dec 2026); site and AppStream screenshots refreshed (sign text in Inter Bold); gallery and demo video done in phase 8 | |
+| 8 | Finalization: CI formatting; 4.5:1 text on every accent surface (desktop accent included); focus ring on text fields; icon, button and type scales; component variants; colour and style lints; text scaling; dev component gallery; README, website fonts, demonstration projects, gallery, AppStream and demo video; visual review; follow-up sprint proposed | full CI gate green; no golden or test-data change; light/dark, small window, 1.5 scale, 18 px font, Italian and pseudo-locale screenshots inspected | done (11 Dec 2026), except the built-in samples' engraved text (golden-bound) | #105 |
+| 9 | Final visual polish: neutral grey surfaces with Petrol/Jade for actions, selection and focus; borderless controls with input boundaries kept; lighter floating bars; operation cards with a colour stripe; restrained default operation colours and neutral default stock; no analytics on the site; built-in samples engrave PatioCNC (isolated golden commit) | before/after screenshots light and dark; workspace tests, clippy, fmt, `docs_links`; golden changes only in the samples' commit, with reasons | implemented (12 Dec 2026) | #105 |
 
 ## Risks and decisions
 
@@ -720,6 +829,14 @@ Preferences choices that bring back the desktop accent and fonts. May land any t
 | 10 Dec 2026 | Palette? | **Brand guidelines sheet** (D4) | `assets/brand/` |
 | 10 Dec 2026 | Restyle the app? | **Yes: brand palette and bundled fonts by default, desktop opt-outs** (D6, D7) | New phase 7 |
 | 10 Dec 2026 | When? | **Phases 1–4 right after phase 0**, before R2.1a resumes (D8) | Phase ledger |
+| 11 Dec 2026 | Palette? (revisits 10 Dec) | **Carbon, Petrol, Jade, Mist, Canvas** as explicit values (D4 revised); reference sheets illustrative only | Phase 5 regenerated every asset; phase 7 uses these |
+| 11 Dec 2026 | Brand direction and product language? | Modern, professional, approachable design and CAM software; tagline *From design to machining*; README and site lead with the product, origins in their own section | Phase 5 |
+| 11 Dec 2026 | Phase 7 scope? | A styling system on the existing egui theme (tokens, surfaces, type, spacing, states, viewport colours apart), not only colours and fonts; land before phase 6 | Phase 7 |
+| 11 Dec 2026 | Screenshots and the engraved sample text? | Recapture after phase 7; the built-in samples' text waits for a separately approved golden change | Phase 5 deferred list |
+| 11 Dec 2026 | Phase 7 deviations | *Colours: Desktop* is the look before the rebrand; status hues are functional and darkened for 4.5:1; headings Inter Semibold; number fields stay proportional; viewport literals allowlisted, not moved; icon sizes left for later | [Phase 7 log](phase-7-styling-system.md) |
+| 11 Dec 2026 | Deferred screenshots after phase 7? | The sign projects' E-SQUARE text is re-laid as "PatioCNC" in Inter Bold; site and AppStream screenshots retaken | Phase 7 log |
+| 11 Dec 2026 | Phase 8 scope? | A finalization pass on phases 5 and 7: CI, contrast, focus, disabled and font scaling; component variants and lints; public presentation; visual verification. Layout and workflow of the workspaces stay as they are and go to a follow-up sprint, [Workspace & Interaction Design](../workspace-interaction-design/spec.md) (U0–U5) | [Phase 8 log](phase-8-finalization.md) |
+| 12 Dec 2026 | Final polish before merge? | Neutral application surfaces; brand colours for actions, selection, focus and branding; canonical palette kept for logo and promotion; quieter controls; restrained functional colours; samples rebranded with their golden changes approved and isolated; no analytics for now | [Phase 9](phase-9-final-polish.md) |
 
 ## Sources
 

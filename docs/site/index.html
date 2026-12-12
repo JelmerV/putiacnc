@@ -6,16 +6,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PatioCNC – free CNC toolpath studio for GRBL</title>
-<meta name="description" content="PatioCNC is a free, open-source CNC toolpath studio for GRBL, Mach3, LinuxCNC and Marlin machines. Draw or import shapes, add profile, pocket, V-carve, drill and inlay operations, preview the cut in 3D and export G-code. Linux, macOS and Windows.">
+<title>PatioCNC – from design to machining</title>
+<meta name="description" content="PatioCNC is a modern, open-source design and CAM application for CNC routers. Create and import designs, generate toolpaths, simulate machining operations and export machine-specific G-code in one desktop workspace. Linux, macOS and Windows.">
 <link rel="icon" href="favicon.ico" sizes="48x48">
 <link rel="icon" type="image/png" href="favicon-48.png" sizes="48x48">
 <link rel="icon" type="image/png" href="icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="canonical" href="https://jelmerv.github.io/patiocnc/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="PatioCNC – free CNC toolpath studio for GRBL">
-<meta property="og:description" content="Draw or import shapes, add operations, preview the cut in 3D and export G-code. Free and open source.">
+<meta property="og:title" content="PatioCNC – from design to machining">
+<meta property="og:description" content="Modern, open-source design and CAM software for CNC routers. Built with Rust — from design to machining.">
 <meta property="og:url" content="https://jelmerv.github.io/patiocnc/">
 <meta property="og:image" content="https://jelmerv.github.io/patiocnc/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -27,58 +27,51 @@
   "name": "PatioCNC",
   "applicationCategory": "DesignApplication",
   "operatingSystem": "Linux, macOS, Windows",
-  "description": "CNC toolpath studio for GRBL, Mach3, LinuxCNC and Marlin machines: draw or import shapes, add operations, preview the cut in 3D and export G-code.",
+  "description": "Modern, open-source design and CAM software for CNC routers: create and import designs, generate toolpaths, simulate machining and export machine-specific G-code.",
   "url": "https://jelmerv.github.io/patiocnc/",
   "downloadUrl": "https://github.com/JelmerV/patiocnc/releases",
   "license": "https://www.gnu.org/licenses/gpl-3.0.html",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
 }
 </script>
+<link rel="stylesheet" href="patiocnc.css">
 <style>
-  :root {
-    --bg: #fafaf8; --fg: #1d1f23; --muted: #5b6068; --card: #ffffff; --line: #dcdcd6;
-    --accent: #1f5fb5; --accent-fg: #ffffff; --code: #efefea;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #17181a; --fg: #e8e8e4; --muted: #a2a6ad; --card: #202225; --line: #34373b;
-      --accent: #7cb7ff; --accent-fg: #0e1a2b; --code: #26282b;
-    }
-  }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; background: var(--surface); color: var(--text); font: 17px/1.6 var(--patio-font-ui); }
   .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px; }
   header { padding: 40px 0 8px; }
   header img { display: block; width: min(480px, 100%); height: auto; }
+  h1, h2 { font-family: var(--patio-font-brand); font-weight: 600; letter-spacing: -0.01em; }
   h1 { font-size: clamp(1.7rem, 4vw, 2.4rem); line-height: 1.2; margin: 24px 0 12px; }
   h2 { font-size: 1.4rem; margin: 48px 0 12px; }
   h3 { font-size: 1.05rem; margin: 0 0 6px; }
   p { margin: 0 0 14px; }
-  .lead { font-size: 1.15rem; color: var(--muted); max-width: 46em; }
+  .lead { font-size: 1.15rem; color: var(--text-muted); max-width: 46em; }
   .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 8px; }
-  .btn { display: inline-block; padding: 11px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; border: 1px solid var(--accent); }
-  .btn.primary { background: var(--accent); color: var(--accent-fg); }
+  .btn { display: inline-block; padding: 11px 20px; border-radius: var(--patio-radius); text-decoration: none; font-weight: 600; border: 1px solid var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
   .btn.secondary { color: var(--accent); }
   .btn svg { width: 18px; height: 18px; fill: currentColor; vertical-align: -3px; margin-right: 8px; }
-  .note { color: var(--muted); font-size: 0.95rem; }
+  .note { color: var(--text-muted); font-size: 0.95rem; }
   figure { margin: 28px 0; }
-  figure img, video { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  figure img, video { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--patio-radius-l); background: var(--surface-raised); }
   .player { position: relative; }
-  .player .play { position: absolute; left: 50%; top: 50%; width: 84px; height: 60px; margin: -30px 0 0 -42px; border: 0; border-radius: 16px; background: rgba(20,20,20,.82); cursor: pointer; padding: 0; transition: background .15s, transform .15s; }
+  .player .play { position: absolute; left: 50%; top: 50%; width: 84px; height: 60px; margin: -30px 0 0 -42px; border: 0; border-radius: 16px; background: rgba(24,35,33,.85); cursor: pointer; padding: 0; transition: background .15s, transform .15s; }
   .player .play::after { content: ""; position: absolute; left: 50%; top: 50%; margin: -13px 0 0 -9px; border-style: solid; border-width: 13px 0 13px 22px; border-color: transparent transparent transparent #fff; }
   .player .play:hover, .player .play:focus-visible { background: var(--accent); transform: scale(1.06); outline: none; }
   .player.playing .play { display: none; }
-  figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 8px; }
+  figcaption { color: var(--text-muted); font-size: 0.95rem; margin-top: 8px; }
   .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
-  .card p { margin: 0; color: var(--muted); font-size: 0.97rem; }
+  .card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--patio-radius-l); padding: 18px 20px; }
+  .card p { margin: 0; color: var(--text-muted); font-size: 0.97rem; }
   a { color: var(--accent); }
-  pre { background: var(--code); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: 0.92rem; line-height: 1.5; }
-  code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-  footer { border-top: 1px solid var(--line); margin-top: 56px; padding: 24px 0 48px; color: var(--muted); font-size: 0.95rem; }
+  pre { background: var(--surface-sunken); border-radius: var(--patio-radius); padding: 14px 16px; overflow-x: auto; font-size: 0.92rem; line-height: 1.5; }
+  code { font-family: var(--patio-font-mono); }
+  footer { border-top: 1px solid var(--line); margin-top: 56px; padding: 24px 0 48px; color: var(--text-muted); font-size: 0.95rem; }
   footer a { margin-right: 16px; }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 </style>
 </head>
 <body>
@@ -87,8 +80,9 @@
     <source media="(prefers-color-scheme: dark)" srcset="banner-dark.png">
     <img src="banner-light.png" alt="PatioCNC" width="960" height="240">
   </picture>
-  <h1>A free CNC toolpath studio for GRBL machines</h1>
-  <p class="lead">Draw or import shapes, assign operations (profile, pocket, V-carve, drill, inlay, 3D relief, pen drawing, photo V-carve), preview the cut in a simulated 3D view of the machined stock, and export G-code. Mach3 / LinuxCNC and Marlin output too. Written in Rust, open source.</p>
+  <h1>From design to machining</h1>
+  <p class="lead">PatioCNC is a modern, open-source design and CAM application for CNC routers. Create and import designs, generate toolpaths, simulate machining operations, and export machine-specific G-code — all within a unified desktop workspace.</p>
+  <p class="lead">Built with Rust, PatioCNC combines an approachable design experience with precise machining control, a flexible CAM engine and an extensible architecture.</p>
   <div class="cta">
     <a class="btn primary" href="https://github.com/JelmerV/patiocnc/releases">Download</a>
     <a class="btn secondary" href="https://github.com/JelmerV/patiocnc" aria-label="Source on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Source</a>
@@ -126,17 +120,17 @@
 
   <h2>What it does</h2>
   <div class="grid">
-    <div class="card"><h3>Drawing</h3><p>Rectangles, ellipses, lines, polygons, stars, bolt circles, point grids and editable text in any installed font or a single-line font for pen drawing (straight, on an arc, or inside or round the outside of a shape), and layers. Import SVG, DXF, bitmaps (traced into outlines or centre lines) and STL / OBJ models for 3D relief, or build a relief from your own shapes with a flat, rounded, dome or slope profile. Mirror, align, array and nest.</p></div>
-    <div class="card"><h3>Editing</h3><p>Object snap, typed values, node editing, trim and extend, fillet and chamfer, offset, combine, align, array, rotate, groups, nesting on the stock, and clean-up of broken outlines (join loose ends, simplify outlines with too many points).</p></div>
-    <div class="card"><h3>Operations</h3><p>Profile (outside, inside, on the line), pocket, V-carve, drill, inlay, 3D relief, drawing with a pen and photo V-carve, each with its own tool, depth, passes, ramp-in, holding tabs, lead-in / lead-out and air cut. Rest machining, finishing passes, helical entry, pocket clearing in rings, adaptive or trochoidal, slowing down in tight corners, V-carve with a flat floor, and surfacing the stock.</p></div>
-    <div class="card"><h3>Preview and checks</h3><p>2D canvas and simulated 3D stock with a play bar. Warnings for cuts too deep, into the table or clamps, outside the machine area, and rapids through material, all in one list. The G-code is always written; the warnings only inform, and exporting with warnings you haven't seen asks first.</p></div>
-    <div class="card"><h3>Tools and machines</h3><p>Tool libraries (imperial and metric, with ready-made CMT, Amana, Bosch, Freud, Whiteside and Diablo sets), chip-load estimate, and machine profiles (GRBL, Mach3 / LinuxCNC or Marlin, work coordinates G54 to G59, acceleration and top speeds) with your own start and end G-code. Pick your machine from the catalogue or paste Grbl's <code>$$</code> output to fill it in.</p></div>
-    <div class="card"><h3>Everything else</h3><p>G-code tab with time estimate, five sample projects, a printable setup sheet, project notes, keyboard shortcuts, light and dark themes, millimetres or inches (decimals or fractions), English and Italian, and projects saved as plain JSON files.</p></div>
+    <div class="card"><h3>Design</h3><p>Rectangles, ellipses, polygons, stars, bolt circles and editable text (straight, on an arc or along a shape), with layers, object snap, typed values and node editing. Import SVG, DXF, bitmaps (traced into outlines or centre lines) and STL / OBJ models, or build a 3D relief from your own shapes. Booleans, offsets, fillets, trim and extend, mirror, align, arrays and nesting on the stock.</p></div>
+    <div class="card"><h3>Toolpaths</h3><p>Profile, pocket, V-carve, drill, inlay, 3D relief, pen drawing and photo V-carve, each with its own tool, depth, passes, ramp-in, holding tabs and lead-in / lead-out. Rest machining, finishing passes, helical entry, pocket clearing in rings, adaptive or trochoidal, slowing down in tight corners, V-carve with a flat floor, and surfacing the stock.</p></div>
+    <div class="card"><h3>Simulation</h3><p>A 2D canvas and a simulated 3D view of the machined stock with a play bar that replays the job. Background checks for cuts too deep, into the table or clamps, outside the machine area, and rapids through material, all in one list; exporting with warnings you haven't seen asks first.</p></div>
+    <div class="card"><h3>Manufacturing</h3><p>Machine profiles with their own post processor (GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC, Marlin or a post package), tool libraries with ready-made CMT, Amana, Bosch, Freud, Whiteside and Diablo sets, tool racks for tool changers, a time estimate and a printable setup sheet. The G-code is read back independently of the generator and checked before it is saved.</p></div>
+    <div class="card"><h3>Extensibility</h3><p>Post processors are packages (<code>post.toml</code>, with an optional <code>post.rhai</code> script), machines are folders you can share as <code>.patiomachine</code> files, tool libraries and translations are plain files, and <code>patio-gcode</code> writes G-code from the command line. The CAM core is a separate Rust crate with no GUI dependency.</p></div>
+    <div class="card"><h3>Everything else</h3><p>Five sample projects, project notes, keyboard shortcuts, light and dark themes, millimetres or inches (decimals or fractions), English and Italian, and projects saved as plain JSON files.</p></div>
   </div>
   <p style="margin-top:16px">See what it makes in the <a href="gallery.html">gallery</a>. The full list, with every option, is in the <a href="https://github.com/JelmerV/patiocnc/blob/main/docs/features.md">feature guide</a>.</p>
 
   <h2>Build from source</h2>
-  <p>You need Rust 1.89 or newer and a C++ compiler. Install Rust from <a href="https://rustup.rs">rustup.rs</a>, then:</p>
+  <p>You need Rust 1.89 or newer (on Linux also <code>pkg-config</code> and the OpenSSL development files). Install Rust from <a href="https://rustup.rs">rustup.rs</a>, then:</p>
   <pre><code>git clone https://github.com/JelmerV/patiocnc
 cd patiocnc
 cargo run --release -p patiocnc-gui</code></pre>
@@ -150,10 +144,8 @@ cargo run --release -p patiocnc-gui</code></pre>
       <a href="https://github.com/JelmerV/patiocnc/issues">Report a problem</a>
       <a href="https://github.com/JelmerV/patiocnc/blob/main/LICENSE">License (GPL-3.0-or-later)</a>
     </p>
-    <p>PatioCNC is provided as it is. Check the G-code and run it without cutting before you trust it on your machine.</p>
+    <p>PatioCNC began as a fork of <a href="https://github.com/tonyrh/putiacnc">PutiaCNC</a> by tonyrh. It is provided as it is. Check the G-code and run it without cutting before you trust it on your machine.</p>
   </div>
 </footer>
-<script data-goatcounter="https://putiacnc.goatcounter.com/count"
-        async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>

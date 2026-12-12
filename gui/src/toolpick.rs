@@ -116,7 +116,7 @@ pub fn picker(
         ui.set_min_width(width.max(280.0));
         let first = !ui.data(|d| d.get_temp::<bool>(oid)).unwrap_or(false);
         let mut q: String = ui.data(|d| d.get_temp(qid)).unwrap_or_default();
-        let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text(tr("Search tools (name, type, size)")).desired_width(f32::INFINITY));
+        let te = crate::theme::components::field(ui, egui::TextEdit::singleline(&mut q).hint_text(tr("Search tools (name, type, size)")).desired_width(f32::INFINITY));
         if first { te.request_focus(); ui.data_mut(|d| d.insert_temp(oid, true)); }
         ui.add_space(4.0);
         let w = words(&q);

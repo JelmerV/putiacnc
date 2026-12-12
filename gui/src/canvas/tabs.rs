@@ -244,7 +244,7 @@ pub(super) fn tab_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
         .order(egui::Order::Middle)
         .fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra))
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
+            crate::theme::components::floating_bar(ui)
                 .inner_margin(egui::Margin::symmetric(10.0, 6.0))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {

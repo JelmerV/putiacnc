@@ -85,7 +85,13 @@ pub fn segmented(
     items: [Icon; 2],
 ) -> (Option<usize>, Option<usize>) {
     let (c, h, _) = segmented_with(ui, half, sel, |p, i, r, fg| {
-        paint_icon(p, items[i], r.center(), fg, 0.8)
+        paint_icon(
+            p,
+            items[i],
+            r.center(),
+            fg,
+            crate::theme::icon::for_button(half.y),
+        )
     });
     (c, h)
 }
@@ -152,7 +158,7 @@ pub fn segmented_n(
                 .rect_filled(r.shrink(0.5), round, v.hovered.bg_fill);
         }
         let fg = if on {
-            Color32::WHITE
+            ui.visuals().selection.stroke.color
         } else {
             v.inactive.fg_stroke.color
         };
@@ -253,11 +259,15 @@ pub fn button(
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let v = *ui.style().interact(&resp);
     let (fill, fg) = if selected {
-        (ui.visuals().selection.bg_fill, Color32::WHITE)
+        (
+            ui.visuals().selection.bg_fill,
+            ui.visuals().selection.stroke.color,
+        )
     } else {
         (v.bg_fill, v.fg_stroke.color)
     };
-    ui.painter().rect(rect, 6.0, fill, v.bg_stroke);
+    ui.painter()
+        .rect(rect, crate::theme::radius::M, fill, v.bg_stroke);
     paint(ui.painter(), rect, fg);
     if tip.is_empty() {
         resp
@@ -280,10 +290,10 @@ pub fn row(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::splat(gap);
         let sq = btn;
-        if button(ui, sq, false, tr("Zoom out (-)"), |p, r, fg| paint_icon(p, Icon::Minus, r.center(), fg, btn.y / 36.0)).clicked() { act = Some(Act::By(1.0 / STEP)); }
+        if button(ui, sq, false, tr("Zoom out (-)"), |p, r, fg| paint_icon(p, Icon::Minus, r.center(), fg, crate::theme::icon::for_button(btn.y))).clicked() { act = Some(Act::By(1.0 / STEP)); }
         let text = pct_text(frac);
         let pr = button(ui, Vec2::new(pct_w, btn.y), false, if id == "zoomcard3d" { tr("Zoom level: 100% fits the stock in the 3D view. Click for sizes") } else { tr("Zoom level: 100% is actual size using Display DPI in Preferences. Click for sizes") }, |p, r, fg| {
-            p.text(r.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(13.0), fg);
+            p.text(r.center(), egui::Align2::CENTER_CENTER, text, crate::theme::font(p.ctx(), crate::theme::type_scale::SMALL), fg);
         });
         let pid = egui::Id::new((id, "menu"));
         if pr.clicked() { ui.memory_mut(|m| m.toggle_popup(pid)); }
@@ -295,8 +305,8 @@ pub fn row(
                 if ui.selectable_label((f - frac).abs() < 0.005, pct_text(f)).clicked() { act = Some(Act::To(f)); }
             }
         });
-        if button(ui, sq, false, tr("Zoom in (+)"), |p, r, fg| paint_icon(p, Icon::Add, r.center(), fg, btn.y / 36.0)).clicked() { act = Some(Act::By(STEP)); }
-        if with_fit && button(ui, sq, false, tr("Fit the stock in view (0 or F)"), |p, r, fg| paint_icon(p, Icon::Fit, r.center(), fg, BTN / 36.0)).clicked() { act = Some(Act::Fit); }
+        if button(ui, sq, false, tr("Zoom in (+)"), |p, r, fg| paint_icon(p, Icon::Add, r.center(), fg, crate::theme::icon::for_button(btn.y))).clicked() { act = Some(Act::By(STEP)); }
+        if with_fit && button(ui, sq, false, tr("Fit the stock in view (0 or F)"), |p, r, fg| paint_icon(p, Icon::Fit, r.center(), fg, crate::theme::icon::for_button(BTN))).clicked() { act = Some(Act::Fit); }
     });
     act
 }
@@ -315,7 +325,7 @@ pub fn show(
         .pivot(egui::Align2::RIGHT_TOP)
         .fixed_pos(pos)
         .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
+            crate::theme::components::floating_bar(ui)
                 .inner_margin(4.0)
                 .show(ui, |ui| {
                     act = row(ui, id, frac, true, Vec2::splat(BTN), PCT_W, 5.0);

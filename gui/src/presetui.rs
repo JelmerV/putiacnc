@@ -54,7 +54,10 @@ pub fn save_menu(
                 let mut name = ui
                     .data(|d| d.get_temp::<String>(key))
                     .unwrap_or_else(|| crate::panels::operation_name(op));
-                ui.add(egui::TextEdit::singleline(&mut name).hint_text(tr("Preset name")));
+                crate::theme::components::field(
+                    ui,
+                    egui::TextEdit::singleline(&mut name).hint_text(tr("Preset name")),
+                );
                 if ui
                     .add_enabled(
                         !name.trim().is_empty(),

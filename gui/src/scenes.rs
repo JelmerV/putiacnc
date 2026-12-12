@@ -55,7 +55,7 @@ pub struct Scenes {
     pub export_split: Option<String>,
     /// `PATIOCNC_MACH_TAB=machine|post|rack`: initial tab of the Machines window.
     pub mach_tab: Option<MachTab>,
-    /// `PATIOCNC_HIDE=left,right,machine,toolpaths`: hide side panels, machine area, or toolpaths.
+    /// `PATIOCNC_HIDE=left,right,machine,toolpaths,step`: hide side panels, machine area, toolpaths, or the 3D preview's step highlight.
     pub hide: Option<String>,
     /// `PATIOCNC_SHOW_CONFIRM`: mark project modified and open the unsaved-changes quit prompt.
     pub show_confirm: bool,
@@ -409,6 +409,7 @@ impl App {
             if h.contains("toolpaths") {
                 a.canvas.overlays.toolpath = false;
             }
+            a.ui.v3.hide_step = h.contains("step");
         }
         if s.show_confirm {
             a.doc.mark_dirty();
@@ -1068,10 +1069,14 @@ mod tests {
 
         // Variables read directly by focused non-startup modules rather than `Scenes`.
         let non_startup: BTreeSet<String> = [
+            "PATIOCNC_COLOURS",
+            "PATIOCNC_COMPONENT_GALLERY",
             "PATIOCNC_CONFIG_DIR",
             "PATIOCNC_DROPUP",
             "PATIOCNC_EDIT_SIZE",
+            "PATIOCNC_FONTS",
             "PATIOCNC_FONT_LIST",
+            "PATIOCNC_FONT_SIZE",
             "PATIOCNC_HISTORY_HOVER",
             "PATIOCNC_THEME",
             "PATIOCNC_T_FILE",

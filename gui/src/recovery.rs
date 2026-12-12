@@ -333,7 +333,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             let (r, _) =
                 ui.allocate_exact_size(ctx.screen_rect().size(), egui::Sense::click_and_drag());
             ui.painter()
-                .rect_filled(r, 0.0, egui::Color32::from_black_alpha(90));
+                .rect_filled(r, 0.0, crate::theme::tokens(ctx).scrim);
         });
     let dialog_id = egui::Id::new("recovery_dialog");
     egui::Area::new(dialog_id).order(egui::Order::Foreground).movable(false).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui| {

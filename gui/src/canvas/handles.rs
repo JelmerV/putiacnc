@@ -36,7 +36,7 @@ pub(super) fn rotate_popup(ctx: &egui::Context, app: &mut App, rect: Rect) {
         (top.y - 52.0).max(rect.min.y + RULER + 4.0),
     );
     egui::Area::new(egui::Id::new("rotate_popup")).order(egui::Order::Middle).fixed_pos(pos).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(8.0, 4.0)).show(ui, |ui| {
+        crate::theme::components::floating_bar(ui).inner_margin(egui::Margin::symmetric(8.0, 4.0)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.label(tr("Rotate"));
@@ -276,7 +276,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
     let mut action = None;
     let _ = n;
     let _bar = egui::Area::new(egui::Id::new("selbar")).order(egui::Order::Middle).fixed_pos(rect.min + Vec2::new(10.0, 66.0 + app.canvas.palette_extra)).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
+        crate::theme::components::floating_bar(ui).inner_margin(egui::Margin::symmetric(8.0, 5.0)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -306,7 +306,7 @@ pub(super) fn selection_bar(ctx: &egui::Context, app: &mut App, rect: Rect) {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     ui.weak(tr("Name"));
                     let mut name = unit.first().and_then(|&id| d.loops.iter().find(|l| l.id == id)).map(|l| l.name.clone()).unwrap_or_default();
-                    let r = ui.add(egui::TextEdit::singleline(&mut name).hint_text(fallback.as_str()).desired_width(180.0))
+                    let r = crate::theme::components::field(ui, egui::TextEdit::singleline(&mut name).hint_text(fallback.as_str()).desired_width(180.0))
                         .on_hover_text(tr("A name for this object, such as Outer edge or Mounting holes: the object list and the history use it"));
                     if r.changed() { new_name = Some((unit.clone(), name)); }
                 });

@@ -133,10 +133,17 @@ fn keys(ui: &mut Ui, combo: &str) {
             egui::Frame::none()
                 .fill(fill)
                 .stroke(stroke)
-                .rounding(4.0)
+                .rounding(crate::theme::radius::S)
                 .inner_margin(egui::Margin::symmetric(6.0, 1.0))
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new(part).monospace().size(12.5));
+                    ui.label(
+                        egui::RichText::new(part)
+                            .monospace()
+                            .size(crate::theme::font_size(
+                                ui.ctx(),
+                                crate::theme::type_scale::SMALL,
+                            )),
+                    );
                 });
         }
     });

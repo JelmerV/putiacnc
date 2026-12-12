@@ -117,7 +117,7 @@ pub fn card(ui: &mut Ui, d: &mut ProjectData, op_sel: &mut BTreeSet<i64>, change
                         let Some(s) = multiop::shared(d, &ids, get) else { continue };
                         let tip = mixed_tip(d, &s, |b| if *b { tr("on").to_string() } else { tr("off").to_string() });
                         let mut on = !s.is_mixed() && *s.first();
-                        let r = ui.add(egui::Checkbox::new(&mut on, label).indeterminate(s.is_mixed()))
+                        let r = crate::theme::components::field(ui, egui::Checkbox::new(&mut on, label).indeterminate(s.is_mixed()))
                             .on_hover_text(if s.is_mixed() { format!("{}\n\n{tip}", tr("Mixed: on for some of the selected operations. Click to turn it on for all.")) } else { tip });
                         if r.clicked() {
                             let v = if s.is_mixed() { true } else { on };

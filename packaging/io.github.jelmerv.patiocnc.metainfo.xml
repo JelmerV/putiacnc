@@ -4,11 +4,11 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>PatioCNC</name>
-  <summary>CNC toolpath studio with post processors per machine</summary>
+  <summary>Design and CAM software for CNC routers</summary>
   <description>
-    <p>PatioCNC is a CAM program for small CNC routers. Draw or import shapes, give them operations (profile, pocket, V-carve, drill, inlay, 3D relief) and preview the result in 2D and 3D before it is cut.</p>
+    <p>PatioCNC is a modern, open-source design and CAM application for CNC routers. Create and import designs, generate toolpaths (profile, pocket, V-carve, drill, inlay, 3D relief), simulate the machining in 2D and 3D, and export machine-specific G-code, all in one desktop workspace.</p>
     <p>It writes G-code through post processors bound to each machine: built-in posts for GRBL, grblHAL, FluidNC, Mach3 / LinuxCNC and Marlin, or a machine's own post package. Machines with a tool changer get rack slots and tool length offsets in the program.</p>
-    <p>A fork of PutiaCNC by tonyrh (github.com/tonyrh/putiacnc), with machine-bound post processors and tool changer support. GPL-3.0-or-later.</p>
+    <p>PatioCNC began as a fork of PutiaCNC by tonyrh (github.com/tonyrh/putiacnc). GPL-3.0-or-later.</p>
   </description>
   <launchable type="desktop-id">io.github.jelmerv.patiocnc.desktop</launchable>
   <url type="homepage">https://github.com/JelmerV/patiocnc</url>
