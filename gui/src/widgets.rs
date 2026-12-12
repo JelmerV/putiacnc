@@ -2040,7 +2040,7 @@ mod tab_tests {
     }
 }
 
-/// A small flag for a language code, drawn with shapes (flag emoji are not in the fonts): England's Union flag for "en", Italy's tricolour for "it",
+/// A small flag for a language code, drawn with shapes (flag emoji are not in the fonts),
 /// and a globe for anything else (Automatic). It tells a reader who cannot read the word "Language" what the list is for.
 pub fn flag(ui: &mut Ui, code: &str) -> Response {
     flag_sized(ui, code, egui::vec2(24.0, 16.0))
@@ -2060,6 +2060,29 @@ pub fn paint_flag(painter: &egui::Painter, r: egui::Rect, code: &str, ink: egui:
     let p = painter.with_clip_rect(r);
     let k = r.height() / 16.0;
     match code {
+        "nl" | "de" => {
+            let colors = if code == "nl" {
+                [
+                    Color32::from_rgb(174, 28, 40),
+                    Color32::WHITE,
+                    Color32::from_rgb(33, 70, 139),
+                ]
+            } else {
+                [
+                    Color32::BLACK,
+                    Color32::from_rgb(221, 0, 0),
+                    Color32::from_rgb(255, 206, 0),
+                ]
+            };
+            let h = r.height() / 3.0;
+            for (n, color) in colors.into_iter().enumerate() {
+                p.rect_filled(
+                    Rect::from_min_size(r.min + vec2(0.0, h * n as f32), vec2(r.width(), h + 0.5)),
+                    0.0,
+                    color,
+                );
+            }
+        }
         "it" => {
             let w = r.width() / 3.0;
             for (n, c) in [

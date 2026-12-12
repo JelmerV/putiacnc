@@ -136,7 +136,7 @@ releases page: publishing creates the tag. A failed build leaves only a draft to
 
 ## Languages
 
-The interface is in English and Italian (File → Preferences → Language; it follows the system by default). The G-code and its comments are always English. To add a language or fix a translation, see [docs/translating.md](docs/translating.md): you edit one file and need no Rust.
+Choose English, Italian, Dutch or German under File → Preferences → Language. The default follows the system language. Dutch and German are partial translations, with English for untranslated text. The G-code and its comments are always English. To add a language or fix a translation, see [docs/translating.md](docs/translating.md): you edit one file and need no Rust.
 
 ## Command line
 
@@ -173,7 +173,7 @@ golden files and read back by an independent G-code verifier. How the parts fit:
 | `src/machines.rs`, `src/toolnum.rs` | Machine folders and `.patiomachine`; tool numbers and length offsets from the rack. |
 | `src/verify.rs`, `src/crosscheck.rs` | The independent read-back of the written G-code and the motion cross-check. |
 | `src/bin/patio-gcode.rs` | Command line: `patio-gcode project.patio [--machine <folder>] [--imperial] [-o out.nc]`, `patio-gcode --check-post <post>` |
-| `src/i18n.rs`, `locales/` | The interface in other languages (Italian so far): texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
+| `src/i18n.rs`, `locales/` | The interface in other languages: texts go through `tr(...)`, translations are `locales/<code>.json`. See [docs/translating.md](docs/translating.md). |
 | `tests/golden.rs` | Golden tests: snapshots of the generator's own output, and the matrix of every built-in post (`tests/golden/`). |
 | `tests/data/` | The test projects, eight with their reference G-code and time estimate. |
 

@@ -18,6 +18,8 @@ use std::sync::{Mutex, OnceLock};
 pub const LANGUAGES: &[(&str, &str, &str)] = &[
     ("en", "English", ""),
     ("it", "Italiano", include_str!("../locales/it.json")),
+    ("nl", "Nederlands", include_str!("../locales/nl.json")),
+    ("de", "Deutsch", include_str!("../locales/de.json")),
 ];
 
 /// The test language: every letter accented, the text longer, wrapped in `[! !]`. It shows at a glance what was never put through `tr`
