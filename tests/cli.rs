@@ -7,6 +7,49 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use crate::common::vcarve_clamps;
+
+#[test]
+fn malformed_vcarve_clamp_cannot_hide_a_valid_obstruction() {
+    let mut f = vcarve_clamps::project(false);
+    vcarve_clamps::block_entry(&mut f);
+    assert_vcarve_clamp_refusal(&f, "entry-clamp", "clamp 1");
+    vcarve_clamps::append_invalid(&mut f);
+    assert_vcarve_clamp_refusal(&f, "mixed-clamps", "clamp 2");
+}
+
+#[test]
+fn a_clamp_crossing_a_vbit_cut_blocks_cli_export() {
+    let mut f = vcarve_clamps::project(false);
+    vcarve_clamps::block_lateral_cut(&mut f, false);
+    assert_vcarve_clamp_refusal(&f, "vbit-cut-clamp", "clamp 1 during V-bit machining");
+}
+
+#[test]
+fn a_clamp_crossing_a_flat_clearing_cut_blocks_cli_export() {
+    let mut f = vcarve_clamps::project(true);
+    vcarve_clamps::block_lateral_cut(&mut f, true);
+    assert_vcarve_clamp_refusal(&f, "flat-cut-clamp", "clamp 1 during flat clearing");
+}
+
+fn assert_vcarve_clamp_refusal(
+    f: &patiocnc_core::model::ProjectFile,
+    name: &str,
+    diagnostic: &str,
+) {
+    let dir = temp(name);
+    let input = dir.join("input.project.json");
+    let output = dir.join("out.nc");
+    fs::write(&input, patiocnc_core::save_project(f).unwrap()).unwrap();
+    let args = [input.to_str().unwrap(), "-o", output.to_str().unwrap()];
+    let result = run(&args, &dir);
+    let error = stderr(&result);
+    assert_eq!(result.status.code(), Some(1), "{error}");
+    assert!(error.contains(diagnostic), "{error}");
+    assert!(!output.exists());
+    assert!(result.stdout.is_empty());
+}
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }

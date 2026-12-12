@@ -410,7 +410,17 @@ pub(super) fn plan_and_emit(
             );
         }
         out.marks.extend(planned.marks.iter().cloned());
+        let move_start = e.moves.len();
         e.emit_op(&mut out.ts, &planned.path, &planned.tools);
+        if guarded {
+            strategy::vcarve::validate_emitted_moves(
+                &e.moves[move_start..],
+                &planned.tools,
+                &op.input,
+                &prep,
+                cancel,
+            )?;
+        }
         debug_assert_eq!(
             planned.path.end,
             e.cur,

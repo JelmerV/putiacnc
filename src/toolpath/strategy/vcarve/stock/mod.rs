@@ -609,6 +609,25 @@ mod tests {
             matches!(e.hazard, RetractHazard::ClampCutter { clamp: 0 }),
             "{e:?}"
         );
+        // Invalid geometry must prevent certification even when it precedes a real obstacle.
+        let mut mixed = d_clamp.clone();
+        let mut invalid = mixed.clamps[0].clone();
+        invalid.w = 0.0;
+        mixed.clamps.insert(0, invalid);
+        let e = retract_case(
+            &mixed,
+            &m,
+            &tool,
+            10.0,
+            [10.0, 10.0, -1.0],
+            [60.0, 10.0, -1.0],
+        )
+        .unwrap_err();
+        assert!(
+            matches!(e.hazard, RetractHazard::InvalidClamp { clamp: 0 }),
+            "{e:?}"
+        );
+
         // The clamp is known geometry: it fails even when machine travel is unknown.
         d_clamp.machine = None;
         let e = retract_case(

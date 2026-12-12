@@ -20,8 +20,6 @@ pub(in crate::toolpath::strategy::vcarve) enum UnknownMachineInfo {
     Travel,
     /// The holder check is switched on, but the holder diameter or the tool's stick-out is missing.
     Holder,
-    /// A clamp has a non-finite or negative size.
-    Clamps,
 }
 
 /// A known configuration in which no transition can be legal, whatever its path.
@@ -44,6 +42,12 @@ pub(in crate::toolpath::strategy::vcarve) enum MachineKnowledge {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::toolpath::strategy::vcarve) enum RetractHazard {
     Config(ConfigViolation),
+    InvalidClamp {
+        clamp: usize,
+    },
+    OutsideZTravel {
+        z: f64,
+    },
     /// A point of the retract lies outside the machine's X/Y travel.
     OutsideTravel {
         x: f64,
@@ -84,9 +88,10 @@ pub(in crate::toolpath::strategy::vcarve) struct ObstacleChecker<'a> {
     /// parameters are all finite and valid and no [`ConfigViolation`] holds. When false, all
     /// non-full-retract transitions refuse.
     pub(in crate::toolpath::strategy::vcarve) obstacles_known: bool,
+    travel_known: bool,
     knowledge: MachineKnowledge,
     violation: Option<ConfigViolation>,
-    clamps_ok: bool,
+    invalid_clamp: Option<usize>,
 }
 
 impl<'a> ObstacleChecker<'a> {
@@ -140,15 +145,17 @@ impl<'a> ObstacleChecker<'a> {
             None
         };
         let dims_ok = travel_ok && stock_t.is_finite() && stock_t > 0.0 && violation.is_none();
-        let clamps_ok = env.clamps.iter().all(|c| {
-            c.x.is_finite()
+        let invalid_clamp = env.clamps.iter().position(|c| {
+            !(c.x.is_finite()
                 && c.y.is_finite()
                 && c.w.is_finite()
                 && c.h.is_finite()
                 && c.height.is_finite()
-                && c.w >= 0.0
-                && c.h >= 0.0
-                && c.height >= 0.0
+                && (c.x + c.w).is_finite()
+                && (c.y + c.h).is_finite()
+                && c.w > 0.0
+                && c.h > 0.0
+                && c.height >= 0.0)
         });
         let shank_r = (tool.shank * 0.5).max(tool.dia * 0.5).max(0.0);
         let body_r = shank_r + XY_CLEAR_MARGIN;
@@ -169,19 +176,35 @@ impl<'a> ObstacleChecker<'a> {
             stock_t,
             z0,
             sz,
-            obstacles_known: holder_ok && dims_ok && clamps_ok,
+            obstacles_known: holder_ok && dims_ok && invalid_clamp.is_none(),
+            travel_known: travel_ok,
             knowledge: if !travel_ok || !(stock_t.is_finite() && stock_t > 0.0) {
                 MachineKnowledge::Unknown(UnknownMachineInfo::Travel)
             } else if !holder_ok {
                 MachineKnowledge::Unknown(UnknownMachineInfo::Holder)
-            } else if !clamps_ok {
-                MachineKnowledge::Unknown(UnknownMachineInfo::Clamps)
             } else {
                 MachineKnowledge::Known
             },
             violation,
-            clamps_ok,
+            invalid_clamp,
         }
+    }
+
+    pub(in crate::toolpath::strategy::vcarve) fn invalid_clamp(&self) -> Option<usize> {
+        self.invalid_clamp
+    }
+
+    /// Check a planned segment in stock coordinates, allowing for the post's coordinate rounding.
+    pub(in crate::toolpath::strategy::vcarve) fn clamp_contact(
+        &self,
+        mut a: [f64; 3],
+        mut b: [f64; 3],
+    ) -> Option<(usize, checks::Part)> {
+        a[2] -= Z_CLEAR_MARGIN;
+        b[2] -= Z_CLEAR_MARGIN;
+        self.clamps.iter().enumerate().find_map(|(i, c)| {
+            checks::clamp_contact_seg(c, a, b, self.body_r, self.holder).map(|part| (i, part))
+        })
     }
 
     /// What is known about the machine (travel, holder and clamp data).
@@ -189,7 +212,7 @@ impl<'a> ObstacleChecker<'a> {
         self.knowledge
     }
 
-    /// Check one full-retract move `a -> b` (vertical lift, horizontal traverse at safe Z, or the
+    /// Check an emitted segment or full-retract move `a -> b` (vertical lift, horizontal traverse at safe Z, or the
     /// rapid approach down to just above the stock), plus the depth the tool then plunges to.
     ///
     /// Always checked, because the data is known whatever the machine: finiteness, every
@@ -197,12 +220,15 @@ impl<'a> ObstacleChecker<'a> {
     /// holder's stick-out against `entry_depth`, the depth below the real stock top (Z = 0, not the
     /// air-cut lifted `z0`) the tool then plunges to (when the holder is known). Checked only with
     /// known machine travel: machine X/Y travel and the safe-Z-vs-Z-travel configuration.
-    pub(in crate::toolpath::strategy::vcarve) fn full_retract_move_hazard(
+    pub(in crate::toolpath::strategy::vcarve) fn movement_hazard(
         &self,
         a: [f64; 3],
         b: [f64; 3],
         entry_depth: f64,
     ) -> Option<RetractHazard> {
+        if let Some(clamp) = self.invalid_clamp {
+            return Some(RetractHazard::InvalidClamp { clamp });
+        }
         if let Some(v) = self.violation {
             return Some(RetractHazard::Config(v));
         }
@@ -210,13 +236,22 @@ impl<'a> ObstacleChecker<'a> {
             if !(p[0].is_finite() && p[1].is_finite() && p[2].is_finite()) {
                 return Some(RetractHazard::NonFinite);
             }
-            if self.knowledge != MachineKnowledge::Unknown(UnknownMachineInfo::Travel)
+            if self.travel_known
                 && (p[0] < -0.01
                     || p[1] < -0.01
                     || p[0] > self.machine_x + 0.01
                     || p[1] > self.machine_y + 0.01)
             {
                 return Some(RetractHazard::OutsideTravel { x: p[0], y: p[1] });
+            }
+            if self.travel_known
+                && self.stock_t.is_finite()
+                && self.stock_t > 0.0
+                && (p[2] < self.z0 - self.stock_t - 0.5
+                    || p[2] > self.machine_z - self.stock_t + 0.02
+                    || self.z0 - p[2] > self.machine_z + 1e-6)
+            {
+                return Some(RetractHazard::OutsideZTravel { z: p[2] });
             }
         }
         if let Some(h) = self.holder {
@@ -227,21 +262,11 @@ impl<'a> ObstacleChecker<'a> {
                 });
             }
         }
-        if self.clamps_ok {
-            // Same frame as `checks::run` and `seg_clear_of_clamps`: clamp heights against move Z.
-            for (ci, c) in self.clamps.iter().enumerate() {
-                match checks::clamp_contact_seg(c, a, b, self.body_r, self.holder) {
-                    Some(checks::Part::Cutter) => {
-                        return Some(RetractHazard::ClampCutter { clamp: ci })
-                    }
-                    Some(checks::Part::Holder) => {
-                        return Some(RetractHazard::ClampHolder { clamp: ci })
-                    }
-                    None => {}
-                }
-            }
-        }
-        None
+        // Same frame as `checks::run` and `seg_clear_of_clamps`: clamp heights against move Z.
+        self.clamp_contact(a, b).map(|(clamp, part)| match part {
+            checks::Part::Cutter => RetractHazard::ClampCutter { clamp },
+            checks::Part::Holder => RetractHazard::ClampHolder { clamp },
+        })
     }
 
     /// True if the straight 3D move `a -> b` stays clear of configured clamps (cutter + holder).
@@ -252,9 +277,7 @@ impl<'a> ObstacleChecker<'a> {
         if !self.obstacles_known {
             return false;
         }
-        self.clamps
-            .iter()
-            .all(|c| checks::clamp_contact_seg(c, a, b, self.body_r, self.holder).is_none())
+        self.clamp_contact(a, b).is_none()
     }
 
     /// True if the enabled tool holder stays strictly above the stock surface `z0` along `a -> b`.
