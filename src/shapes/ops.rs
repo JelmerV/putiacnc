@@ -472,8 +472,7 @@ pub fn add_operation(
         p.f_dir = None;
         p.custom2 = None;
     }
-    d.oid = d.oid.max(d.ops.iter().map(|o| o.id).max().unwrap_or(0)) + 1;
-    let id = d.oid;
+    let id = d.new_operation_id().get();
     d.ops.push(Operation {
         name: String::new(),
         id,
@@ -536,8 +535,8 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
     let mut plug = base.clone();
     plug.kind = OpKind::Plug;
     plug.fit = Some(0.05);
-    let first = d.oid.max(d.ops.iter().map(|o| o.id).max().unwrap_or(0)) + 1;
-    d.oid = first + 1;
+    let first = d.new_operation_id().get();
+    let plug_id = d.new_operation_id().get();
     d.ops.push(Operation {
         name: String::new(),
         id: first,
@@ -545,7 +544,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
     });
     d.ops.push(Operation {
         name: String::new(),
-        id: first + 1,
+        id: plug_id,
         p: plug,
     });
     d.act = first;
@@ -571,7 +570,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
             .map(|mut l| {
                 mirror_x(&mut l, cx);
                 translate(&mut l, w + 10.0, 0.0);
-                l.set_operation(first + 1);
+                l.set_operation(plug_id);
                 l
             })
             .collect();

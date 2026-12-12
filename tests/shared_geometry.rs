@@ -100,6 +100,48 @@ fn legacy_single_ids_and_shared_arrays_round_trip_without_duplicate_geometry() {
     );
 }
 #[test]
+fn operation_id_wire_forms_save_with_the_canonical_field_and_cardinality() {
+    use patiocnc_core::model::LoopData;
+    use serde_json::json;
+
+    for field in ["op", "ops"] {
+        for (input, canonical) in [
+            (json!(0), json!(0)),
+            (json!([]), json!(0)),
+            (json!(7), json!(7)),
+            (json!([0, 7, 7]), json!(7)),
+            (json!([1, 2]), json!([1, 2])),
+            (json!([2, 0, 1, 2]), json!([1, 2])),
+        ] {
+            let shape: LoopData =
+                serde_json::from_value(json!({(field): input, "pts": []})).unwrap();
+            let saved = serde_json::to_value(shape).unwrap();
+            assert_eq!(saved["op"], canonical);
+            assert!(saved.get("ops").is_none());
+        }
+    }
+}
+
+#[test]
+fn active_operation_and_first_layer_keep_their_distinct_wire_defaults() {
+    use serde_json::json;
+
+    let mut wire = serde_json::to_value(project()).unwrap();
+    for (act, layer) in [(0, 0), (1, 3)] {
+        wire["data"]["act"] = json!(act);
+        wire["data"]["active_layer"] = json!(layer);
+        wire["data"]["hidden_ops"] = json!([2]);
+        let file: ProjectFile = serde_json::from_value(wire.clone()).unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&save_project(&file).unwrap()).unwrap();
+        assert_eq!(saved["data"]["act"], json!(act));
+        assert_eq!(
+            saved["data"].get("active_layer"),
+            (layer != 0).then_some(&json!(layer))
+        );
+        assert_eq!(saved["data"]["hidden_ops"], json!([2]));
+    }
+}
+#[test]
 fn membership_edits_and_deletion_change_only_the_chosen_operation() {
     let mut p = project();
     let d = &mut p.data;

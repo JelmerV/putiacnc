@@ -452,6 +452,19 @@ mod tests {
     }
 
     #[test]
+    fn typed_id_migration_preserves_fixture_fingerprints() {
+        let project = crate::load_project(include_str!(
+            "../../tests/data/two_ops_toolchange.project.json"
+        ))
+        .unwrap();
+        let data = &project.data;
+        let fingerprints = crate::history::part_fingerprints(data);
+        let operation = op_key(data, data.machine.as_ref().unwrap(), 0, Units::Metric);
+        assert_eq!(fingerprints, (5545660861280991604, 3308572194209289611));
+        assert_eq!(operation, OpKey([7981067967456040120, 6666108248032211518]));
+    }
+
+    #[test]
     fn op_key_is_id_and_order_invariant_with_manual_tabs() {
         let base = tab_project(Some(vec![tab(0.25, 0.5)]));
         let k = key(&base);
