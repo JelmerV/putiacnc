@@ -1113,6 +1113,15 @@ mod tests {
             e.contains("clamp 1"),
             "a V-carve through a clamp is reported: {e}"
         );
+        d.clamps.push(crate::model::Clamp {
+            x: 80.0,
+            y: 80.0,
+            w: -1.0,
+            h: 5.0,
+            height: 5.0,
+        });
+        let e = generate(&d, Units::Metric).map(|_| ()).unwrap_err();
+        assert!(e.contains("clamp 2") && e.contains("invalid"), "{e}");
     }
 
     #[test]

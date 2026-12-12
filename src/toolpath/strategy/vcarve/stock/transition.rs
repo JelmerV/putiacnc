@@ -73,7 +73,6 @@ pub(in crate::toolpath::strategy::vcarve) struct TransitionFailure {
 
 impl std::fmt::Display for TransitionFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use super::obstacles::ConfigViolation;
         use crate::i18n::tr_f;
         let n2 = |v: f64| format!("{v:.2}");
         let at = tr_f(
@@ -85,7 +84,17 @@ impl std::fmt::Display for TransitionFailure {
                 ("y1", &n2(self.to[1])),
             ],
         );
-        let why = match self.hazard {
+        write!(f, "{at}: {}", self.hazard)
+    }
+}
+
+impl std::fmt::Display for RetractHazard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use super::obstacles::ConfigViolation;
+        use crate::i18n::tr_f;
+        let n2 = |v: f64| format!("{v:.2}");
+        let why = match *self {
+            RetractHazard::OutsideZTravel {z} => tr_f("Z{z} is outside the machine's travel", &[("z",&n2(z))]),
             RetractHazard::Config(ConfigViolation::SafeZBeyondTravel { needed, travel }) => tr_f(
                 "stock thickness plus safe Z needs {needed} mm of Z travel, the machine has {travel} mm",
                 &[("needed", &n2(needed)), ("travel", &n2(travel))],
@@ -96,6 +105,9 @@ impl std::fmt::Display for TransitionFailure {
             ),
             RetractHazard::OutsideTravel { x, y } => {
                 tr_f("X{x} Y{y} is outside the machine's travel", &[("x", &n2(x)), ("y", &n2(y))])
+            }
+            RetractHazard::InvalidClamp { clamp } => {
+                tr_f("clamp {n} has an invalid position or dimensions", &[("n", &(clamp + 1))])
             }
             RetractHazard::ClampCutter { clamp } => {
                 tr_f("the tool runs into clamp {n} even at safe Z", &[("n", &(clamp + 1))])
@@ -109,7 +121,7 @@ impl std::fmt::Display for TransitionFailure {
             ),
             RetractHazard::NonFinite => tr_f("a coordinate is not a number", &[]),
         };
-        write!(f, "{at}: {why}")
+        f.write_str(&why)
     }
 }
 
@@ -365,11 +377,11 @@ pub(super) fn validate_full_retract(
                 },
             ));
         }
-        if let Some(h) = obs.full_retract_move_hazard(s.from, s.to, entry_depth) {
+        if let Some(h) = obs.movement_hazard(s.from, s.to, entry_depth) {
             return Err(h);
         }
     }
-    if let Some(h) = obs.full_retract_move_hazard(path.end, entry, entry_depth) {
+    if let Some(h) = obs.movement_hazard(path.end, entry, entry_depth) {
         return Err(h);
     }
     match obs.knowledge() {
