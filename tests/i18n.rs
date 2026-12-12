@@ -56,6 +56,16 @@ fn languages_switch_and_fall_back_to_english() {
         tr_n(3, "{n} shape selected.", "{n} shapes selected."),
         "3 shapes selected."
     );
+    for (code, copies, one, many) in [
+        ("nl", "Kopieën", "1 vorm geselecteerd.", "3 vormen geselecteerd."),
+        ("de", "Kopien", "1 Form ausgewählt.", "3 Formen ausgewählt."),
+    ] {
+        i18n::set_language(code);
+        assert_eq!(i18n::language(), code);
+        assert_eq!(tr("Copies"), copies);
+        assert_eq!(tr_n(1, "{n} shape selected.", "{n} shapes selected."), one);
+        assert_eq!(tr_n(3, "{n} shape selected.", "{n} shapes selected."), many);
+    }
     i18n::set_language("it");
     assert_eq!(tr("Copies"), "Copie");
     assert_eq!(
