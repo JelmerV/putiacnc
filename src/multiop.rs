@@ -1,6 +1,7 @@
 //! Editing several operations at once: which settings the selected operations share, the value they share or "Mixed" when their values
 //! differ, and setting one value on all of them. The Operations panel shows the card; what applies to which kind and how a value is read
 //! and written are decided here.
+use crate::ids::OperationId;
 use crate::model::{OpParams, ProjectData, Tool};
 use crate::opkind::OpKind;
 
@@ -10,7 +11,7 @@ pub enum Shared<T> {
     /// Every selected operation has this value.
     Same(T),
     /// They differ; each operation's own value, by operation id, in list order.
-    Mixed(Vec<(i64, T)>),
+    Mixed(Vec<(OperationId, T)>),
 }
 
 impl<T> Shared<T> {
@@ -68,7 +69,7 @@ impl Field {
 }
 
 /// The settings every one of these operations has.
-pub fn fields(d: &ProjectData, ids: &[i64]) -> Vec<Field> {
+pub fn fields(d: &ProjectData, ids: &[OperationId]) -> Vec<Field> {
     let kinds: Vec<OpKind> = d
         .ops
         .iter()
@@ -87,10 +88,10 @@ pub fn fields(d: &ProjectData, ids: &[i64]) -> Vec<Field> {
 /// A setting's value on each selected operation, as one value or Mixed. `None` when no selected operation exists.
 pub fn shared<T: PartialEq + Clone>(
     d: &ProjectData,
-    ids: &[i64],
+    ids: &[OperationId],
     get: impl Fn(&ProjectData, &OpParams) -> T,
 ) -> Option<Shared<T>> {
-    let vals: Vec<(i64, T)> = d
+    let vals: Vec<(OperationId, T)> = d
         .ops
         .iter()
         .filter(|o| ids.contains(&o.id))
@@ -112,7 +113,7 @@ pub fn pass_depth(d: &ProjectData, p: &OpParams) -> f64 {
 }
 
 /// Changes every selected operation with `f`. True when any of them changed.
-pub fn set(d: &mut ProjectData, ids: &[i64], f: impl Fn(&mut OpParams)) -> bool {
+pub fn set(d: &mut ProjectData, ids: &[OperationId], f: impl Fn(&mut OpParams)) -> bool {
     let mut changed = false;
     for o in d.ops.iter_mut().filter(|o| ids.contains(&o.id)) {
         let before = o.p.clone();
@@ -123,7 +124,7 @@ pub fn set(d: &mut ProjectData, ids: &[i64], f: impl Fn(&mut OpParams)) -> bool 
 }
 
 /// The cutters that can do every one of these operations: a pen for drawing operations only, a cutter for the others.
-pub fn tools_for<'a>(d: &'a ProjectData, ids: &[i64]) -> Vec<&'a Tool> {
+pub fn tools_for<'a>(d: &'a ProjectData, ids: &[OperationId]) -> Vec<&'a Tool> {
     let kinds: Vec<OpKind> = d
         .ops
         .iter()
@@ -141,7 +142,7 @@ pub fn tools_for<'a>(d: &'a ProjectData, ids: &[i64]) -> Vec<&'a Tool> {
 }
 
 /// Why the selected operations cannot share a cutter, if they cannot.
-pub fn tools_note(d: &ProjectData, ids: &[i64]) -> Option<&'static str> {
+pub fn tools_note(d: &ProjectData, ids: &[OperationId]) -> Option<&'static str> {
     let kinds: Vec<OpKind> = d
         .ops
         .iter()
@@ -159,7 +160,7 @@ mod tests {
     use super::*;
     use crate::shapes;
 
-    fn project() -> (ProjectData, i64, i64, i64) {
+    fn project() -> (ProjectData, OperationId, OperationId, OperationId) {
         let mut d = crate::load_project(include_str!(
             "../tests/data/two_ops_toolchange.project.json"
         ))
@@ -168,7 +169,7 @@ mod tests {
         let (a, b) = (d.ops[0].id, d.ops[1].id);
         let first_id = d.loops[0].id;
         shapes::add_operation(&mut d, &[first_id].into_iter().collect(), OpKind::Drill);
-        (d.clone(), a, b, d.act)
+        (d.clone(), a, b, d.act.unwrap())
     }
 
     #[test]
@@ -236,7 +237,7 @@ mod tests {
         for o in &mut d.ops {
             o.p.pass_depth = None;
         }
-        let pd = |d: &ProjectData, id: i64| {
+        let pd = |d: &ProjectData, id: OperationId| {
             let o = d.ops.iter().find(|o| o.id == id).unwrap();
             pass_depth(d, &o.p)
         };

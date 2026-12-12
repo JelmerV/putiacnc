@@ -232,9 +232,9 @@ mod tests {
         ))
         .unwrap()
         .data;
-        d.loops.push(shapes::new_point([5.0, 5.0], 0));
+        d.loops.push(shapes::new_point([5.0, 5.0], None));
         d.loops
-            .push(shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap());
+            .push(shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, None).unwrap());
         crate::ids::normalize(&mut d);
         d
     }

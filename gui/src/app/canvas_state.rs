@@ -2,6 +2,7 @@
 //! snap/grid toggles, view overlays, and 2D preview textures.
 use crate::app::{Drag, Mode, NodeDrag};
 use eframe::egui::Vec2;
+use patiocnc_core::ids::OperationId;
 use std::collections::BTreeSet;
 
 /// The 2D view's overlays: what is drawn on top of the design. Grouped so that the workspace round-trip can copy them
@@ -183,7 +184,7 @@ pub struct CanvasState {
     /// The Measure tool: the first point, then the second (a finished measurement stays until the next click or Esc). Never saved.
     pub measure: Vec<[f64; 2]>,
     /// Operation whose holding tabs are being placed on the canvas, and the tab being dragged.
-    pub tab_edit: Option<i64>,
+    pub tab_edit: Option<OperationId>,
     pub tab_drag: Option<TabRef>,
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
     pub node_edit: Option<u64>,
@@ -191,7 +192,7 @@ pub struct CanvasState {
     pub node_drag: NodeDrag,
     pub node_tol: f64,
     pub pick_cycle: Option<([f64; 2], Vec<u64>, usize)>,
-    pub solo_op: Option<i64>,
+    pub solo_op: Option<OperationId>,
     /// The preview of the tool whose dialog is open, and whether previews are wanted.
     pub ghost: crate::preview::Ghost,
     pub preview_on: bool,

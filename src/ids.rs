@@ -41,7 +41,7 @@ impl std::fmt::Display for OperationId {
 impl ProjectData {
     /// Reserve an operation id above the saved counter and all existing operations.
     pub fn new_operation_id(&mut self) -> OperationId {
-        let highest = self.ops.iter().map(|op| op.id).max().unwrap_or(0);
+        let highest = self.ops.iter().map(|op| op.id.get()).max().unwrap_or(0);
         self.oid = self.oid.max(highest) + 1;
         OperationId(self.oid)
     }
@@ -351,7 +351,7 @@ mod tests {
                 ..Default::default()
             }],
             tabs: vec![PartTabPt {
-                op: 1,
+                op: crate::ids::OperationId::from_wire(1).unwrap(),
                 s: shape,
                 x: 0.0,
                 y: 0.0,

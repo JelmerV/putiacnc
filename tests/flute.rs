@@ -189,7 +189,10 @@ fn a_stitch_crosses_the_line_lifted_and_cuts_at_its_far_points() {
 fn a_constant_flute_on_a_straight_line_is_one_move_per_pass() {
     let mut f = project();
     f.data.ops.truncate(1);
-    f.data.loops.retain(|l| l.ops.contains(&1));
+    f.data.loops.retain(|l| {
+        l.ops
+            .contains(&patiocnc_core::ids::OperationId::from_wire(1).unwrap())
+    });
     f.data.loops.truncate(1);
     f.data.ops[0].p.flute = Some(patiocnc_core::flute::Flute {
         profile: patiocnc_core::flute::Profile::Constant,

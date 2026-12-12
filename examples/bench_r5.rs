@@ -18,6 +18,7 @@ use patiocnc_core::crosscheck;
 use patiocnc_core::dxf;
 use patiocnc_core::expand;
 use patiocnc_core::history::History;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::machines;
 use patiocnc_core::model::{
     Clamp, GridArray, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
@@ -154,9 +155,14 @@ fn build_mixed_5k_loops() -> Vec<LoopData> {
         let x0 = 10.0 + c as f64 * 14.0;
         let y0 = 10.0 + r as f64 * 14.0;
         let mut lp = if i % 2 == 0 {
-            shapes::new_rect([x0, y0], [x0 + 9.0, y0 + 9.0], 0.0, 1)
+            shapes::new_rect(
+                [x0, y0],
+                [x0 + 9.0, y0 + 9.0],
+                0.0,
+                OperationId::from_wire(1),
+            )
         } else {
-            shapes::new_circle([x0 + 4.5, y0 + 4.5], 4.5, 1)
+            shapes::new_circle([x0 + 4.5, y0 + 4.5], 4.5, OperationId::from_wire(1))
         };
         lp.id = (i + 1) as u64;
         loops.push(lp);
@@ -183,7 +189,7 @@ fn build_grid_5k_project() -> ProjectFile {
     p.depth = 3.0;
     d.ops.push(Operation {
         name: "Grid profile".into(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.loops.clear();
@@ -191,7 +197,12 @@ fn build_grid_5k_project() -> ProjectFile {
         let (c, r) = (i % cols, i / cols);
         let x0 = 10.0 + c as f64 * 12.0;
         let y0 = 10.0 + r as f64 * 12.0;
-        let mut lp = shapes::new_rect([x0, y0], [x0 + 8.0, y0 + 8.0], 0.0, 1);
+        let mut lp = shapes::new_rect(
+            [x0, y0],
+            [x0 + 8.0, y0 + 8.0],
+            0.0,
+            OperationId::from_wire(1),
+        );
         lp.id = (i + 1) as u64;
         d.loops.push(lp);
     }
@@ -215,7 +226,7 @@ fn build_large_parts_array_project() -> ProjectData {
     p1.depth = 6.0;
     d.ops.push(Operation {
         name: "Part outline".into(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p: p1,
     });
     let mut p2 = shapes::default_op_params(&tool);
@@ -223,13 +234,13 @@ fn build_large_parts_array_project() -> ProjectData {
     p2.depth = 4.0;
     d.ops.push(Operation {
         name: "Pockets".into(),
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         p: p2,
     });
     d.loops.clear();
 
     // 10x10 live grid array of pocket circles
-    let mut arr_shape = shapes::new_circle([20.0, 20.0], 6.0, 2);
+    let mut arr_shape = shapes::new_circle([20.0, 20.0], 6.0, OperationId::from_wire(2));
     arr_shape.id = 10;
     arr_shape.arr = Some(1);
     d.loops.push(arr_shape);
@@ -252,7 +263,7 @@ fn build_large_parts_array_project() -> ProjectData {
 
     // Linked PartDef with 6 shapes (outer rounded rect + 5 holes)
     let mut part_loops = Vec::with_capacity(6);
-    let mut outer = shapes::new_rect([-20.0, -14.0], [20.0, 14.0], 3.0, 1);
+    let mut outer = shapes::new_rect([-20.0, -14.0], [20.0, 14.0], 3.0, OperationId::from_wire(1));
     outer.id = 101;
     part_loops.push(outer);
     for (k, c) in [
@@ -265,7 +276,7 @@ fn build_large_parts_array_project() -> ProjectData {
     .iter()
     .enumerate()
     {
-        let mut hole = shapes::new_circle(*c, 3.0, 2);
+        let mut hole = shapes::new_circle(*c, 3.0, OperationId::from_wire(2));
         hole.id = 102 + k as u64;
         part_loops.push(hole);
     }
@@ -397,7 +408,7 @@ fn build_open_segments_for_cleanup(chains: usize, segs_per_chain: usize) -> Vec<
                 std::f64::consts::TAU * ((k + 1) % segs_per_chain) as f64 / segs_per_chain as f64;
             let p0 = [cx + r * a0.cos(), cy + r * a0.sin()];
             let p1 = [cx + r * a1.cos(), cy + r * a1.sin()];
-            if let Some(mut lp) = shapes::new_poly(&[p0, p1], false, 0) {
+            if let Some(mut lp) = shapes::new_poly(&[p0, p1], false, None) {
                 lp.id = id;
                 id += 1;
                 loops.push(lp);
@@ -989,7 +1000,7 @@ fn main() -> Result<(), String> {
                     [(i % 40) as f64 * 10.0, (i / 40) as f64 * 10.0],
                     [(i % 40) as f64 * 10.0 + 6.0, (i / 40) as f64 * 10.0 + 6.0],
                     0.0,
-                    0,
+                    None,
                 );
                 lp.id = (i + 1) as u64;
                 lp

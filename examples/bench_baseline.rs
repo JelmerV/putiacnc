@@ -9,6 +9,7 @@
 
 use patiocnc_core::crosscheck;
 use patiocnc_core::expand;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::machines;
 use patiocnc_core::model::{
     GridArray, Machine, Operation, PartDef, PartInstance, ProjectData, ProjectFile, Units,
@@ -172,7 +173,7 @@ fn build_grid_fixture(count: usize, name: &'static str, description: &'static st
     p.depth = 3.0;
     d.ops.push(Operation {
         name: "Grid profile".into(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.loops.clear();
@@ -180,7 +181,12 @@ fn build_grid_fixture(count: usize, name: &'static str, description: &'static st
         let (c, r) = (i % cols, i / cols);
         let x0 = 10.0 + c as f64 * 12.0;
         let y0 = 10.0 + r as f64 * 12.0;
-        let mut lp = shapes::new_rect([x0, y0], [x0 + 8.0, y0 + 8.0], 0.0, 1);
+        let mut lp = shapes::new_rect(
+            [x0, y0],
+            [x0 + 8.0, y0 + 8.0],
+            0.0,
+            OperationId::from_wire(1),
+        );
         lp.id = (i + 1) as u64;
         d.loops.push(lp);
     }
@@ -215,7 +221,7 @@ fn build_array_parts_fixture() -> Fixture {
     p1.depth = 6.0;
     d.ops.push(Operation {
         name: "Part outline".into(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p: p1,
     });
 
@@ -224,13 +230,13 @@ fn build_array_parts_fixture() -> Fixture {
     p2.depth = 4.0;
     d.ops.push(Operation {
         name: "Array pockets".into(),
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         p: p2,
     });
 
     d.loops.clear();
     // 5x5 live grid array of pocket circles
-    let mut arr_shape = shapes::new_circle([20.0, 20.0], 6.0, 2);
+    let mut arr_shape = shapes::new_circle([20.0, 20.0], 6.0, OperationId::from_wire(2));
     arr_shape.id = 10;
     arr_shape.arr = Some(1);
     d.loops.push(arr_shape);
@@ -252,9 +258,9 @@ fn build_array_parts_fixture() -> Fixture {
     });
 
     // Linked PartDef with outer rect + inner hole, placed 12 times (rotated & mirrored)
-    let mut outer = shapes::new_rect([-12.0, -8.0], [12.0, 8.0], 2.0, 1);
+    let mut outer = shapes::new_rect([-12.0, -8.0], [12.0, 8.0], 2.0, OperationId::from_wire(1));
     outer.id = 101;
-    let mut inner = shapes::new_circle([0.0, 0.0], 3.5, 2);
+    let mut inner = shapes::new_circle([0.0, 0.0], 3.5, OperationId::from_wire(2));
     inner.id = 102;
     d.parts.push(PartDef {
         id: 100,

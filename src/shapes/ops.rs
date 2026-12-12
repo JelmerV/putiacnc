@@ -1,6 +1,7 @@
 //! Holding tabs, reference repair, shape deletion, group copying, and operation assignment/lifecycle.
 
 use crate::i18n::tr;
+use crate::ids::{LayerId, OperationId};
 use crate::model::*;
 use crate::opkind::OpKind;
 
@@ -21,7 +22,7 @@ pub fn tab_anchor(loops: &[LoopData], id: u64, p: [f64; 2]) -> Option<TabPt> {
 
 /// Where a tab sits now: the point on its shape's outline (and the outline direction there).
 /// `None` when the shape is gone, is not a closed shape of operation `op`, or has no outline.
-pub fn tab_resolve(loops: &[LoopData], op: i64, t: &TabPt) -> Option<([f64; 2], [f64; 2])> {
+pub fn tab_resolve(loops: &[LoopData], op: OperationId, t: &TabPt) -> Option<([f64; 2], [f64; 2])> {
     let l = loops
         .iter()
         .find(|l| l.id == t.s)
@@ -57,15 +58,15 @@ pub fn tab_positions(
 /// and active operations that are gone are forgotten, and tabs on shapes that are gone are dropped. Undo and redo can bring back a step
 /// that was made when an operation still existed (Edit > Redo of a drawing step after the operation was removed), so it runs after them.
 pub fn repair_refs(d: &mut ProjectData) {
-    let ids: Vec<i64> = d.ops.iter().map(|o| o.id).collect();
+    let ids: Vec<OperationId> = d.ops.iter().map(|o| o.id).collect();
     for l in &mut d.loops {
-        l.ops.retain(|id| *id != 0 && ids.contains(id));
+        l.ops.retain(|id| id.get() != 0 && ids.contains(id));
         l.ops.sort_unstable();
         l.ops.dedup();
     }
     d.hidden_ops.retain(|h| ids.contains(h));
-    if d.act != 0 && !ids.contains(&d.act) {
-        d.act = ids.first().copied().unwrap_or(0);
+    if d.act.is_some_and(|id| !ids.contains(&id)) {
+        d.act = ids.first().copied();
     }
     let live: std::collections::HashMap<u64, &LoopData> =
         d.loops.iter().map(|l| (l.id, l)).collect();
@@ -89,7 +90,7 @@ pub fn repair_refs(d: &mut ProjectData) {
 /// counted as on the first layer; without this a later layer that got the same id (`add_layer` takes the highest id + 1) would take
 /// those shapes and be cut by those operations.
 fn repair_layer_refs(d: &mut ProjectData) {
-    let live: Vec<i64> = std::iter::once(0)
+    let live: Vec<LayerId> = std::iter::once(LayerId::FIRST)
         .chain(d.layers.iter().map(|l| l.id))
         .collect();
     for l in d
@@ -105,7 +106,7 @@ fn repair_layer_refs(d: &mut ProjectData) {
         o.p.layers.retain(|id| live.contains(id));
     }
     if !live.contains(&d.active_layer) {
-        d.active_layer = 0;
+        d.active_layer = LayerId::FIRST;
     }
 }
 
@@ -139,8 +140,8 @@ mod delete_tests {
     fn two_rects(first_id: u64, second_id: u64) -> ProjectData {
         let mut d = blank_project().data;
         d.loops = vec![
-            new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0),
-            new_rect([20.0, 0.0], [30.0, 10.0], 0.0, 0),
+            new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None),
+            new_rect([20.0, 0.0], [30.0, 10.0], 0.0, None),
         ];
         d.loops[0].id = first_id;
         d.loops[1].id = second_id;
@@ -204,7 +205,7 @@ pub fn tabs_copy(ops: &mut [Operation], from: u64, to: u64) {
 }
 
 /// Starting tabs for manual placement, anchored to their shapes: like `auto_tab_points`.
-pub fn auto_tabs(loops: &[LoopData], op: i64, n: usize) -> Vec<TabPt> {
+pub fn auto_tabs(loops: &[LoopData], op: OperationId, n: usize) -> Vec<TabPt> {
     let mut out = Vec::new();
     for l in loops
         .iter()
@@ -220,7 +221,7 @@ pub fn auto_tabs(loops: &[LoopData], op: i64, n: usize) -> Vec<TabPt> {
 }
 
 /// Starting tabs for manual placement: `n` evenly spaced points along every closed outline of operation `op`.
-pub fn auto_tab_points(loops: &[LoopData], op: i64, n: usize) -> Vec<[f64; 2]> {
+pub fn auto_tab_points(loops: &[LoopData], op: OperationId, n: usize) -> Vec<[f64; 2]> {
     let mut out = Vec::new();
     for l in loops
         .iter()
@@ -353,7 +354,7 @@ pub fn add_operation(
     d: &mut ProjectData,
     sel: &std::collections::BTreeSet<u64>,
     kind: OpKind,
-) -> Option<Vec<i64>> {
+) -> Option<Vec<OperationId>> {
     if kind == OpKind::Inlay {
         add_inlay(d, sel);
         return None;
@@ -472,7 +473,7 @@ pub fn add_operation(
         p.f_dir = None;
         p.custom2 = None;
     }
-    let id = d.new_operation_id().get();
+    let id = d.new_operation_id();
     d.ops.push(Operation {
         name: String::new(),
         id,
@@ -506,7 +507,7 @@ pub fn add_operation(
             l.add_operation(id);
         }
     }
-    d.act = id;
+    d.act = Some(id);
     Some(from)
 }
 
@@ -535,8 +536,8 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
     let mut plug = base.clone();
     plug.kind = OpKind::Plug;
     plug.fit = Some(0.05);
-    let first = d.new_operation_id().get();
-    let plug_id = d.new_operation_id().get();
+    let first = d.new_operation_id();
+    let plug_id = d.new_operation_id();
     d.ops.push(Operation {
         name: String::new(),
         id: first,
@@ -547,7 +548,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
         id: plug_id,
         p: plug,
     });
-    d.act = first;
+    d.act = Some(first);
     let picked: Vec<usize> = crate::ids::positions(d, sel);
     for &i in &picked {
         d.loops[i].add_operation(first);
@@ -570,7 +571,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
             .map(|mut l| {
                 mirror_x(&mut l, cx);
                 translate(&mut l, w + 10.0, 0.0);
-                l.set_operation(plug_id);
+                l.set_operation(Some(plug_id));
                 l
             })
             .collect();
@@ -580,7 +581,7 @@ pub fn add_inlay(d: &mut ProjectData, sel: &std::collections::BTreeSet<u64>) {
 
 /// The shapes of operation `op` as they are cut (`expand::for_cutting`), in drawing order: the top-level ones and those of the Part
 /// instances that are cut, but not the copies of live arrays (an inlay has one placement).
-fn pocket_shapes(d: &ProjectData, op: i64) -> Vec<LoopData> {
+fn pocket_shapes(d: &ProjectData, op: OperationId) -> Vec<LoopData> {
     let e = crate::expand::for_cutting(d);
     e.as_ref()
         .loops
@@ -597,8 +598,8 @@ fn pocket_shapes(d: &ProjectData, op: i64) -> Vec<LoopData> {
 /// Shapes are removed and added, so indices of later shapes change; the caller fixes the selection.
 pub fn put_plug_on_piece(
     d: &mut ProjectData,
-    pocket_id: i64,
-    plug_id: i64,
+    pocket_id: OperationId,
+    plug_id: OperationId,
     piece: Option<crate::model::PlugPiece>,
 ) {
     // by place in the list: shapes made in code can still share id 0, and an unrelated shape must not go with them
@@ -635,7 +636,7 @@ pub fn put_plug_on_piece(
             .map(|mut l| {
                 mirror_x(&mut l, cx);
                 translate(&mut l, dx, dy);
-                l.set_operation(plug_id);
+                l.set_operation(Some(plug_id));
                 l
             })
             .collect();
@@ -646,11 +647,11 @@ pub fn put_plug_on_piece(
     }
 }
 
-/// Adds references from operation `op` to selected geometry. Zero clears all references. Returns how many shapes changed.
+/// Adds references from operation `op` to selected geometry. None clears all references. Returns how many shapes changed.
 pub fn assign_to_op(
     loops: &mut [LoopData],
     sel: &std::collections::BTreeSet<u64>,
-    op: i64,
+    op: Option<OperationId>,
 ) -> usize {
     let picked: Vec<usize> = loops
         .iter()
@@ -661,12 +662,10 @@ pub fn assign_to_op(
     let mut n = 0;
     for k in picked {
         let l = &mut loops[k];
-        if op == 0 {
-            if !l.ops.is_empty() {
-                l.ops.clear();
-                n += 1;
-            }
-        } else if l.add_operation(op) {
+        if let Some(id) = op {
+            n += usize::from(l.add_operation(id));
+        } else if !l.ops.is_empty() {
+            l.ops.clear();
             n += 1;
         }
     }
@@ -740,7 +739,7 @@ pub enum Membership {
 pub fn edit_operation_shapes(
     d: &mut crate::model::ProjectData,
     sel: &std::collections::BTreeSet<u64>,
-    op: i64,
+    op: OperationId,
     how: Membership,
 ) -> bool {
     if !d.ops.iter().any(|o| o.id == op) {
@@ -784,12 +783,12 @@ pub fn edit_operation_shapes(
             p.tabs
                 .retain(|t| t.op != op || ls.iter().any(|l| l.id == t.s && l.uses_operation(op)));
         }
-        d.act = op;
+        d.act = Some(op);
     }
     changed
 }
 
-pub fn remove_operation(d: &mut ProjectData, id: i64) -> bool {
+pub fn remove_operation(d: &mut ProjectData, id: OperationId) -> bool {
     let Some(index) = d.ops.iter().position(|o| o.id == id) else {
         return false;
     };
@@ -798,15 +797,15 @@ pub fn remove_operation(d: &mut ProjectData, id: i64) -> bool {
         l.remove_operation(id);
     }
     d.hidden_ops.retain(|&o| o != id);
-    if d.act == id {
-        d.act = d.ops.get(index.saturating_sub(1)).map_or(0, |o| o.id);
+    if d.act == Some(id) {
+        d.act = d.ops.get(index.saturating_sub(1)).map(|o| o.id);
     }
     true
 }
 
 /// Restrict a generated sub-job to chosen operations, dropping the tabs of the shapes that go with the removed operations.
 /// The operation list stays intact so move/source-map operation numbers remain stable.
-pub fn retain_operation_geometry(d: &mut ProjectData, keep: &[i64], keep_unassigned: bool) {
+pub fn retain_operation_geometry(d: &mut ProjectData, keep: &[OperationId], keep_unassigned: bool) {
     // shapes are dropped by their place in the list: shapes made in code can still share id 0, so an id says nothing here
     let mut removed = Vec::new();
     for (i, l) in d.loops.iter_mut().enumerate() {
@@ -832,7 +831,7 @@ pub fn retain_operation_geometry(d: &mut ProjectData, keep: &[i64], keep_unassig
 }
 
 /// Move an operation into an insertion slot in the original list. References use stable IDs.
-pub fn reorder_operation(d: &mut ProjectData, id: i64, slot: usize) -> bool {
+pub fn reorder_operation(d: &mut ProjectData, id: OperationId, slot: usize) -> bool {
     let Some(from) = d.ops.iter().position(|o| o.id == id) else {
         return false;
     };
@@ -856,8 +855,8 @@ mod tests {
     #[test]
     fn mirroring_a_selection_flips_it_about_its_own_centre() {
         let mut loops = vec![
-            new_rect([10.0, 20.0], [30.0, 40.0], 0.0, 0),
-            new_rect([50.0, 20.0], [60.0, 25.0], 0.0, 0),
+            new_rect([10.0, 20.0], [30.0, 40.0], 0.0, None),
+            new_rect([50.0, 20.0], [60.0, 25.0], 0.0, None),
         ];
         for (i, l) in loops.iter_mut().enumerate() {
             l.id = (i + 1) as u64;
@@ -896,7 +895,7 @@ mod tests {
 
     #[test]
     fn mirror_y_flips_top_to_bottom() {
-        let mut l = new_poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 4.0]], true, 0).unwrap();
+        let mut l = new_poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 4.0]], true, None).unwrap();
         mirror_y(&mut l, 5.0);
         let b = bbox(&l).unwrap();
         assert!((b[1] - 6.0).abs() < 1e-6 && (b[3] - 10.0).abs() < 1e-6);
@@ -920,7 +919,7 @@ mod tests {
         let sq = new_poly(
             &[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]],
             true,
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         let mut only = std::collections::BTreeSet::new();
@@ -940,10 +939,20 @@ mod tests {
 
     #[test]
     fn corners_are_rounded_and_bevelled() {
-        let sq = new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 1);
+        let sq = new_rect([0.0, 0.0], [20.0, 20.0], 0.0, OperationId::from_wire(1));
         assert_eq!(corner_count(&sq), 4);
-        assert_eq!(corner_count(&new_circle([5.0, 5.0], 3.0, 1)), 0);
-        assert_eq!(corner_count(&new_ellipse([0.0, 0.0], [10.0, 6.0], 1)), 0);
+        assert_eq!(
+            corner_count(&new_circle([5.0, 5.0], 3.0, OperationId::from_wire(1))),
+            0
+        );
+        assert_eq!(
+            corner_count(&new_ellipse(
+                [0.0, 0.0],
+                [10.0, 6.0],
+                OperationId::from_wire(1)
+            )),
+            0
+        );
         let (f, n, lim) = round_corners(&sq, CornerKind::Fillet, 3.0).unwrap();
         assert_eq!((n, lim), (4, 0));
         assert!(
@@ -966,7 +975,12 @@ mod tests {
         assert_eq!(lim, 4);
         assert!((area_mm2(&big) - (400.0 - (4.0 - PI) * 100.0)).abs() < 3.0);
         // an open L: only the inner vertex is a corner
-        let l = new_poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]], false, 1).unwrap();
+        let l = new_poly(
+            &[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
+            false,
+            OperationId::from_wire(1),
+        )
+        .unwrap();
         assert_eq!(corner_count(&l), 1);
         let (lr, n, _) = round_corners(&l, CornerKind::Chamfer, 2.0).unwrap();
         assert_eq!(n, 1);
@@ -977,14 +991,14 @@ mod tests {
     }
 
     fn sq_to_circleish() -> LoopData {
-        let mut l = new_ellipse([0.0, 0.0], [10.0, 6.0], 1);
+        let mut l = new_ellipse([0.0, 0.0], [10.0, 6.0], OperationId::from_wire(1));
         l.el = None; // a plain polygon, as after node editing
         l
     }
 
     #[test]
     fn rotation_turns_a_shape_about_a_point() {
-        let mut l = new_rect([10.0, 0.0], [20.0, 4.0], 0.0, 1);
+        let mut l = new_rect([10.0, 0.0], [20.0, 4.0], 0.0, OperationId::from_wire(1));
         rotate_about(&mut l, 0.0, 0.0, 90.0);
         let b = bbox(&l).unwrap();
         assert!(
@@ -995,7 +1009,7 @@ mod tests {
             "{b:?}"
         );
         assert!(l.rc.is_none());
-        let mut c = new_circle([5.0, 0.0], 2.0, 1);
+        let mut c = new_circle([5.0, 0.0], 2.0, OperationId::from_wire(1));
         rotate_about(&mut c, 0.0, 0.0, 180.0);
         assert!(is_circle(&c));
         let bc = bbox(&c).unwrap();
@@ -1004,17 +1018,22 @@ mod tests {
 
     #[test]
     fn rect_bbox_and_radius() {
-        let l = new_rect([10.0, 20.0], [50.0, 40.0], 5.0, 1);
+        let l = new_rect([10.0, 20.0], [50.0, 40.0], 5.0, OperationId::from_wire(1));
         assert_eq!(bbox(&l).unwrap(), [10.0, 20.0, 50.0, 40.0]);
         assert_eq!(l.rc, Some(5.0));
-        let l2 = new_rect([0.0, 0.0], [10.0, 4.0], 99.0, 1);
+        let l2 = new_rect([0.0, 0.0], [10.0, 4.0], 99.0, OperationId::from_wire(1));
         assert_eq!(l2.rc, Some(2.0)); // clamped
-        assert_eq!(new_rect([0.0, 0.0], [10.0, 4.0], 0.0, 1).pts.len(), 8);
+        assert_eq!(
+            new_rect([0.0, 0.0], [10.0, 4.0], 0.0, OperationId::from_wire(1))
+                .pts
+                .len(),
+            8
+        );
     }
 
     #[test]
     fn polygons_and_stars() {
-        let hex = new_polygon([0.0, 0.0], 10.0, 0.0, 6, None, 1).unwrap();
+        let hex = new_polygon([0.0, 0.0], 10.0, 0.0, 6, None, OperationId::from_wire(1)).unwrap();
         assert_eq!(hex.pts.len(), 12);
         assert_eq!(&hex.pts[0..2], &[10000, 0]);
         let star = new_polygon(
@@ -1023,14 +1042,14 @@ mod tests {
             std::f64::consts::FRAC_PI_2,
             5,
             Some(0.5),
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         assert_eq!(star.pts.len(), 20);
         assert_eq!(&star.pts[0..2], &[5000, 15000]); // the first point is straight up
-        assert!(new_polygon([0.0, 0.0], 0.0, 0.0, 6, None, 1).is_none());
+        assert!(new_polygon([0.0, 0.0], 0.0, 0.0, 6, None, OperationId::from_wire(1)).is_none());
         assert_eq!(
-            new_polygon([0.0, 0.0], 5.0, 0.0, 1, None, 1)
+            new_polygon([0.0, 0.0], 5.0, 0.0, 1, None, OperationId::from_wire(1))
                 .unwrap()
                 .pts
                 .len(),
@@ -1040,8 +1059,8 @@ mod tests {
 
     #[test]
     fn points_are_shapes_that_keep_their_size() {
-        let mut p = new_point([10.0, 20.0], 3);
-        assert!(is_point(&p) && p.first_operation() == 3 && p.closed());
+        let mut p = new_point([10.0, 20.0], OperationId::from_wire(3));
+        assert!(is_point(&p) && p.first_operation() == OperationId::from_wire(3) && p.closed());
         translate(&mut p, 5.0, 0.0);
         let b = bbox(&p).unwrap();
         assert!(((b[0] + b[2]) / 2.0 - 15.0).abs() < 1e-6);
@@ -1052,9 +1071,11 @@ mod tests {
 
     #[test]
     fn bolt_circle_spaces_points_evenly() {
-        let v = bolt_circle([50.0, 50.0], 20.0, 0.0, 4, 360.0, 2);
+        let v = bolt_circle([50.0, 50.0], 20.0, 0.0, 4, 360.0, OperationId::from_wire(2));
         assert_eq!(v.len(), 4);
-        assert!(v.iter().all(|l| is_point(l) && l.first_operation() == 2));
+        assert!(v
+            .iter()
+            .all(|l| is_point(l) && l.first_operation() == OperationId::from_wire(2)));
         let cs: Vec<[f64; 2]> = v
             .iter()
             .map(|l| {
@@ -1064,9 +1085,9 @@ mod tests {
             .collect();
         assert!((cs[0][0] - 70.0).abs() < 1e-3 && (cs[0][1] - 50.0).abs() < 1e-3);
         assert!((cs[1][0] - 50.0).abs() < 1e-3 && (cs[1][1] - 70.0).abs() < 1e-3);
-        assert!(bolt_circle([0.0, 0.0], 0.0, 0.0, 4, 360.0, 0).is_empty());
+        assert!(bolt_circle([0.0, 0.0], 0.0, 0.0, 4, 360.0, None).is_empty());
         // a quarter arc: the last hole sits at the end of the arc, 90 degrees round
-        let q = bolt_circle([0.0, 0.0], 10.0, 0.0, 3, 90.0, 0);
+        let q = bolt_circle([0.0, 0.0], 10.0, 0.0, 3, 90.0, None);
         let c = |l: &LoopData| {
             let b = bbox(l).unwrap();
             [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]
@@ -1074,13 +1095,13 @@ mod tests {
         assert!((c(&q[2])[0]).abs() < 1e-3 && (c(&q[2])[1] - 10.0).abs() < 1e-3);
         assert!((c(&q[1])[0] - 7.071).abs() < 1e-2);
         // negative sweeps go clockwise
-        let cw = bolt_circle([0.0, 0.0], 10.0, 0.0, 2, -90.0, 0);
+        let cw = bolt_circle([0.0, 0.0], 10.0, 0.0, 2, -90.0, None);
         assert!((c(&cw[1])[1] + 10.0).abs() < 1e-3);
     }
 
     #[test]
     fn point_grid_fills_the_box() {
-        let g = point_grid([10.0, 10.0], [30.0, 20.0], 3, 2, 1);
+        let g = point_grid([10.0, 10.0], [30.0, 20.0], 3, 2, OperationId::from_wire(1));
         assert_eq!(g.len(), 6);
         let c = |l: &LoopData| {
             let b = bbox(l).unwrap();
@@ -1093,22 +1114,22 @@ mod tests {
         );
         assert!((c(&g[3])[1] - 20.0).abs() < 1e-3);
         // dragging towards the lower left works the same way
-        let r = point_grid([30.0, 20.0], [10.0, 10.0], 2, 1, 0);
+        let r = point_grid([30.0, 20.0], [10.0, 10.0], 2, 1, None);
         assert!((c(&r[1])[0] - 10.0).abs() < 1e-3 && (c(&r[1])[1] - 20.0).abs() < 1e-3);
     }
 
     #[test]
     fn circle_flags() {
-        let c = new_circle([5.0, 5.0], 3.0, 0);
+        let c = new_circle([5.0, 5.0], 3.0, None);
         assert!(is_circle(&c) && c.el.is_some());
         let b = bbox(&c).unwrap();
         assert!((b[2] - b[0] - 6.0).abs() < 0.01);
-        assert!(!is_circle(&new_ellipse([0.0, 0.0], [10.0, 4.0], 0)));
+        assert!(!is_circle(&new_ellipse([0.0, 0.0], [10.0, 4.0], None)));
     }
 
     #[test]
     fn scaling_rebuilds_rect_and_moves() {
-        let mut l = new_rect([0.0, 0.0], [20.0, 10.0], 4.0, 1);
+        let mut l = new_rect([0.0, 0.0], [20.0, 10.0], 4.0, OperationId::from_wire(1));
         let old = bbox(&l).unwrap();
         fit_to_bbox(&mut [&mut l], old, [5.0, 5.0, 65.0, 35.0]);
         let b = bbox(&l).unwrap();
@@ -1116,7 +1137,7 @@ mod tests {
             assert!((x - y).abs() < 1e-3, "{b:?}");
         }
         assert!((l.rc.unwrap() - 12.0).abs() < 1e-3);
-        let mut c = new_circle([0.0, 0.0], 5.0, 0);
+        let mut c = new_circle([0.0, 0.0], 5.0, None);
         let ob = bbox(&c).unwrap();
         fit_to_bbox(&mut [&mut c], ob, [0.0, 0.0, 20.0, 10.0]);
         assert!(!is_circle(&c));
@@ -1125,8 +1146,8 @@ mod tests {
     #[test]
     fn picking() {
         let ls = vec![
-            new_rect([0.0, 0.0], [100.0, 100.0], 0.0, 0),
-            new_rect([40.0, 40.0], [60.0, 60.0], 0.0, 0),
+            new_rect([0.0, 0.0], [100.0, 100.0], 0.0, None),
+            new_rect([40.0, 40.0], [60.0, 60.0], 0.0, None),
         ];
         assert_eq!(pick(&ls, [0.2, 50.0], 1.0), Some(0)); // on the outer edge
         assert_eq!(pick(&ls, [50.0, 50.0], 1.0), Some(1)); // inside both -> smallest
@@ -1136,10 +1157,10 @@ mod tests {
 
     #[test]
     fn poly_rules() {
-        assert!(new_poly(&[[0.0, 0.0], [0.0, 0.0]], false, 0).is_none());
-        let l = new_poly(&[[0.0, 0.0], [5.0, 0.0]], true, 0).unwrap();
+        assert!(new_poly(&[[0.0, 0.0], [0.0, 0.0]], false, None).is_none());
+        let l = new_poly(&[[0.0, 0.0], [5.0, 0.0]], true, None).unwrap();
         assert!(!l.closed()); // two points can't close
-        assert!(new_poly(&[[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]], true, 0)
+        assert!(new_poly(&[[0.0, 0.0], [5.0, 0.0], [5.0, 5.0]], true, None)
             .unwrap()
             .closed());
     }
@@ -1148,16 +1169,21 @@ mod tests {
     fn save_load_generate_roundtrip() {
         let mut p = blank_project();
         p.data.oid = 1;
-        p.data.act = 1;
+        p.data.act = OperationId::from_wire(1);
         p.data.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p: default_op_params(&p.data.tools[1].id.clone()),
         });
+        p.data.loops.push(new_rect(
+            [20.0, 20.0],
+            [80.0, 60.0],
+            5.0,
+            OperationId::from_wire(1),
+        ));
         p.data
             .loops
-            .push(new_rect([20.0, 20.0], [80.0, 60.0], 5.0, 1));
-        p.data.loops.push(new_circle([100.0, 40.0], 10.0, 1));
+            .push(new_circle([100.0, 40.0], 10.0, OperationId::from_wire(1)));
         let s = save_project(&p).unwrap();
         assert!(
             !s.contains("null"),
@@ -1178,8 +1204,12 @@ mod tab_tests {
 
     #[test]
     fn auto_points_lie_on_the_outline_and_are_spread() {
-        let l = new_rect([0.0, 0.0], [100.0, 50.0], 0.0, 1);
-        let pts = auto_tab_points(std::slice::from_ref(&l), 1, 4);
+        let l = new_rect([0.0, 0.0], [100.0, 50.0], 0.0, OperationId::from_wire(1));
+        let pts = auto_tab_points(
+            std::slice::from_ref(&l),
+            OperationId::from_wire(1).unwrap(),
+            4,
+        );
         assert_eq!(pts.len(), 4);
         for p in &pts {
             assert!(nearest_on_loop(&l, *p).unwrap().1 < 1e-6);
@@ -1189,7 +1219,7 @@ mod tab_tests {
 
     #[test]
     fn nearest_point_and_tangent() {
-        let l = new_rect([0.0, 0.0], [100.0, 50.0], 0.0, 1);
+        let l = new_rect([0.0, 0.0], [100.0, 50.0], 0.0, OperationId::from_wire(1));
         let (q, d, t) = nearest_on_loop(&l, [40.0, -3.0]).unwrap();
         assert!((q[1]).abs() < 1e-9 && (q[0] - 40.0).abs() < 1e-9 && (d - 3.0).abs() < 1e-9);
         assert!(t[1].abs() < 1e-9);
@@ -1202,22 +1232,32 @@ mod group_copy_tests {
     use crate::shapes::*;
     #[test]
     fn selected_shapes_gain_an_operation_reference() {
-        let mut a = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 4);
-        let mut b = new_rect([10.0, 0.0], [15.0, 5.0], 0.0, 0);
-        a.set_operation(4);
+        let mut a = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, OperationId::from_wire(4));
+        let mut b = new_rect([10.0, 0.0], [15.0, 5.0], 0.0, None);
+        a.set_operation(OperationId::from_wire(4));
         a.id = 1;
         b.id = 2;
         let mut v = vec![a, b];
         let sel: std::collections::BTreeSet<u64> = [1, 2].into_iter().collect();
-        assert_eq!(assign_to_op(&mut v, &sel, 7), 2);
-        assert!(v.iter().all(|l| l.uses_operation(7)));
+        assert_eq!(assign_to_op(&mut v, &sel, OperationId::from_wire(7)), 2);
+        assert!(v
+            .iter()
+            .all(|l| l.uses_operation(OperationId::from_wire(7).unwrap())));
         assert!(
-            v[0].uses_operation(4),
+            v[0].uses_operation(OperationId::from_wire(4).unwrap()),
             "adding keeps the previous reference"
         );
-        assert_eq!(assign_to_op(&mut v, &sel, 7), 0, "nothing left to add");
         assert_eq!(
-            assign_to_op(&mut v, &[9].into_iter().collect(), 7),
+            assign_to_op(&mut v, &sel, OperationId::from_wire(7)),
+            0,
+            "nothing left to add"
+        );
+        assert_eq!(
+            assign_to_op(
+                &mut v,
+                &[9].into_iter().collect(),
+                OperationId::from_wire(7)
+            ),
             0,
             "an unknown id is ignored"
         );
@@ -1255,11 +1295,11 @@ mod group_copy_tests {
 
     #[test]
     fn copies_of_a_group_make_a_new_group_each_time() {
-        let mut a = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 0);
+        let mut a = new_rect([0.0, 0.0], [5.0, 5.0], 0.0, None);
         a.ug = Some(3);
-        let mut b = new_rect([10.0, 0.0], [5.0, 5.0], 0.0, 0);
+        let mut b = new_rect([10.0, 0.0], [5.0, 5.0], 0.0, None);
         b.ug = Some(3);
-        let loose = new_rect([20.0, 0.0], [5.0, 5.0], 0.0, 0);
+        let loose = new_rect([20.0, 0.0], [5.0, 5.0], 0.0, None);
         let all = vec![a.clone(), b.clone(), loose.clone()];
         let mut gc = GroupCopies::new(&all);
         let (mut a1, mut b1, mut l1) = (a.clone(), b.clone(), loose.clone());
@@ -1294,11 +1334,11 @@ mod add_operation_tests {
             new_poly(
                 &[[10.0, 10.0], [30.0, 10.0], [30.0, 20.0], [15.0, 30.0]],
                 true,
-                0,
+                None,
             )
             .unwrap(),
         );
-        f.data.loops.push(new_circle([50.0, 20.0], 5.0, 0));
+        f.data.loops.push(new_circle([50.0, 20.0], 5.0, None));
         // the ids follow the list order: [0] is [0].id and [1] is [1].id
         crate::ids::normalize(&mut f.data);
         f
@@ -1316,9 +1356,9 @@ mod add_operation_tests {
         assert!(from.is_empty()); // the shape had no operation before
         let op = f.data.ops.last().unwrap();
         assert_eq!(op.p.kind, OpKind::Pocket);
-        assert_eq!(f.data.loops[0].first_operation(), op.id);
-        assert_eq!(f.data.loops[1].first_operation(), 0); // the other shape is untouched
-        assert_eq!(f.data.act, op.id);
+        assert_eq!(f.data.loops[0].first_operation(), Some(op.id));
+        assert_eq!(f.data.loops[1].first_operation(), None); // the other shape is untouched
+        assert_eq!(f.data.act, Some(op.id));
     }
 
     #[test]
@@ -1342,7 +1382,7 @@ mod add_operation_tests {
         for _ in 0..3 {
             add_operation(&mut f.data, &sel, OpKind::Outside);
         }
-        let mut ids: Vec<i64> = f.data.ops.iter().map(|o| o.id).collect();
+        let mut ids: Vec<OperationId> = f.data.ops.iter().map(|o| o.id).collect();
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), f.data.ops.len());
@@ -1354,7 +1394,7 @@ mod add_operation_tests {
         let sel: std::collections::BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
         let from = add_operation(&mut f.data, &sel, OpKind::Relief).unwrap();
         assert!(from.is_empty());
-        assert_eq!(f.data.loops[0].first_operation(), 0);
+        assert_eq!(f.data.loops[0].first_operation(), None);
         let op = f.data.ops.last().unwrap();
         assert_eq!(op.p.kind, OpKind::Relief);
         assert!(
@@ -1406,12 +1446,12 @@ mod add_operation_tests {
         assert_eq!(d.ops[1].p.tool2, d.ops[0].p.tool2);
         assert_eq!(d.loops.len(), 4);
         assert!(
-            d.loops[0].first_operation() == d.ops[0].id
-                && d.loops[1].first_operation() == d.ops[0].id
+            d.loops[0].first_operation() == Some(d.ops[0].id)
+                && d.loops[1].first_operation() == Some(d.ops[0].id)
         );
         assert!(
-            d.loops[2].first_operation() == d.ops[1].id
-                && d.loops[3].first_operation() == d.ops[1].id
+            d.loops[2].first_operation() == Some(d.ops[1].id)
+                && d.loops[3].first_operation() == Some(d.ops[1].id)
         );
         let b = bbox_many(d.loops[2..].iter()).unwrap();
         assert!(
@@ -1470,7 +1510,7 @@ mod membership_tests {
     fn operation_shapes_can_be_added_removed_and_replaced() {
         let mut d = blank_project().data;
         d.loops = (0..3)
-            .map(|_| new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0))
+            .map(|_| new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None))
             .collect();
         crate::ids::normalize(&mut d);
         let (id0, id1, id2) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
@@ -1484,7 +1524,7 @@ mod membership_tests {
             first,
             Membership::Add
         ));
-        assert!(d.loops.iter().all(|l| l.first_operation() == first));
+        assert!(d.loops.iter().all(|l| l.first_operation() == Some(first)));
         assert!(edit_operation_shapes(
             &mut d,
             &[id1].into_iter().collect(),
@@ -1530,6 +1570,10 @@ mod reorder_tests {
         assert_eq!(d.loops, original.loops);
         assert!(reorder_operation(&mut d, id, 0));
         assert_eq!(d, original);
-        assert!(!reorder_operation(&mut d, -999, 0));
+        assert!(!reorder_operation(
+            &mut d,
+            OperationId::from_wire(-999).unwrap(),
+            0
+        ));
     }
 }

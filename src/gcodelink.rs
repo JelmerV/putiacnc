@@ -165,8 +165,12 @@ mod tests {
         // a plug on a separate piece: its file renames the stock comment in place (no shift) and has its own header
         let mut f = crate::shapes::blank_project();
         let d = &mut f.data;
-        d.loops
-            .push(crate::shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+        d.loops.push(crate::shapes::new_rect(
+            [30.0, 40.0],
+            [50.0, 50.0],
+            0.0,
+            None,
+        ));
         crate::ids::normalize(d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         assert!(crate::shapes::add_operation(d, &sel, crate::opkind::OpKind::Inlay).is_none());

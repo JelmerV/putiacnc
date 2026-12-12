@@ -314,10 +314,10 @@ impl TextTool {
                 ..style
             };
             let r = if let Some(id) = self.fonts.get(self.sel).and_then(|f| f.line) {
-                line_text_loops(id, text, flat, [0.0, 0.0], 0)
+                line_text_loops(id, text, flat, [0.0, 0.0], None)
             } else {
                 let (data, idx) = self.font_bytes()?;
-                text_loops(&data, idx, text, flat, [0.0, 0.0], 0)
+                text_loops(&data, idx, text, flat, [0.0, 0.0], None)
             };
             return Some(r.and_then(|l| {
                 let mut out = patiocnc_core::text::along_shape(
@@ -352,10 +352,10 @@ impl TextTool {
             }));
         }
         if let Some(id) = self.fonts.get(self.sel).and_then(|f| f.line) {
-            return Some(line_text_loops(id, text, style, [0.0, 0.0], 0));
+            return Some(line_text_loops(id, text, style, [0.0, 0.0], None));
         }
         let (data, idx) = self.font_bytes()?;
-        Some(text_loops(&data, idx, text, style, [0.0, 0.0], 0))
+        Some(text_loops(&data, idx, text, style, [0.0, 0.0], None))
     }
 
     /// Chooses the font with this label, if the list has it.
@@ -610,7 +610,7 @@ pub fn place(app: &mut App) {
         .collect::<String>();
     let name = format!("Text: {first}");
     let edit_gid = app.tools.text.edit;
-    let layer = app.new_shape_layer().map(patiocnc_core::ids::LayerId::get);
+    let layer = app.new_shape_layer();
     let new_sel: std::collections::BTreeSet<u64> =
         app.edit(Some(patiocnc_core::i18n::tr("Place text")), |d| {
             if let Some(gid) = edit_gid {
@@ -665,7 +665,6 @@ pub fn place(app: &mut App) {
                 }
                 sel
             } else {
-                let op = 0;
                 let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
                 d.groups.push(patiocnc_core::model::ShapeGroup {
                     id: gid,
@@ -674,7 +673,7 @@ pub fn place(app: &mut App) {
                     text: Some(spec),
                 });
                 for l in &mut loops {
-                    l.set_operation(op);
+                    l.set_operation(None);
                     l.grp = Some(gid);
                     l.lay = layer;
                 }
@@ -764,7 +763,10 @@ impl App {
             let target = if layers.contains(&active) {
                 active
             } else {
-                layers.first().copied().unwrap_or(0)
+                layers
+                    .first()
+                    .copied()
+                    .unwrap_or(patiocnc_core::ids::LayerId::FIRST)
             };
             self.ui.group_ask = Some(crate::groupask::GroupAsk {
                 shapes: sel,
@@ -1352,7 +1354,7 @@ mod tests {
     fn the_text_being_edited_is_faded_while_its_preview_shows() {
         let mut a = placed("Hi");
         a.edit(None, |d| {
-            d.loops.push(shapes::new_circle([100.0, 100.0], 5.0, 0));
+            d.loops.push(shapes::new_circle([100.0, 100.0], 5.0, None));
         });
         let gid = a.doc.data().groups[0].id;
         let n = a.doc.data().loops.len();
@@ -1705,7 +1707,7 @@ mod tests {
             d.stock.h = 140.0;
         });
         a.edit(None, |d| {
-            d.loops = vec![shapes::new_ellipse([10.0, 10.0], [210.0, 130.0], 0)];
+            d.loops = vec![shapes::new_ellipse([10.0, 10.0], [210.0, 130.0], None)];
         });
         let first = a.doc.data().loops[0].id;
         a.doc.set_selection([first].into_iter().collect());
@@ -2044,7 +2046,7 @@ mod tests {
         );
         assert_eq!(ProjectData::object_count(&a.doc.data().loops), 1);
         // a plain shape next to it counts as one more, and so does a group the person makes
-        let mut r = patiocnc_core::shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
+        let mut r = patiocnc_core::shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None);
         r.lay = None;
         a.edit(None, |d| {
             d.loops.push(r);
@@ -2107,13 +2109,13 @@ mod tests {
             d.ops.clear();
             d.ops.push(patiocnc_core::model::Operation {
                 name: String::new(),
-                id: 1,
+                id: patiocnc_core::ids::OperationId::from_wire(1).unwrap(),
                 p,
             });
             d.oid = 2;
-            d.act = 1;
+            d.act = patiocnc_core::ids::OperationId::from_wire(1);
             for l in d.loops.iter_mut() {
-                l.set_operation(1);
+                l.set_operation(patiocnc_core::ids::OperationId::from_wire(1));
             }
             d.clone()
         });

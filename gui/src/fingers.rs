@@ -330,10 +330,15 @@ mod tests {
         let mut a = App::new(None);
         a.set_up(|d| {
             d.stock.t = 3.0;
-            d.loops = vec![shapes::new_rect([0.0, 0.0], [60.0, 40.0], 0.0, 1)];
+            d.loops = vec![shapes::new_rect(
+                [0.0, 0.0],
+                [60.0, 40.0],
+                0.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            )];
             d.ops = vec![patiocnc_core::model::Operation {
                 name: String::new(),
-                id: 1,
+                id: patiocnc_core::ids::OperationId::from_wire(1).unwrap(),
                 p: shapes::default_op_params(""),
             }];
             d.oid = 1;
@@ -352,7 +357,10 @@ mod tests {
             .unwrap();
         assert!(msg.contains("Fingers cut"), "{msg}");
         assert!(a.doc.data().loops[0].pts.len() > n0);
-        assert_eq!(a.doc.data().loops[0].first_operation(), 1);
+        assert_eq!(
+            a.doc.data().loops[0].first_operation(),
+            patiocnc_core::ids::OperationId::from_wire(1)
+        );
         a.do_undo();
         assert_eq!(a.doc.data().loops[0].pts.len(), n0);
         assert_eq!(a.doc.data().loops[0].id, id);
@@ -377,8 +385,8 @@ mod tests {
         });
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([0.0, 0.0], [60.0, 5.0], 0.0, 0),
-                shapes::new_circle([5.0, 5.0], 3.0, 0),
+                shapes::new_rect([0.0, 0.0], [60.0, 5.0], 0.0, None),
+                shapes::new_circle([5.0, 5.0], 3.0, None),
             ];
         });
         a.edit(None, |d| {
@@ -420,7 +428,12 @@ mod tests {
             d.stock.t = 3.0;
         });
         a.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
+            d.loops = vec![shapes::new_rect(
+                [10.0, 20.0],
+                [70.0, 60.0],
+                0.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            )];
         });
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);
@@ -447,7 +460,12 @@ mod tests {
             d.stock.t = 6.0;
         });
         b.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([10.0, 20.0], [70.0, 60.0], 0.0, 1)];
+            d.loops = vec![shapes::new_rect(
+                [10.0, 20.0],
+                [70.0, 60.0],
+                0.0,
+                patiocnc_core::ids::OperationId::from_wire(1),
+            )];
         });
         b.edit(None, |d| {
             patiocnc_core::ids::normalize(d);

@@ -1,5 +1,6 @@
 //! Operation card body rendering: delegates picture/relief and advanced sections to child modules.
 
+use patiocnc_core::ids::OperationId;
 use std::collections::BTreeSet;
 
 use crate::icons::{icon_text_button, Icon};
@@ -24,11 +25,11 @@ mod picture_relief;
 pub(super) struct CardCtx<'a> {
     pub op_index: usize,
     pub op_count_total: usize,
-    pub prev_id: i64,
+    pub prev_id: Option<OperationId>,
     pub loops: &'a [LoopData],
     pub features: &'a [&'a LoopData],
     pub by_layer: &'a [u64],
-    pub layer_names: &'a [(i64, String)],
+    pub layer_names: &'a [(patiocnc_core::ids::LayerId, String)],
     pub tools: &'a [Tool],
     pub rack_tools: &'a [(String, u16)],
     pub job_tools: &'a [String],
@@ -54,18 +55,18 @@ pub(super) struct CardLayout {
 pub(super) struct CardOut {
     pub changed: bool,
     pub open_tools: bool,
-    pub act_use: Option<(i64, shapes::Membership)>,
-    pub part_tabs_act: Option<(i64, Option<usize>)>,
-    pub piece_act: Option<(i64, i64, Option<PlugPiece>)>,
-    pub preset_act: Option<(i64, crate::presetui::Act)>,
-    pub set_active_op: Option<i64>,
+    pub act_use: Option<(OperationId, shapes::Membership)>,
+    pub part_tabs_act: Option<(OperationId, Option<usize>)>,
+    pub piece_act: Option<(OperationId, OperationId, Option<PlugPiece>)>,
+    pub preset_act: Option<(OperationId, crate::presetui::Act)>,
+    pub set_active_op: Option<OperationId>,
 }
 
 pub(super) fn show_card_body(
     ui: &mut Ui,
     o: &mut Operation,
     sel: &mut BTreeSet<u64>,
-    tab_edit: &mut Option<i64>,
+    tab_edit: &mut Option<OperationId>,
     ctx: &CardCtx<'_>,
 ) -> CardOut {
     let mut out = CardOut::default();
@@ -629,7 +630,7 @@ pub(super) fn show_card_body(
                 rec(Setting::Piece);
                 let mut on = p.piece.is_some();
                 if ui.horizontal(|ui| { ui.add_space(6.0); crate::widgets::check(ui, &mut on, tr("Cut from a separate piece")).tip(tr("The plug is cut from its own piece of stock, with its own G-code file and work zero. Use it when the plug is another wood than the pocket's.")).changed() }).inner {
-                                piece_act = Some((prev_id, id, if on { Some(patiocnc_core::model::PlugPiece { same: true, ..patiocnc_core::pieces::default_piece(main_stock) }) } else { None }));
+                                piece_act = prev_id.map(|prev_id| (prev_id, id, if on { Some(patiocnc_core::model::PlugPiece { same: true, ..patiocnc_core::pieces::default_piece(main_stock) }) } else { None }));
                             }
                 if let (true, Some(pc)) =
                     (opkind::shows(k, Setting::PieceStock, p), p.piece.as_mut())
@@ -692,7 +693,7 @@ pub(super) fn show_card_body(
                                     });
                                 });
                     if moved {
-                        piece_act = Some((prev_id, id, Some(pc.clone())));
+                        piece_act = prev_id.map(|prev_id| (prev_id, id, Some(pc.clone())));
                     }
                 }
             }

@@ -5,6 +5,7 @@
 //! The placement rules (one encoding per placement, winding, start points, shape metadata) live here, and so do the edits that
 //! make, copy, mirror, detach and break Parts. Every edit is a pure function of the project, run through `Document::edit`.
 use crate::i18n::tr_f;
+use crate::ids::OperationId;
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, TabPt};
 use crate::opkind::OpKind;
 use crate::shapes::{self, S};
@@ -460,12 +461,12 @@ pub fn cleanup_orphans(d: &mut ProjectData) {
 /// Makes the Part references point at something that exists (after undo, redo or a deleted operation): instances of a Part that
 /// is gone go, a Part's shapes lose operations that are gone (`ops` are the project's operation ids), its tabs on shapes or
 /// operations that are gone (or no longer linked) go, and Parts without instances go.
-pub fn repair_refs(d: &mut ProjectData, ops: &[i64]) {
+pub fn repair_refs(d: &mut ProjectData, ops: &[OperationId]) {
     let parts: HashSet<u64> = d.parts.iter().map(|p| p.id).collect();
     d.instances.retain(|i| parts.contains(&i.part));
     for p in d.parts.iter_mut() {
         for l in p.loops.iter_mut() {
-            l.ops.retain(|id| *id != 0 && ops.contains(id));
+            l.ops.retain(|id| id.get() != 0 && ops.contains(id));
             l.ops.sort_unstable();
             l.ops.dedup();
         }
@@ -1118,7 +1119,7 @@ pub struct PlacedTab {
 }
 
 /// Every manual tab of operation `op` on Part shapes, on every shown instance.
-pub fn placed_tabs(d: &ProjectData, op: i64) -> Vec<PlacedTab> {
+pub fn placed_tabs(d: &ProjectData, op: OperationId) -> Vec<PlacedTab> {
     let mut out = vec![];
     for i in d.instances.iter().filter(|i| !i.hide) {
         let Some(p) = part_of(d, i) else { continue };
@@ -1146,7 +1147,11 @@ pub fn placed_tabs(d: &ProjectData, op: i64) -> Vec<PlacedTab> {
 }
 
 /// The closed Part shape of operation `op` nearest to `w` on a shown instance: (shape, instance, point on it, distance).
-pub fn nearest_feature(d: &ProjectData, op: i64, w: [f64; 2]) -> Option<(u64, u64, [f64; 2], f64)> {
+pub fn nearest_feature(
+    d: &ProjectData,
+    op: OperationId,
+    w: [f64; 2],
+) -> Option<(u64, u64, [f64; 2], f64)> {
     d.instances
         .iter()
         .filter(|i| !i.hide)
@@ -1172,7 +1177,13 @@ fn local_on(d: &ProjectData, shape: u64, inst: u64, w: [f64; 2]) -> Option<(u64,
 }
 
 /// Adds a manual tab of operation `op` on Part shape `shape` where `w` meets it on instance `inst`: every instance gets it.
-pub fn add_part_tab(d: &mut ProjectData, op: i64, shape: u64, inst: u64, w: [f64; 2]) -> bool {
+pub fn add_part_tab(
+    d: &mut ProjectData,
+    op: OperationId,
+    shape: u64,
+    inst: u64,
+    w: [f64; 2],
+) -> bool {
     let Some((part, q)) = local_on(d, shape, inst, w) else {
         return false;
     };
@@ -1236,7 +1247,7 @@ pub fn remove_part_tab(d: &mut ProjectData, part: u64, index: usize) -> bool {
 }
 
 /// The manual tabs of operation `op` that the Parts hold (one per tab, not per placement).
-pub fn part_tab_count(d: &ProjectData, op: i64) -> usize {
+pub fn part_tab_count(d: &ProjectData, op: OperationId) -> usize {
     d.parts
         .iter()
         .flat_map(|p| &p.tabs)
@@ -1246,7 +1257,7 @@ pub fn part_tab_count(d: &ProjectData, op: i64) -> usize {
 
 /// Starts manual tabs of operation `op` on the Parts' shapes: `n` evenly spaced tabs on each closed shape the operation cuts, in the
 /// Part's own coordinates (as `shapes::auto_tabs` does for top-level shapes). True when one was added.
-pub fn seed_part_tabs(d: &mut ProjectData, op: i64, n: usize) -> bool {
+pub fn seed_part_tabs(d: &mut ProjectData, op: OperationId, n: usize) -> bool {
     let mut changed = false;
     for p in &mut d.parts {
         let new: Vec<PartTabPt> = p
@@ -1271,7 +1282,7 @@ pub fn seed_part_tabs(d: &mut ProjectData, op: i64, n: usize) -> bool {
 }
 
 /// Removes every manual tab of operation `op` that the Parts hold. True when one was removed.
-pub fn clear_part_tabs(d: &mut ProjectData, op: i64) -> bool {
+pub fn clear_part_tabs(d: &mut ProjectData, op: OperationId) -> bool {
     let mut changed = false;
     for p in &mut d.parts {
         let n = p.tabs.len();
@@ -1361,10 +1372,14 @@ mod tests {
 
     #[test]
     fn a_mirrored_instance_reverses_closed_shapes_keeps_open_ones_and_measures_the_start_again() {
-        let mut sq =
-            new_poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 5.0], [0.0, 5.0]], true, 0).unwrap();
+        let mut sq = new_poly(
+            &[[0.0, 0.0], [10.0, 0.0], [10.0, 5.0], [0.0, 5.0]],
+            true,
+            None,
+        )
+        .unwrap();
         sq.start = Some(0.1);
-        let line = new_poly(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]], false, 0).unwrap();
+        let line = new_poly(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]], false, None).unwrap();
         let area = |l: &LoopData| crate::clip::area(&l.path());
         let a = area(&sq);
         for (rot, mirror) in [(0.0, false), (90.0, false), (0.0, true), (33.0, true)] {
@@ -1394,8 +1409,8 @@ mod tests {
 
     #[test]
     fn rectangles_and_ellipses_survive_only_quarter_turns() {
-        let r = new_rect([-5.0, -3.0], [5.0, 3.0], 1.0, 0);
-        let c = new_circle([0.0, 0.0], 4.0, 0);
+        let r = new_rect([-5.0, -3.0], [5.0, 3.0], 1.0, None);
+        let c = new_circle([0.0, 0.0], 4.0, None);
         assert!(r.rc.is_some() && c.cr.is_some());
         for rot in [0.0, 90.0, 180.0, 270.0] {
             assert!(
@@ -1411,17 +1426,19 @@ mod tests {
     }
 
     /// Two rectangles in a profile with two manual tabs on the first, and a pocket on the second.
-    fn project() -> (ProjectData, BTreeSet<u64>, i64, i64) {
+    fn project() -> (ProjectData, BTreeSet<u64>, OperationId, OperationId) {
         let mut d = blank_project().data;
-        d.loops.push(new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 0));
-        d.loops.push(new_rect([20.0, 15.0], [30.0, 25.0], 0.0, 0));
-        d.loops.push(new_circle([100.0, 100.0], 3.0, 0));
+        d.loops
+            .push(new_rect([10.0, 10.0], [50.0, 30.0], 0.0, None));
+        d.loops
+            .push(new_rect([20.0, 15.0], [30.0, 25.0], 0.0, None));
+        d.loops.push(new_circle([100.0, 100.0], 3.0, None));
         crate::ids::normalize(&mut d);
         let (a, b) = (d.loops[0].id, d.loops[1].id);
         add_operation(&mut d, &BTreeSet::from([a]), OpKind::Outside);
-        let prof = d.oid;
+        let prof = crate::ids::OperationId::from_wire(d.oid).unwrap();
         add_operation(&mut d, &BTreeSet::from([b]), OpKind::Pocket);
-        let pocket = d.oid;
+        let pocket = crate::ids::OperationId::from_wire(d.oid).unwrap();
         let o = d.ops.iter_mut().find(|o| o.id == prof).unwrap();
         o.p.tabs = true;
         o.p.tab_pts = Some(vec![
@@ -1500,7 +1517,7 @@ mod tests {
 
     #[test]
     fn shape_local_undoes_shape_world_for_every_placement() {
-        let l = new_poly(&[[1.0, 2.0], [11.0, 2.0], [6.0, 9.0]], true, 0).unwrap();
+        let l = new_poly(&[[1.0, 2.0], [11.0, 2.0], [6.0, 9.0]], true, None).unwrap();
         for (rot, mirror) in [
             (0.0, false),
             (90.0, false),
@@ -1633,7 +1650,7 @@ mod tests {
         // move the pocket 2 mm up on the stock: in the opened (turned, mirrored) instance's Part that is a move along local x
         let pocket = s.loops[1].id;
         shapes::translate(&mut s.loops[1], 0.0, 2.0);
-        s.loops.push(new_circle([0.0, 0.0], 1.0, 0));
+        s.loops.push(new_circle([0.0, 0.0], 1.0, None));
         let n = crate::ids::fresh(&mut s);
         s.loops.last_mut().unwrap().id = n;
         let g = session_ghosts(&d, a, &s);
@@ -1780,7 +1797,7 @@ mod tests {
             ..PartInstance::default()
         });
         d.ops.retain(|o| o.id != prof);
-        let ops: Vec<i64> = d.ops.iter().map(|o| o.id).collect();
+        let ops: Vec<OperationId> = d.ops.iter().map(|o| o.id).collect();
         repair_refs(&mut d, &ops);
         assert_eq!(
             d.instances.iter().map(|i| i.id).collect::<Vec<_>>(),
@@ -1793,7 +1810,8 @@ mod tests {
     #[test]
     fn inlays_need_one_placement() {
         let mut d = blank_project().data;
-        d.loops.push(new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0));
+        d.loops
+            .push(new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None));
         crate::ids::normalize(&mut d);
         let s = d.loops[0].id;
         add_operation(&mut d, &BTreeSet::from([s]), OpKind::Inlay);
@@ -1813,7 +1831,8 @@ mod tests {
         assert!(inlay_conflicts(&d).is_empty());
         // a live array of more than one cell is refused
         let mut e = blank_project().data;
-        e.loops.push(new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0));
+        e.loops
+            .push(new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None));
         crate::ids::normalize(&mut e);
         let s = e.loops[0].id;
         add_operation(&mut e, &BTreeSet::from([s]), OpKind::Inlay);
@@ -1911,7 +1930,7 @@ mod tests {
         );
         // a new operation on a selected instance takes every shape of its Part
         add_operation(&mut d, &BTreeSet::from([second]), OpKind::Online);
-        let online = d.oid;
+        let online = crate::ids::OperationId::from_wire(d.oid).unwrap();
         assert!(d.parts[0].loops.iter().all(|l| l.uses_operation(online)));
 
         // a tab placed on the second instance is held by the Part and shown on both

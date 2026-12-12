@@ -216,6 +216,7 @@ fn the_first_rapid_starts_from_the_xy_zero() {
 // Files live in tests/golden/<project>/; tests/golden/README.md explains them. `UPDATE_GOLDEN=1` rewrites them.
 // ================================================================================================================
 mod matrix {
+    use patiocnc_core::ids::{LayerId, OperationId};
     use patiocnc_core::model::{
         CustomFeeds, GridArray, Machine, Operation, PlugPiece, ProjectData, Relief,
     };
@@ -1223,7 +1224,7 @@ mod matrix {
             p.ramp = false;
             Operation {
                 name: String::new(),
-                id,
+                id: OperationId::from_wire(id).unwrap(),
                 p,
             }
         };
@@ -1232,19 +1233,31 @@ mod matrix {
             tool(&d, "6 mm flat end mill"),
         );
         d.ops.push(op(1, t3, "outside"));
-        d.loops
-            .push(shapes::new_rect([5.0, 5.0], [20.0, 15.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [5.0, 5.0],
+            [20.0, 15.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         if pen {
             let p = load("hardware_pen_test").tools[0].clone();
             d.ops[0].p.pause = Some(String::new());
             d.ops.push(op(2, p.id.clone(), "draw"));
             d.ops[1].p.depth = 0.0;
             d.tools.push(p);
-            d.loops
-                .push(shapes::new_rect([25.0, 5.0], [35.0, 15.0], 0.0, 2));
+            d.loops.push(shapes::new_rect(
+                [25.0, 5.0],
+                [35.0, 15.0],
+                0.0,
+                OperationId::from_wire(2),
+            ));
         }
         d.ops.push(op(3, t6, "inside"));
-        d.loops.push(shapes::new_circle([45.0, 25.0], 8.0, 3));
+        d.loops.push(shapes::new_circle(
+            [45.0, 25.0],
+            8.0,
+            OperationId::from_wire(3),
+        ));
         d.oid = 3;
         d
     }
@@ -1276,13 +1289,17 @@ mod matrix {
         d.stock.t = 10.0;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
         d.oid = 1;
-        d.act = 1;
-        d.loops
-            .push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
+        d.act = OperationId::from_wire(1);
+        d.loops.push(shapes::new_rect(
+            [20.0, 20.0],
+            [80.0, 60.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         d
     }
 
@@ -1402,15 +1419,23 @@ mod matrix {
             p.ramp = false;
             Operation {
                 name: String::new(),
-                id,
+                id: OperationId::from_wire(id).unwrap(),
                 p,
             }
         };
         d.ops.push(op(1));
         d.ops[0].p.pause = Some("move X10 Y2 away".into());
         d.ops.push(op(2));
-        d.loops.push(shapes::new_circle([30.0, 20.0], 8.0, 1));
-        d.loops.push(shapes::new_circle([30.0, 20.0], 8.0, 2));
+        d.loops.push(shapes::new_circle(
+            [30.0, 20.0],
+            8.0,
+            OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_circle(
+            [30.0, 20.0],
+            8.0,
+            OperationId::from_wire(2),
+        ));
         d.oid = 2;
         d
     }
@@ -1419,7 +1444,7 @@ mod matrix {
     fn plug_piece(_: Units) -> ProjectData {
         let mut d = blank();
         d.loops
-            .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+            .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
         patiocnc_core::ids::normalize(&mut d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         assert!(
@@ -1459,16 +1484,28 @@ mod matrix {
             p.lead = Some(2.0);
             d.ops.push(Operation {
                 name: String::new(),
-                id,
+                id: OperationId::from_wire(id).unwrap(),
                 p,
             });
         }
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [35.0, 35.0], 0.0, 1));
-        d.loops.push(shapes::new_circle([57.5, 22.5], 12.0, 2));
-        d.loops.push(shapes::new_circle([57.5, 45.0], 1.85, 2));
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [35.0, 35.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_circle(
+            [57.5, 22.5],
+            12.0,
+            OperationId::from_wire(2),
+        ));
+        d.loops.push(shapes::new_circle(
+            [57.5, 45.0],
+            1.85,
+            OperationId::from_wire(2),
+        ));
         d.oid = 2;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1489,20 +1526,40 @@ mod matrix {
             p.helix = true;
             d.ops.push(Operation {
                 name: String::new(),
-                id,
+                id: OperationId::from_wire(id).unwrap(),
                 p,
             });
         }
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [35.0, 32.0], 0.0, 1));
-        d.loops.push(shapes::new_circle([22.5, 46.0], 6.0, 1));
-        d.loops
-            .push(shapes::new_rect([45.0, 10.0], [90.0, 50.0], 0.0, 2));
-        d.loops
-            .push(shapes::new_rect([60.0, 22.0], [74.0, 36.0], 0.0, 2));
-        d.loops.push(shapes::new_circle([8.0, 52.0], 1.85, 3));
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [35.0, 32.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_circle(
+            [22.5, 46.0],
+            6.0,
+            OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_rect(
+            [45.0, 10.0],
+            [90.0, 50.0],
+            0.0,
+            OperationId::from_wire(2),
+        ));
+        d.loops.push(shapes::new_rect(
+            [60.0, 22.0],
+            [74.0, 36.0],
+            0.0,
+            OperationId::from_wire(2),
+        ));
+        d.loops.push(shapes::new_circle(
+            [8.0, 52.0],
+            1.85,
+            OperationId::from_wire(3),
+        ));
         d.oid = 3;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1542,20 +1599,28 @@ mod matrix {
         p2.ramp = false;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p: p1,
         });
         d.ops.push(Operation {
             name: String::new(),
-            id: 2,
+            id: OperationId::from_wire(2).unwrap(),
             p: p2,
         });
-        d.loops
-            .push(shapes::new_rect([10.0, 15.0], [40.0, 45.0], 0.0, 1));
-        d.loops
-            .push(shapes::new_rect([55.0, 15.0], [90.0, 45.0], 0.0, 2));
+        d.loops.push(shapes::new_rect(
+            [10.0, 15.0],
+            [40.0, 45.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_rect(
+            [55.0, 15.0],
+            [90.0, 45.0],
+            0.0,
+            OperationId::from_wire(2),
+        ));
         d.oid = 2;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1574,15 +1639,23 @@ mod matrix {
         p.adaptive_so = Some(18.0);
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [65.0, 48.0], 0.0, 1));
-        d.loops
-            .push(shapes::new_rect([30.0, 23.0], [44.0, 35.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [65.0, 48.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_rect(
+            [30.0, 23.0],
+            [44.0, 35.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         d.oid = 1;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1629,18 +1702,18 @@ mod matrix {
             p.ramp = false;
             d.ops.push(Operation {
                 name: String::new(),
-                id,
+                id: OperationId::from_wire(id).unwrap(),
                 p,
             });
         }
-        let mut r1 = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, 1);
+        let mut r1 = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, OperationId::from_wire(1));
         r1.start = Some(0.3);
-        let mut r2 = shapes::new_rect([55.0, 10.0], [90.0, 45.0], 0.0, 2);
+        let mut r2 = shapes::new_rect([55.0, 10.0], [90.0, 45.0], 0.0, OperationId::from_wire(2));
         r2.start = Some(0.65);
         d.loops.push(r1);
         d.loops.push(r2);
         d.oid = 2;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1658,13 +1731,19 @@ mod matrix {
         p.ramp = false;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
-        d.loops
-            .push(shapes::new_poly(&[[10.0, 10.0], [40.0, 10.0], [40.0, 30.0]], false, 1).unwrap());
+        d.loops.push(
+            shapes::new_poly(
+                &[[10.0, 10.0], [40.0, 10.0], [40.0, 30.0]],
+                false,
+                OperationId::from_wire(1),
+            )
+            .unwrap(),
+        );
         d.oid = 1;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1681,18 +1760,39 @@ mod matrix {
         p.pass_depth = Some(2.0);
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
-        d.loops.push(shapes::new_circle([100.0, 20.0], 1.5, 1));
-        d.loops.push(shapes::new_circle([10.0, 10.0], 1.5, 1));
-        d.loops.push(shapes::new_circle([12.0, 30.0], 1.5, 1));
-        d.loops.push(shapes::new_point([40.0, 25.0], 1));
-        d.loops.push(shapes::new_circle([70.0, 35.0], 5.0, 1));
+        d.loops.push(shapes::new_circle(
+            [100.0, 20.0],
+            1.5,
+            OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_circle(
+            [10.0, 10.0],
+            1.5,
+            OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_circle(
+            [12.0, 30.0],
+            1.5,
+            OperationId::from_wire(1),
+        ));
         d.loops
-            .push(shapes::new_rect([50.0, 10.0], [53.0, 13.0], 0.0, 1));
+            .push(shapes::new_point([40.0, 25.0], OperationId::from_wire(1)));
+        d.loops.push(shapes::new_circle(
+            [70.0, 35.0],
+            5.0,
+            OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_rect(
+            [50.0, 10.0],
+            [53.0, 13.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         d.oid = 1;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1721,13 +1821,17 @@ mod matrix {
         p.tool2 = Some(flat_id);
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
-        d.loops
-            .push(shapes::new_rect([20.0, 20.0], [80.0, 60.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [20.0, 20.0],
+            [80.0, 60.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         d.oid = 1;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1750,13 +1854,17 @@ mod matrix {
         p.lead = Some(2.0);
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
-        d.loops
-            .push(shapes::new_rect([20.0, 15.0], [60.0, 45.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [20.0, 15.0],
+            [60.0, 45.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         d.oid = 1;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1779,13 +1887,17 @@ mod matrix {
         p.helix = true;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
-        d.loops
-            .push(shapes::new_rect([20.0, 15.0], [60.0, 45.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [20.0, 15.0],
+            [60.0, 45.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         d.oid = 1;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1821,13 +1933,17 @@ mod matrix {
             p.corners = Some(style.into());
             d.ops.push(Operation {
                 name: String::new(),
-                id,
+                id: OperationId::from_wire(id).unwrap(),
                 p,
             });
         }
         // Op 1: 40 x 20 mm rectangular pocket (90° corners, distinct wall lengths for T-bone wall choice)
-        d.loops
-            .push(shapes::new_rect([10.0, 15.0], [50.0, 35.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [10.0, 15.0],
+            [50.0, 35.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         // Op 2: inside profile with 90° corners at (60, 15) and (60, 40), a 60° corner at (100, 15), and a 120° corner at top-right
         let top_right_x = 100.0 - 25.0 / 3.0_f64.sqrt();
         d.loops.push(
@@ -1839,12 +1955,12 @@ mod matrix {
                     [60.0, 40.0],
                 ],
                 true,
-                2,
+                OperationId::from_wire(2),
             )
             .unwrap(),
         );
         d.oid = 2;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1864,10 +1980,10 @@ mod matrix {
         p.ramp = false;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
-        let mut r = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, 1);
+        let mut r = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, OperationId::from_wire(1));
         r.start = Some(0.2);
         d.loops.push(r);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
@@ -1879,7 +1995,7 @@ mod matrix {
             &[]
         ));
         d.oid = 1;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1908,16 +2024,16 @@ mod matrix {
         pocket.ramp = false;
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p: prof,
         });
         d.ops.push(Operation {
             name: String::new(),
-            id: 2,
+            id: OperationId::from_wire(2).unwrap(),
             p: pocket,
         });
-        let mut r = shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, 1);
-        r.add_operation(2);
+        let mut r = shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, OperationId::from_wire(1));
+        r.add_operation(OperationId::from_wire(2).unwrap());
         r.start = Some(0.1);
         d.loops.push(r);
         patiocnc_core::arrays::create(
@@ -1933,7 +2049,7 @@ mod matrix {
             },
         );
         d.oid = 2;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 
@@ -1957,20 +2073,20 @@ mod matrix {
         pocket.pass_depth = Some(1.0);
         pocket.ramp = false;
         if by_layer {
-            prof.layers = vec![1];
+            prof.layers = vec![LayerId::from_wire(1)];
         }
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p: prof,
         });
         d.ops.push(Operation {
             name: String::new(),
-            id: 2,
+            id: OperationId::from_wire(2).unwrap(),
             p: pocket,
         });
         d.layers.push(patiocnc_core::model::Layer {
-            id: 1,
+            id: LayerId::from_wire(1),
             name: "Cut out".into(),
             color: String::new(),
             hidden: false,
@@ -1978,15 +2094,27 @@ mod matrix {
         });
         for (k, x) in [10.0, 45.0, 80.0].into_iter().enumerate() {
             let linked = !by_layer || k == 2;
-            let mut r =
-                shapes::new_rect([x, 10.0], [x + 30.0, 30.0], 0.0, if linked { 1 } else { 0 });
-            r.lay = Some(1);
+            let mut r = shapes::new_rect(
+                [x, 10.0],
+                [x + 30.0, 30.0],
+                0.0,
+                if linked {
+                    OperationId::from_wire(1)
+                } else {
+                    None
+                },
+            );
+            r.lay = Some(LayerId::from_wire(1));
             d.loops.push(r);
         }
-        d.loops.push(shapes::new_circle([60.0, 55.0], 10.0, 2));
+        d.loops.push(shapes::new_circle(
+            [60.0, 55.0],
+            10.0,
+            OperationId::from_wire(2),
+        ));
         patiocnc_core::ids::normalize(&mut d);
         d.oid = 2;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         d
     }
 

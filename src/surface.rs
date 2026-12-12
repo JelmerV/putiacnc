@@ -3,6 +3,7 @@
 //! a light cut and a wide stepover. The rectangle is a cutter radius larger than the stock on every side, so the cutter's edge (not its
 //! centre) reaches the stock's edge and the whole surface is cleared.
 use crate::i18n::tr;
+use crate::ids::OperationId;
 use crate::model::{Operation, ProjectData, Tool};
 use crate::opkind::OpKind;
 use crate::shapes;
@@ -45,7 +46,7 @@ pub fn defaults(t: &Tool, spoilboard: bool) -> SurfaceSpec {
 }
 
 /// Adds the surfacing operation and its rectangle. Returns the operation's id.
-pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<i64, String> {
+pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<OperationId, String> {
     let tool = d
         .tools
         .iter()
@@ -75,7 +76,7 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<i64, String
         so: Some(s.stepover),
         ..Default::default()
     });
-    let id = d.new_operation_id().get();
+    let id = d.new_operation_id();
     let op = Operation {
         name: String::new(),
         id,
@@ -90,9 +91,9 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<i64, String
         [-r, -r],
         [d.stock.w + r, d.stock.h + r],
         0.0,
-        id,
+        Some(id),
     ));
-    d.act = id;
+    d.act = Some(id);
     Ok(id)
 }
 
@@ -179,7 +180,7 @@ mod tests {
     fn it_runs_first_and_other_operations_keep_their_shapes() {
         let mut d = project();
         crate::sample::fill_kind(&mut d, false, crate::sample::Kind::NamePlate).unwrap();
-        let before: Vec<(i64, usize)> = d
+        let before: Vec<(OperationId, usize)> = d
             .ops
             .iter()
             .map(|o| {
@@ -196,7 +197,7 @@ mod tests {
             assert_eq!(
                 d.loops
                     .iter()
-                    .filter(|l| l.first_operation() == oid)
+                    .filter(|l| l.first_operation() == Some(oid))
                     .count(),
                 n
             );

@@ -4,6 +4,7 @@
 //! Make Part and Break into shapes undo and redo as one step under both scopes; reserved ids load clean; inlays need one placement.
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::ids::{self, EXPANDED_ID};
 use patiocnc_core::model::{PartInstance, ProjectData, ProjectFile, TabPt};
 use patiocnc_core::opkind::OpKind;
@@ -18,7 +19,7 @@ fn fixture() -> ProjectFile {
 
 #[test]
 fn drawn_and_placed_paths_round_half_grid_coordinates_away_from_zero() {
-    let origin = shapes::new_poly(&[[0.0, 0.0], [1.0, -1.0]], false, 0).unwrap();
+    let origin = shapes::new_poly(&[[0.0, 0.0], [1.0, -1.0]], false, None).unwrap();
     let placed = parts::shape_world(
         &PartInstance {
             x: 0.0625,
@@ -27,7 +28,7 @@ fn drawn_and_placed_paths_round_half_grid_coordinates_away_from_zero() {
         },
         &origin,
     );
-    let drawn = shapes::new_poly(&[[0.0625, -0.0625], [1.0625, -1.0625]], false, 0).unwrap();
+    let drawn = shapes::new_poly(&[[0.0625, -0.0625], [1.0625, -1.0625]], false, None).unwrap();
     assert_eq!(drawn.pts, [63, -63, 1063, -1063]);
     assert_eq!(placed.pts, drawn.pts);
 }
@@ -61,7 +62,10 @@ fn the_fixture_cuts_exactly_as_its_instances_broken_into_shapes() {
     let e = expand::cutting(&d);
     for (op, n) in [(1, 4), (2, 4), (3, 8)] {
         assert_eq!(
-            e.loops.iter().filter(|l| l.uses_operation(op)).count(),
+            e.loops
+                .iter()
+                .filter(|l| l.uses_operation(OperationId::from_wire(op).unwrap()))
+                .count(),
             n,
             "op {op}"
         );
@@ -148,7 +152,7 @@ fn changing_part_a_keeps_the_cache_of_an_operation_on_part_b() {
     let mut p = d.ops[0].p.clone();
     p.tab_pts = Some(vec![]);
     d.oid += 1;
-    let op2 = d.oid;
+    let op2 = OperationId::from_wire(d.oid).unwrap();
     // first in the order: a plan is kept per start point, and the first operation starts at home whatever the others cut
     d.ops.insert(
         0,
@@ -331,7 +335,7 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
     let mut d = shapes::blank_project().data;
     d.stock.w = 300.0;
     d.loops
-        .push(shapes::new_poly(&[[10.0, 10.0], [40.0, 10.0], [25.0, 35.0]], true, 0).unwrap());
+        .push(shapes::new_poly(&[[10.0, 10.0], [40.0, 10.0], [25.0, 35.0]], true, None).unwrap());
     ids::normalize(&mut d);
     let s = d.loops[0].id;
     let inst = parts::make_part(&mut d, &BTreeSet::from([s]), "Triangle").unwrap();
@@ -412,7 +416,7 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     // a fresh Make Part is named so
     let mut f = shapes::blank_project().data;
     f.loops
-        .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0));
+        .push(shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
     ids::normalize(&mut f);
     let g0 = f.clone();
     let sel = BTreeSet::from([f.loops[0].id]);

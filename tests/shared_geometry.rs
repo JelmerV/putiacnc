@@ -1,4 +1,5 @@
 //! One stored outline can drive several operations, including independent tabs and split exports.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::{
     generate, load_project,
     model::{ProjectFile, TabPt},
@@ -28,7 +29,7 @@ fn independent_geometry(p: &ProjectFile) -> ProjectFile {
         for &id in &l.ops {
             let mut copy = l.clone();
             copy.id = 0;
-            copy.set_operation(id);
+            copy.set_operation(Some(id));
             indices.insert((i, id), loops.len());
             loops.push(copy);
         }
@@ -96,7 +97,7 @@ fn legacy_single_ids_and_shared_arrays_round_trip_without_duplicate_geometry() {
     malformed["data"]["loops"][0]["op"] = serde_json::json!([2, 0, 1, 2]);
     assert_eq!(
         load_project(&malformed.to_string()).unwrap().data.loops[0].ops,
-        vec![1, 2]
+        [1, 2].map(|n| OperationId::from_wire(n).unwrap())
     );
 }
 #[test]
@@ -146,7 +147,8 @@ fn membership_edits_and_deletion_change_only_the_chosen_operation() {
     let mut p = project();
     let d = &mut p.data;
     let (a, b) = (d.ops[0].id, d.ops[1].id);
-    d.loops.push(shapes::new_circle([100.0, 80.0], 5.0, b));
+    d.loops
+        .push(shapes::new_circle([100.0, 80.0], 5.0, Some(b)));
     let sid = d.loops[0].id;
     for o in &mut d.ops {
         o.p.tab_pts = Some(vec![TabPt {
@@ -286,13 +288,13 @@ fn geometry_tools_keep_every_reference_and_repair_drops_only_missing_ids() {
     assert!(shapes::offset_loop(&source, 1.0)
         .iter()
         .all(|l| l.ops == source.ops));
-    let other = shapes::new_rect([30.0, 30.0], [90.0, 80.0], 0.0, 0);
+    let other = shapes::new_rect([30.0, 30.0], [90.0, 80.0], 0.0, None);
     assert!(
         shapes::combine(&[&source, &other], shapes::BoolOp::Union, false)
             .iter()
             .all(|l| l.ops == source.ops)
     );
-    p.data.loops[0].add_operation(999);
+    p.data.loops[0].add_operation(OperationId::from_wire(999).unwrap());
     shapes::repair_refs(&mut p.data);
     assert_eq!(p.data.loops[0].ops, source.ops);
 }
@@ -308,22 +310,39 @@ fn separate_stock_and_plug_regeneration_preserve_main_operation_references() {
     });
     let (main, pieces) = patiocnc_core::pieces::split(&p.data);
     assert_eq!(main.loops.len(), 1);
-    assert_eq!(main.loops[0].ops, vec![1]);
+    assert_eq!(
+        main.loops[0].ops,
+        [1].map(|n| OperationId::from_wire(n).unwrap())
+    );
     assert_eq!(pieces.len(), 1);
-    assert_eq!(pieces[0].data.loops[0].ops, vec![2]);
+    assert_eq!(
+        pieces[0].data.loops[0].ops,
+        [2].map(|n| OperationId::from_wire(n).unwrap())
+    );
     assert!(pieces[0].data.ops.iter().all(|o| o.p.tab_pts.is_none()));
-    shapes::put_plug_on_piece(&mut p.data, 1, 2, None);
+    shapes::put_plug_on_piece(
+        &mut p.data,
+        OperationId::from_wire(1).unwrap(),
+        OperationId::from_wire(2).unwrap(),
+        None,
+    );
     assert_eq!(p.data.loops.len(), 2);
-    assert_eq!(p.data.loops[0].ops, vec![1]);
-    assert_eq!(p.data.loops[1].ops, vec![2]);
+    assert_eq!(
+        p.data.loops[0].ops,
+        [1].map(|n| OperationId::from_wire(n).unwrap())
+    );
+    assert_eq!(
+        p.data.loops[1].ops,
+        [2].map(|n| OperationId::from_wire(n).unwrap())
+    );
 }
 #[test]
 fn cleanup_does_not_erase_another_operations_geometry() {
     let p = project();
     let mut a = p.data.loops[0].clone();
-    a.set_operation(1);
+    a.set_operation(OperationId::from_wire(1));
     let mut b = a.clone();
-    b.set_operation(2);
+    b.set_operation(OperationId::from_wire(2));
     let (cleaned, _, _) = patiocnc_core::cleanup::clean(
         &[a, b],
         None,
@@ -339,6 +358,6 @@ fn cleanup_does_not_erase_another_operations_geometry() {
         2,
         "different operation references cannot be thrown away as duplicates"
     );
-    assert!(cleaned[0].uses_operation(1));
-    assert!(cleaned[1].uses_operation(2));
+    assert!(cleaned[0].uses_operation(OperationId::from_wire(1).unwrap()));
+    assert!(cleaned[1].uses_operation(OperationId::from_wire(2).unwrap()));
 }

@@ -393,7 +393,7 @@ mod tests {
         let mut f = blank_project();
         f.data
             .loops
-            .push(new_rect([10.0, 10.0], [20.0, 14.0], 0.0, 0));
+            .push(new_rect([10.0, 10.0], [20.0, 14.0], 0.0, None));
         crate::ids::normalize(&mut f.data);
         let sel: BTreeSet<u64> = [f.data.loops[0].id].into_iter().collect();
         assert!(add_operation(&mut f.data, &sel, crate::opkind::OpKind::Outside).is_some());
@@ -669,7 +669,7 @@ mod tests {
         assert!(d.arrays.is_empty());
         d.loops.push(LoopData {
             arr: Some(id),
-            ..new_rect([0.0, 0.0], [1.0, 1.0], 0.0, 0)
+            ..new_rect([0.0, 0.0], [1.0, 1.0], 0.0, None)
         });
         prune(&mut d);
         assert!(d.loops[0].arr.is_none());

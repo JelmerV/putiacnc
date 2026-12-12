@@ -137,12 +137,12 @@ mod tests {
     #[test]
     fn both_formats_export_visible_contours_or_the_selected_array() {
         let mut project = blank_project().data;
-        let mut rect = new_rect([-20.0, -10.0], [-10.0, 5.0], 0.0, 0);
+        let mut rect = new_rect([-20.0, -10.0], [-10.0, 5.0], 0.0, None);
         rect.id = 1;
         rect.arr = Some(1);
-        let mut line = new_poly(&[[30.0, 40.0], [31.0, 45.0]], false, 0).unwrap();
+        let mut line = new_poly(&[[30.0, 40.0], [31.0, 45.0]], false, None).unwrap();
         line.id = 2;
-        let mut hidden = new_rect([100.0, 100.0], [110.0, 110.0], 0.0, 0);
+        let mut hidden = new_rect([100.0, 100.0], [110.0, 110.0], 0.0, None);
         hidden.id = 3;
         hidden.hide = true;
         project.loops = vec![rect, line, hidden];
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn svg_exports_a_horizontal_line_with_a_nonzero_page_height() {
         let mut project = blank_project().data;
-        project.loops = vec![new_poly(&[[2.0, 3.0], [12.0, 3.0]], false, 0).unwrap()];
+        project.loops = vec![new_poly(&[[2.0, 3.0], [12.0, 3.0]], false, None).unwrap()];
         let svg = encode(&project, None, Format::Svg).unwrap();
         let imported = crate::svg::import(svg.as_bytes()).unwrap();
         assert_eq!(imported.loops[0].pts, vec![100, 100, 10_100, 100]);

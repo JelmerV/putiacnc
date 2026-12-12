@@ -39,7 +39,7 @@ fn a_pocket_of_a_dogboned_shape_takes_the_cutter_into_the_corner() {
     f.data.ops.clear();
     let tool = f.data.tools[0].clone();
     let r = tool.dia / 2.0;
-    let sq = shapes::new_rect([20.0, 20.0], [50.0, 50.0], 0.0, 0);
+    let sq = shapes::new_rect([20.0, 20.0], [50.0, 50.0], 0.0, None);
     let pocket = |f: &mut patiocnc_core::model::ProjectFile,
                   ls: Vec<patiocnc_core::model::LoopData>| {
         f.data.loops = ls;
@@ -56,7 +56,7 @@ fn a_pocket_of_a_dogboned_shape_takes_the_cutter_into_the_corner() {
         (plain - r * 2.0_f64.sqrt()).abs() < 0.05,
         "{plain} for r {r}"
     );
-    let (ls, n) = dogbones(&[&sq], tool.dia, Cut::Inside, 0).unwrap();
+    let (ls, n) = dogbones(&[&sq], tool.dia, Cut::Inside, None).unwrap();
     assert_eq!(n, 4);
     let with = pocket(&mut f, ls);
     for (x, y) in [(20.0, 20.0), (50.0, 20.0), (50.0, 50.0), (20.0, 50.0)] {
@@ -86,10 +86,10 @@ fn a_profile_cut_around_a_notched_part_reaches_the_notch_corners() {
             [10.0, 40.0],
         ],
         true,
-        0,
+        None,
     )
     .unwrap();
-    let (ls, n) = dogbones(&[&part], tool.dia, Cut::Outside, 0).unwrap();
+    let (ls, n) = dogbones(&[&part], tool.dia, Cut::Outside, None).unwrap();
     assert_eq!(n, 2);
     f.data.loops = ls;
     patiocnc_core::ids::normalize(&mut f.data);

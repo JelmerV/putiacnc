@@ -1,5 +1,6 @@
 //! Operations toolbar buttons, operation list/header orchestration, and deferred operation actions.
 
+use patiocnc_core::ids::OperationId;
 use std::collections::BTreeSet;
 
 use crate::icons::{icon_text_button, paint_icon, small_icon_button, small_toggle_button, Icon};
@@ -18,7 +19,7 @@ pub(super) fn add_op_buttons(
     ui: &mut Ui,
     d: &ProjectData,
     sel: &BTreeSet<u64>,
-    collapsed: &mut BTreeSet<i64>,
+    collapsed: &mut BTreeSet<OperationId>,
 ) -> Option<OpKind> {
     let mut add_kind: Option<OpKind> = None;
     // two rows: the plain operations with the collapse button at the right edge, then Inlay (it adds two operations)
@@ -151,20 +152,20 @@ pub(super) struct OpListCtx<'a> {
 
 pub(super) struct OpListState<'a> {
     pub sel: &'a mut BTreeSet<u64>,
-    pub collapsed: &'a mut BTreeSet<i64>,
-    pub op_sel: &'a mut BTreeSet<i64>,
-    pub tab_edit: &'a mut Option<i64>,
-    pub solo_op: &'a mut Option<i64>,
+    pub collapsed: &'a mut BTreeSet<OperationId>,
+    pub op_sel: &'a mut BTreeSet<OperationId>,
+    pub tab_edit: &'a mut Option<OperationId>,
+    pub solo_op: &'a mut Option<OperationId>,
 }
 
 #[derive(Default)]
 pub(super) struct OpListOut {
     pub changed: bool,
     pub open_tools: bool,
-    pub eye_out: Option<(i64, bool)>,
-    pub saved_preset: Option<(i64, Preset)>,
+    pub eye_out: Option<(OperationId, bool)>,
+    pub saved_preset: Option<(OperationId, Preset)>,
     pub preset_update: Option<Operation>,
-    pub piece_act: Option<(i64, i64, Option<PlugPiece>)>,
+    pub piece_act: Option<(OperationId, OperationId, Option<PlugPiece>)>,
 }
 
 pub(super) fn operations_section(
@@ -192,9 +193,9 @@ pub(super) fn operations_section(
 
     let mut changed = false;
     let mut open_tools = false;
-    let mut saved_preset: Option<(i64, Preset)> = None;
+    let mut saved_preset: Option<(OperationId, Preset)> = None;
     let mut preset_update: Option<Operation> = None;
-    let mut piece_act: Option<(i64, i64, Option<PlugPiece>)> = None;
+    let mut piece_act: Option<(OperationId, OperationId, Option<PlugPiece>)> = None;
 
     // ---- operations --------------------------------------------------------------
     // the operation list, its buttons row and the editor frame all share this width
@@ -251,14 +252,14 @@ pub(super) fn operations_section(
     let cut_mat = d.stock.cut.clone();
     let mut act_remove: Option<usize> = None;
     let mut act_move: Option<(usize, i32)> = None;
-    let mut act_use: Option<(i64, shapes::Membership)> = None;
+    let mut act_use: Option<(OperationId, shapes::Membership)> = None;
     // the manual tabs the Parts hold for an operation: cleared (None) or seeded with n evenly spaced tabs per shape
-    let mut part_tabs_act: Option<(i64, Option<usize>)> = None;
+    let mut part_tabs_act: Option<(OperationId, Option<usize>)> = None;
     // the eye: Some((id, only)) toggles that operation in the 3D preview; with Alt it is shown alone
-    let mut act_eye: Option<(i64, bool)> = None;
+    let mut act_eye: Option<(OperationId, bool)> = None;
     let hidden_now = d.hidden_ops.clone();
     // operations that own a selected shape get an outline; the list scrolls to the first one when the selection changes
-    let sel_ops: std::collections::HashSet<i64> = if sel.is_empty() {
+    let sel_ops: std::collections::HashSet<OperationId> = if sel.is_empty() {
         std::collections::HashSet::new()
     } else {
         d.loops
@@ -268,20 +269,24 @@ pub(super) fn operations_section(
             .flat_map(|l| l.ops.iter().copied())
             .collect()
     };
-    let hi_ids: Vec<i64> = d
+    let hi_ids: Vec<OperationId> = d
         .ops
         .iter()
         .filter(|o| sel_ops.contains(&o.id))
         .map(|o| o.id)
         .collect();
     let hi_key = egui::Id::new("op_highlight_prev");
-    let hi_prev: Vec<i64> = ui.data(|x| x.get_temp(hi_key)).unwrap_or_default();
+    let hi_prev: Vec<OperationId> = ui.data(|x| x.get_temp(hi_key)).unwrap_or_default();
     let scroll_key = egui::Id::new("op_scroll_target");
-    let scroll_target: Option<i64> = ui.data_mut(|x| x.remove_temp(scroll_key));
+    let scroll_target: Option<OperationId> = ui.data_mut(|x| {
+        let target = x.get_temp(scroll_key);
+        x.remove::<OperationId>(scroll_key);
+        target
+    });
     let mut hi_scroll = scroll_target.is_none() && hi_ids != hi_prev && !hi_ids.is_empty();
     ui.data_mut(|x| x.insert_temp(hi_key, hi_ids.clone()));
     let mut drag_rows = Vec::new();
-    let mut preset_act: Option<(i64, crate::presetui::Act)> = None;
+    let mut preset_act: Option<(OperationId, crate::presetui::Act)> = None;
     // several operations selected: their shared settings, edited together
     crate::multiopui::card(ui, d, op_sel, &mut changed);
     let multi = op_sel.len() >= 2;
@@ -603,13 +608,13 @@ pub(super) fn operations_section(
                 }
             }
             let model_h = d.relief.as_ref().map(|r| r.zmax * r.scale);
-            let prev_id = i.checked_sub(1).map(|j| d.ops[j].id).unwrap_or(0);
+            let prev_id = i.checked_sub(1).map(|j| d.ops[j].id);
             let main_stock = d.stock.clone();
             let pstatus = patiocnc_core::op_presets::status(&d.ops[i], presets, d);
             // the length a flute's previews show: its longest path
             let flute_len = patiocnc_core::flute::longest_path(d, id);
             // the layers, for cutting a whole layer (phase 11): id and name
-            let layer_names: Vec<(i64, String)> =
+            let layer_names: Vec<(patiocnc_core::ids::LayerId, String)> =
                 d.all_layers().into_iter().map(|l| (l.id, l.name)).collect();
             // the top-level shapes it cuts by layer only (not linked): Select operation shapes takes them too
             let by_layer: Vec<u64> = if d.ops[i].p.layers.is_empty() {
@@ -679,7 +684,7 @@ pub(super) fn operations_section(
                     }
                 });
             if let Some(act_id) = set_active_op {
-                d.act = act_id;
+                d.act = Some(act_id);
             }
 
             // painted on the header's own width, so the two always match: the hairline under the header, the colour stripe

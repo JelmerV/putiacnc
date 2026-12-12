@@ -10,7 +10,7 @@ pub const HIDDEN_TIP: &str = n_("Hides this layer from the drawing. Operations s
 
 /// What is on a layer, by layer id: a line of text or a group counts once (matching the unified Objects tree).
 #[cfg(test)]
-pub fn count(d: &ProjectData, id: i64) -> usize {
+pub fn count(d: &ProjectData, id: patiocnc_core::ids::LayerId) -> usize {
     patiocnc_core::objects::layer_object_count(d, id)
 }
 
@@ -19,8 +19,8 @@ pub const MOVE_UNAVAILABLE: &str =
 
 #[derive(Clone)]
 pub enum LayerEdit {
-    Move(Vec<u64>, i64),
-    Delete(i64),
+    Move(Vec<u64>, patiocnc_core::ids::LayerId),
+    Delete(patiocnc_core::ids::LayerId),
 }
 
 impl LayerEdit {
@@ -42,10 +42,14 @@ impl LayerEdit {
 pub struct LayerAsk {
     edit: LayerEdit,
     version: u64,
-    changes: Vec<(i64, usize, usize)>,
+    changes: Vec<(patiocnc_core::ids::OperationId, usize, usize)>,
 }
 
-pub fn machining_changes(ui: &mut egui::Ui, d: &ProjectData, changes: &[(i64, usize, usize)]) {
+pub fn machining_changes(
+    ui: &mut egui::Ui,
+    d: &ProjectData,
+    changes: &[(patiocnc_core::ids::OperationId, usize, usize)],
+) {
     if changes.is_empty() {
         return;
     }
@@ -81,7 +85,7 @@ pub fn machining_changes(ui: &mut egui::Ui, d: &ProjectData, changes: &[(i64, us
 
 impl crate::app::App {
     /// Puts the selected shapes (expanded to whole selection units) on a layer (one undo step).
-    pub fn move_selection_to_layer(&mut self, id: i64) {
+    pub fn move_selection_to_layer(&mut self, id: patiocnc_core::ids::LayerId) {
         let sel = self.doc.selection().iter().copied().collect();
         self.edit_layer(LayerEdit::Move(sel, id));
     }
@@ -156,8 +160,8 @@ mod tests {
         let mut a = App::new(None);
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
-                shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, 0),
+                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None),
+                shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, None),
             ];
         });
         a.edit(None, |d| {
@@ -315,7 +319,7 @@ mod tests {
         a.edit(None, |d| {
             d.active_layer = b;
         });
-        a.add_loop(shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 0));
+        a.add_loop(shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, None));
         assert_eq!(a.doc.data().loops.last().unwrap().lay, Some(b));
         // a layer that was deleted is not used any more
         a.edit(None, |d| {
@@ -402,7 +406,7 @@ mod tests {
             "only the locked one is left"
         );
         let fresh = {
-            let mut f = shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, 0);
+            let mut f = shapes::new_rect([0.0, 0.0], [5.0, 5.0], 0.0, None);
             f.id = a.edit(None, patiocnc_core::ids::fresh);
             f
         };
@@ -419,9 +423,9 @@ mod tests {
         // two identical shapes: a duplicate to remove, on the first layer; a third copy on a locked layer
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
-                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
-                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0),
+                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None),
+                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None),
+                shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None),
             ];
         });
         a.edit(None, |d| {
@@ -467,7 +471,7 @@ mod tests {
     fn simplify_in_clean_up_drops_points_of_a_noisy_outline_and_undo_restores_them() {
         let mut a = app();
         // a closed outline: a 40 x 20 rectangle with extra points along the sides, plus a plain rectangle
-        let mut noisy = shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, 0);
+        let mut noisy = shapes::new_rect([0.0, 0.0], [40.0, 20.0], 0.0, None);
         noisy.pt = None;
         noisy.rc = None;
         let mut pts = Vec::new();
@@ -487,7 +491,7 @@ mod tests {
             .iter()
             .flat_map(|p| [(p[0] * 1000.0) as i64, (p[1] * 1000.0) as i64])
             .collect();
-        let rect = shapes::new_rect([100.0, 0.0], [120.0, 20.0], 0.0, 0);
+        let rect = shapes::new_rect([100.0, 0.0], [120.0, 20.0], 0.0, None);
         let before = a.doc.data().loops.clone();
         a.edit(None, |d| {
             d.loops = vec![noisy, rect];

@@ -5,6 +5,7 @@
 //!
 //! Like the SVG import the result keeps the drawing's own frame (Y up); the caller places it.
 use crate::i18n::{tr, tr_f};
+use crate::ids::LayerId;
 use crate::shapes;
 use crate::svg::{ImpLayer, Imported};
 use std::collections::BTreeMap;
@@ -674,7 +675,7 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
 
     // the layers in use, in the order they first appear; layer "0" is the project's first layer (nothing to name)
     let mut names: Vec<String> = Vec::new();
-    let mut lay_of = |name: &str| -> Option<i64> {
+    let mut lay_of = |name: &str| -> Option<LayerId> {
         if name == "0" {
             return None;
         }
@@ -682,7 +683,7 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
             names.push(name.to_string());
             names.len() - 1
         });
-        Some(i as i64 + 1)
+        Some(LayerId::from_wire(i as i64 + 1))
     };
     for l in &lays {
         lay_of(l);
@@ -694,7 +695,7 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
         match it {
             Item::Circle(c, r) => {
                 if r > 1e-6 {
-                    let mut l = shapes::new_circle(c, r, 0);
+                    let mut l = shapes::new_circle(c, r, None);
                     l.lay = lay_of(&lay);
                     loops.push(l);
                 }
@@ -711,7 +712,7 @@ pub fn import(data: &[u8]) -> Result<Imported, String> {
     for lay in order {
         let id = lay_of(&lay);
         for p in join(by_layer.remove(&lay).unwrap_or_default()) {
-            if let Some(mut l) = shapes::new_poly(&p.pts, p.closed, 0) {
+            if let Some(mut l) = shapes::new_poly(&p.pts, p.closed, None) {
                 l.lay = id;
                 loops.push(l);
             }
@@ -918,14 +919,24 @@ mod tests {
             "layer 0 is the project's first layer and has no entry"
         );
         let lay = |i: usize| r.loops[i].lay;
-        let frame = r.loops.iter().find(|l| l.lay == Some(1)).unwrap();
+        let frame = r
+            .loops
+            .iter()
+            .find(|l| l.lay == Some(LayerId::from_wire(1)))
+            .unwrap();
         assert!(frame.closed());
         assert_eq!(
             r.loops.iter().filter(|l| l.lay.is_none()).count(),
             1,
             "the layer 0 square"
         );
-        assert_eq!(r.loops.iter().filter(|l| l.lay == Some(2)).count(), 1);
+        assert_eq!(
+            r.loops
+                .iter()
+                .filter(|l| l.lay == Some(LayerId::from_wire(2)))
+                .count(),
+            1
+        );
         let _ = lay;
     }
 

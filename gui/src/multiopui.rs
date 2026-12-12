@@ -4,6 +4,7 @@
 //! operation's value. What is shared and how is decided in `patiocnc_core::multiop`.
 use eframe::egui::{self, Ui};
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::ProjectData;
 use patiocnc_core::multiop::{self, Field, Shared};
 use patiocnc_core::objects;
@@ -34,12 +35,17 @@ fn mixed_button(ui: &mut Ui, width: f32, tip: &str) -> bool {
 }
 
 /// The card. `ids` are the selected operations; `changed` is set when a setting changed.
-pub fn card(ui: &mut Ui, d: &mut ProjectData, op_sel: &mut BTreeSet<i64>, changed: &mut bool) {
+pub fn card(
+    ui: &mut Ui,
+    d: &mut ProjectData,
+    op_sel: &mut BTreeSet<OperationId>,
+    changed: &mut bool,
+) {
     op_sel.retain(|id| d.ops.iter().any(|o| o.id == *id));
     if op_sel.len() < 2 {
         return;
     }
-    let ids: Vec<i64> = op_sel.iter().copied().collect();
+    let ids: Vec<OperationId> = op_sel.iter().copied().collect();
     let editing_key = egui::Id::new("multiop_editing");
     let mut editing: Vec<Field> = ui
         .data(|x| x.get_temp::<Vec<Field>>(editing_key))
@@ -137,7 +143,7 @@ pub fn card(ui: &mut Ui, d: &mut ProjectData, op_sel: &mut BTreeSet<i64>, change
 
 /// A click on an operation header with Ctrl or Shift adds it to (or takes it out of) the operations edited together; a plain click
 /// makes it the only one. Returns the new operation selection.
-pub fn click(op_sel: &BTreeSet<i64>, id: i64, add: bool) -> BTreeSet<i64> {
+pub fn click(op_sel: &BTreeSet<OperationId>, id: OperationId, add: bool) -> BTreeSet<OperationId> {
     let mut s = if add { op_sel.clone() } else { BTreeSet::new() };
     if add && s.contains(&id) {
         s.remove(&id);
@@ -154,7 +160,7 @@ mod tests {
     fn frame(
         ctx: &egui::Context,
         d: &mut ProjectData,
-        op_sel: &mut BTreeSet<i64>,
+        op_sel: &mut BTreeSet<OperationId>,
         events: Vec<egui::Event>,
         t: f64,
     ) -> (bool, Vec<(String, egui::Pos2)>) {
@@ -198,7 +204,7 @@ mod tests {
         for o in &mut d.ops {
             o.p.pass_depth = Some(1.0);
         }
-        let mut op_sel: BTreeSet<i64> = d.ops.iter().map(|o| o.id).collect();
+        let mut op_sel: BTreeSet<OperationId> = d.ops.iter().map(|o| o.id).collect();
         let ctx = egui::Context::default();
         let (_, text) = frame(&ctx, &mut d, &mut op_sel, vec![], 0.0);
         let (_, text2) = frame(&ctx, &mut d, &mut op_sel, vec![], 0.1);
@@ -247,11 +253,14 @@ mod tests {
 
     #[test]
     fn ctrl_click_builds_the_operation_selection() {
-        let s = click(&BTreeSet::new(), 1, false);
-        let s = click(&s, 2, true);
-        assert_eq!(s, [1, 2].into());
-        let s = click(&s, 1, true);
-        assert_eq!(s, [2].into());
-        assert_eq!(click(&s, 5, false), [5].into());
+        let s = click(&BTreeSet::new(), OperationId::from_wire(1).unwrap(), false);
+        let s = click(&s, OperationId::from_wire(2).unwrap(), true);
+        assert_eq!(s, [1, 2].map(|n| OperationId::from_wire(n).unwrap()).into());
+        let s = click(&s, OperationId::from_wire(1).unwrap(), true);
+        assert_eq!(s, [2].map(|n| OperationId::from_wire(n).unwrap()).into());
+        assert_eq!(
+            click(&s, OperationId::from_wire(5).unwrap(), false),
+            [5].map(|n| OperationId::from_wire(n).unwrap()).into()
+        );
     }
 }

@@ -6,6 +6,7 @@
 //! A pause after the last operation of a file is the end of that file: it is not written as `M0`, the file ends with a comment that
 //! says it, and the next file says what to do before starting it (change the tool, touch off Z0). A plug on a separate piece is its
 //! own file already (see [`crate::pieces`]) and stays out.
+use crate::ids::OperationId;
 use crate::opkind::OpKind;
 use std::collections::BTreeSet;
 
@@ -206,7 +207,7 @@ pub fn generate_files(
     let mut files: Vec<SplitFile> = vec![];
     let mut prev_tool: Option<String> = None;
     for (gi, g) in gs.iter().enumerate() {
-        let keep: BTreeSet<i64> = g.iter().map(|&k| main.ops[k].id).collect();
+        let keep: BTreeSet<OperationId> = g.iter().map(|&k| main.ops[k].id).collect();
         let mut d = main.clone();
         if std::env::var("DBG_SPLIT").is_ok() {
             eprintln!(
@@ -353,7 +354,7 @@ mod tests {
     #[test]
     fn operations_without_shapes_are_not_files() {
         let mut d = project();
-        d.loops.retain(|l| l.first_operation() != d.ops[1].id);
+        d.loops.retain(|l| l.first_operation() != Some(d.ops[1].id));
         assert_eq!(groups(&d, Split::PerOperation), vec![vec![0], vec![2]]);
         d.loops.clear();
         assert!(groups(&d, Split::PerOperation).is_empty());
@@ -365,22 +366,26 @@ mod tests {
         let mut d = crate::shapes::blank_project().data;
         let (tool0, tool1) = (d.tools[0].id.clone(), d.tools[1].id.clone());
         d.loops
-            .push(crate::shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0));
-        d.loops
-            .push(crate::shapes::new_rect([40.0, 0.0], [60.0, 20.0], 0.0, 0));
+            .push(crate::shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, None));
+        d.loops.push(crate::shapes::new_rect(
+            [40.0, 0.0],
+            [60.0, 20.0],
+            0.0,
+            None,
+        ));
         d.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p: crate::shapes::default_op_params(&tool0),
         });
         d.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 2,
+            id: OperationId::from_wire(2).unwrap(),
             p: crate::shapes::default_op_params(&tool1),
         });
-        d.loops[0].set_operation(1);
-        d.loops[1].set_operation(2);
-        d.act = 1;
+        d.loops[0].set_operation(OperationId::from_wire(1));
+        d.loops[1].set_operation(OperationId::from_wire(2));
+        d.act = OperationId::from_wire(1);
         d
     }
 

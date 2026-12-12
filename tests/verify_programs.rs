@@ -1,6 +1,7 @@
 //! The independent G-code checker against what the generator really writes: no problems found in any program, and the length and depth
 //! it measures from the text agree with what the generator says it wrote (so the moves every other check works on are the moves
 //! the machine gets).
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Operation, ProjectData, Relief};
 use patiocnc_core::verify::trace;
 use patiocnc_core::{generate, load_project, shapes, Units};
@@ -71,11 +72,11 @@ fn pyramid() -> ProjectData {
     p.tool2 = Some(flat);
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.oid = 1;
-    d.act = 1;
+    d.act = OperationId::from_wire(1);
     f.data
 }
 
@@ -84,7 +85,7 @@ fn inlay() -> ProjectData {
     let mut f = shapes::blank_project();
     let d = &mut f.data;
     d.loops
-        .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, 0));
+        .push(shapes::new_rect([30.0, 40.0], [50.0, 50.0], 0.0, None));
     patiocnc_core::ids::normalize(d);
     let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
     assert!(shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());

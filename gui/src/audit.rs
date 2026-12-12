@@ -4,6 +4,7 @@
 use crate::app::App;
 use crate::update::{Release, Status};
 use eframe::egui::{self, Pos2, Rect};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
 
 /// What a dialog's header says about itself (written by `csd::dialog_header` in test builds).
@@ -47,11 +48,19 @@ fn project() -> App {
         d.loops.clear();
     });
     a.edit(None, |d| {
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [90.0, 60.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [90.0, 60.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
     });
     a.edit(None, |d| {
-        d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
+        d.loops.push(shapes::new_circle(
+            [40.0, 40.0],
+            10.0,
+            OperationId::from_wire(1),
+        ));
     });
     a.edit(None, |d| {
         patiocnc_core::ids::normalize(d);

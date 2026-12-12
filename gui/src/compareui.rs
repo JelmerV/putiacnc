@@ -37,7 +37,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     let all = changes::diff(saved, app.doc.data());
     let mut close = false;
     let mut pick: Option<u64> = None;
-    let mut open_op: Option<i64> = None;
+    let mut open_op: Option<patiocnc_core::ids::OperationId> = None;
     let mut hover: Option<(Option<u64>, Option<u64>)> = None;
     // at the left of the drawing, so it does not cover the History window at the right
     let at = egui::pos2(app.canvas.canvas_left + 12.0, app.canvas.bars_bottom + 12.0);

@@ -1,6 +1,7 @@
 //! What a click or a command on a shape really applies to: a placed text and a user group (Edit > Group) are
 //! selected, moved and copied as one unit. Pure functions of the project, so the rules are tested here and the
 //! window only calls them. Selections are sets of shape ids (`LoopData::id`), not list positions.
+use crate::ids::LayerId;
 use crate::model::ProjectData;
 use crate::shapes::GroupCopies;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -190,11 +191,11 @@ pub fn can_group(d: &ProjectData, sel: &BTreeSet<u64>) -> bool {
 }
 
 /// Distinct layers spanned by the selection (expanded to whole selection units), in sorted order.
-pub fn group_layers(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<i64> {
+pub fn group_layers(d: &ProjectData, sel: &BTreeSet<u64>) -> Vec<LayerId> {
     let all: BTreeSet<u64> = unit_of(d, &sel.iter().copied().collect::<Vec<_>>())
         .into_iter()
         .collect();
-    let mut lays: Vec<i64> = loops_of(d, &all).map(|l| d.layer_of(l)).collect();
+    let mut lays: Vec<LayerId> = loops_of(d, &all).map(|l| d.layer_of(l)).collect();
     lays.sort_unstable();
     lays.dedup();
     lays
@@ -225,14 +226,14 @@ pub fn group(d: &mut ProjectData, sel: &BTreeSet<u64>) -> Option<BTreeSet<u64>> 
 pub fn group_on_layer(
     d: &mut ProjectData,
     sel: &BTreeSet<u64>,
-    layer_id: i64,
+    layer_id: LayerId,
 ) -> Option<BTreeSet<u64>> {
     if !can_group(d, sel) {
         return None;
     }
     let all_ids =
         crate::objects::layer_move(d, &sel.iter().copied().collect::<Vec<_>>(), layer_id)?;
-    let lay = (layer_id != 0).then_some(layer_id);
+    let lay = (layer_id != LayerId::FIRST).then_some(layer_id);
     let id = GroupCopies::new(&d.loops).fresh();
     for l in &mut d.loops {
         if all_ids.contains(&l.id) {
@@ -301,7 +302,7 @@ mod tests {
         let mut d = shapes::blank_project().data;
         d.loops.clear();
         for x in [10.0, 30.0, 50.0] {
-            d.loops.push(shapes::new_circle([x, 20.0], 5.0, 0));
+            d.loops.push(shapes::new_circle([x, 20.0], 5.0, None));
         }
         crate::ids::normalize(&mut d);
         d
@@ -384,7 +385,7 @@ mod tests {
         let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
         group(&mut d, &set(&[a, b]));
         let first = d.loops[0].ug;
-        d.loops.push(shapes::new_circle([70.0, 20.0], 5.0, 0));
+        d.loops.push(shapes::new_circle([70.0, 20.0], 5.0, None));
         crate::ids::normalize(&mut d);
         let e = d.loops[3].id;
         group(&mut d, &set(&[c, e]));
@@ -398,14 +399,14 @@ mod tests {
         d.loops[1].lay = Some(lay);
         let (a, b) = (d.loops[0].id, d.loops[1].id);
         let sel = set(&[a, b]);
-        assert_eq!(group_layers(&d, &sel), vec![0, lay]);
+        assert_eq!(group_layers(&d, &sel), vec![LayerId::FIRST, lay]);
         assert_eq!(
             group(&mut d, &sel),
             None,
             "must not silently reassign layers"
         );
         assert!(d.loops[0].ug.is_none() && d.loops[1].ug.is_none());
-        assert_eq!(d.layer_of(&d.loops[0]), 0);
+        assert_eq!(d.layer_of(&d.loops[0]), LayerId::FIRST);
         assert_eq!(d.layer_of(&d.loops[1]), lay);
         assert_eq!(group_on_layer(&mut d, &sel, lay), Some(sel));
         assert!(d.loops[0].ug.is_some() && d.loops[0].ug == d.loops[1].ug);
@@ -439,7 +440,7 @@ mod precision_tests {
     fn overlapping_stack_skips_hidden_shapes_and_groups() {
         let mut d = crate::shapes::blank_project().data;
         d.loops = (0..4)
-            .map(|_| crate::shapes::new_circle([20.0, 20.0], 10.0, 0))
+            .map(|_| crate::shapes::new_circle([20.0, 20.0], 10.0, None))
             .collect();
         d.loops[0].ug = Some(1);
         d.loops[1].ug = Some(1);
@@ -462,8 +463,8 @@ mod sel_item_tests {
     #[test]
     fn a_selected_id_says_what_it_is() {
         let mut d = blank_project().data;
-        d.loops.push(new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0));
-        d.loops.push(new_rect([20.0, 0.0], [30.0, 10.0], 0.0, 0));
+        d.loops.push(new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
+        d.loops.push(new_rect([20.0, 0.0], [30.0, 10.0], 0.0, None));
         crate::ids::normalize(&mut d);
         let (a, b) = (d.loops[0].id, d.loops[1].id);
         let inst = crate::parts::make_part(&mut d, &BTreeSet::from([b]), "").unwrap();

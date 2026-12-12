@@ -44,8 +44,8 @@ fn main() {
     // the same drawing twice: a rectangle, a circle and a zigzag line (an open path)
     for i in 0..2usize {
         d.loops
-            .push(shapes::new_rect([15.0, 15.0], [45.0, 35.0], 0.0, 0));
-        d.loops.push(shapes::new_circle([75.0, 25.0], 8.0, 0));
+            .push(shapes::new_rect([15.0, 15.0], [45.0, 35.0], 0.0, None));
+        d.loops.push(shapes::new_circle([75.0, 25.0], 8.0, None));
         d.loops.push(
             shapes::new_poly(
                 &[
@@ -56,7 +56,7 @@ fn main() {
                     [75.0, 55.0],
                 ],
                 false,
-                0,
+                None,
             )
             .expect("a zigzag"),
         );

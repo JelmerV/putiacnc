@@ -1,6 +1,7 @@
 //! The sample projects (Generate → Sample projects): a small name plate made to fit the user's own machine, tools and units.
 //! The Notes tab explains it and how to try it as an air cut first.
 use crate::i18n::{tr, tr_f};
+use crate::ids::OperationId;
 use crate::linetext::line_text_loops;
 use crate::model::{Operation, ProjectData, ShapeGroup, TextSpec, Tool};
 use crate::opkind::OpKind;
@@ -84,7 +85,8 @@ Before cutting for real
     d.ops.clear();
     d.loops.clear();
     d.groups.clear();
-    let op = |d: &mut ProjectData, id: i64, kind: OpKind, depth: f64, tool: &Tool, tabs: bool| {
+    d.oid = 0;
+    let op = |d: &mut ProjectData, kind: OpKind, depth: f64, tool: &Tool, tabs: bool| {
         let mut p = shapes::default_op_params(&tool.id);
         p.kind = kind;
         p.depth = depth;
@@ -92,32 +94,39 @@ Before cutting for real
         if kind != OpKind::Online {
             p.pass_depth = Some(d.stock.t / 6.0);
         } // a short first run
+        let id = d.new_operation_id();
         d.ops.push(Operation {
             name: String::new(),
             id,
             p,
         });
-        d.oid = id;
-        d.act = id;
+        d.act = Some(id);
     };
-    op(d, 1, OpKind::Outside, d.stock.t, &flat, true);
+    op(d, OpKind::Outside, d.stock.t, &flat, true);
     let recess = (d.stock.t * 0.2).clamp(0.5, 2.0);
-    op(d, 2, OpKind::Pocket, recess, &flat, false);
+    op(d, OpKind::Pocket, recess, &flat, false);
     // the lettering sits on the floor of the recess, so its depth is measured from the top of the stock: the recess plus 1 mm
     op(
         d,
-        3,
         OpKind::Online,
         (recess + 1.0).min(d.stock.t),
         &engr,
         false,
     );
-    d.loops
-        .push(shapes::new_rect([x0, y0], [x0 + w, y0 + h], r, 1));
+    d.loops.push(shapes::new_rect(
+        [x0, y0],
+        [x0 + w, y0 + h],
+        r,
+        OperationId::from_wire(1),
+    ));
     let (px0, py0, px1, py1) = (x0 + inset, y0 + inset, x0 + w - inset, y0 + h - inset);
     if px1 - px0 > flat.dia * 2.0 && py1 - py0 > flat.dia * 2.0 {
-        d.loops
-            .push(shapes::new_rect([px0, py0], [px1, py1], 0.0, 2));
+        d.loops.push(shapes::new_rect(
+            [px0, py0],
+            [px1, py1],
+            0.0,
+            OperationId::from_wire(2),
+        ));
     }
     // the lettering: as large as the recess allows, centred
     let text = "PatioCNC";
@@ -126,7 +135,7 @@ Before cutting for real
         text,
         TextStyle::plain(10.0, 0.0, Align::Center),
         [0.0, 0.0],
-        3,
+        OperationId::from_wire(3),
     )?;
     if let Some(b) = shapes::bbox_many(probe.iter()) {
         let k = ((px1 - px0) * 0.8 / (b[2] - b[0]).max(1e-6))
@@ -134,7 +143,13 @@ Before cutting for real
         let size = 10.0 * k;
         // a text group, like the Text tool makes: the letters set at the origin, then moved into place, so "Edit text" works on them
         let style = TextStyle::plain(size, size * 0.08, Align::Center);
-        let mut letters = line_text_loops("futural", text, style, [0.0, 0.0], 3)?;
+        let mut letters = line_text_loops(
+            "futural",
+            text,
+            style,
+            [0.0, 0.0],
+            OperationId::from_wire(3),
+        )?;
         let (cx, cy) = (x0 + w / 2.0, y0 + h / 2.0 - size / 2.0);
         let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
         for l in &mut letters {
@@ -231,19 +246,19 @@ pub fn fill_oval(d: &mut ProjectData) -> Result<(), String> {
     d.loops = src.loops;
     d.groups = src.groups;
     for o in d.ops.iter_mut() {
-        let t = match o.id {
+        let t = match o.id.get() {
             1 => &vbit,
             4 => &flat,
             _ => &fine,
         };
         o.p.tool = t.id.clone();
-        if o.id == 4 {
+        if o.id.get() == 4 {
             o.p.depth = d.stock.t;
             o.p.pass_depth = Some((d.stock.t / 5.0).max(0.5));
         }
     }
     d.oid = 4;
-    d.act = 4;
+    d.act = OperationId::from_wire(4);
     d.notes = tr_f("SAMPLE OVAL SIGN
 An oval plate on a piece of stock {w} x {h} x {t} mm. The lettering is stored as outlines, so it looks the same on every computer.
 
@@ -422,13 +437,14 @@ pub fn fill_relief(d: &mut ProjectData, inches: bool) -> Result<(), String> {
     p.d_so = Some(35.0); // a sample favours speed over a perfect surface
     p.tool2 = Some(flat.id.clone());
     p.rest = detail.as_ref().map(|t| t.id.clone());
+    d.oid = 0;
+    let id = d.new_operation_id();
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id,
         p,
     });
-    d.oid = 1;
-    d.act = 1;
+    d.act = Some(id);
     let steps = match &detail {
         Some(t) => tr_f("3. Detail: the {detail} finishes only the places the {ball} could not reach (the dimple in the middle and the corners where the petals meet the floor).\n", &[("detail", &t.name), ("ball", &ball.name)]),
         None => tr("3. Detail: add a smaller ball nose in the Detail row of the Finishing step to finish the corners the big one cannot reach.\n").into(),
@@ -467,9 +483,9 @@ pub fn fill_shaped_relief(d: &mut ProjectData, inches: bool) -> Result<(), Strin
     d.loops.clear();
     d.groups.clear();
     d.loops
-        .push(shapes::new_rect([rx, ry], [rx + s, ry + s], s * 0.18, 0));
-    d.loops.push(shapes::new_circle(c, s * 0.27, 0));
-    d.loops.push(shapes::new_circle(c, s * 0.12, 0));
+        .push(shapes::new_rect([rx, ry], [rx + s, ry + s], s * 0.18, None));
+    d.loops.push(shapes::new_circle(c, s * 0.27, None));
+    d.loops.push(shapes::new_circle(c, s * 0.12, None));
     let refs: Vec<&crate::model::LoopData> = d.loops.iter().collect();
     let rel = crate::reliefshapes::from_shapes(
         &refs,
@@ -609,26 +625,41 @@ pub fn fill_box(d: &mut ProjectData, inches: bool) -> Result<(), String> {
     p.kind = OpKind::Outside;
     p.depth = t;
     p.tabs = true;
+    d.oid = 0;
+    let id = d.new_operation_id();
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id,
         p,
     });
-    d.oid = 1;
-    d.act = 1;
+    d.act = Some(id);
     for (pn, o) in panels.iter().zip(&pos) {
         let at = |q: &[f64; 2]| [q[0] + o[0] + margin, q[1] + o[1] + margin];
         let mut loops = Vec::new();
-        if let Some(l) = shapes::new_poly(&pn.outline.iter().map(at).collect::<Vec<_>>(), true, 1) {
+        if let Some(l) = shapes::new_poly(
+            &pn.outline.iter().map(at).collect::<Vec<_>>(),
+            true,
+            OperationId::from_wire(1),
+        ) {
             loops.push(l);
         }
         for hole in &pn.holes {
-            if let Some(l) = shapes::new_poly(&hole.iter().map(at).collect::<Vec<_>>(), true, 1) {
+            if let Some(l) = shapes::new_poly(
+                &hole.iter().map(at).collect::<Vec<_>>(),
+                true,
+                OperationId::from_wire(1),
+            ) {
                 loops.push(l);
             }
         }
         let refs: Vec<&crate::model::LoopData> = loops.iter().collect();
-        match reliefs(&refs, flat.dia, Cut::Outside, 1, Relief::Dogbone) {
+        match reliefs(
+            &refs,
+            flat.dia,
+            Cut::Outside,
+            OperationId::from_wire(1),
+            Relief::Dogbone,
+        ) {
             Some((ls, _)) => d.loops.extend(ls),
             None => d.loops.extend(loops),
         }
@@ -717,7 +748,12 @@ mod tests {
                 .expect("a text group");
             let letters: Vec<&crate::model::LoopData> =
                 d.loops.iter().filter(|l| l.grp == Some(g.id)).collect();
-            assert!(letters.len() >= 8 && letters.iter().all(|l| l.first_operation() == 3));
+            assert!(
+                letters.len() >= 8
+                    && letters
+                        .iter()
+                        .all(|l| l.first_operation() == OperationId::from_wire(3))
+            );
             let src = line_text_loops(
                 "futural",
                 &g.text.as_ref().unwrap().content,
@@ -727,7 +763,7 @@ mod tests {
                     Align::Center,
                 ),
                 [0.0, 0.0],
-                3,
+                OperationId::from_wire(3),
             )
             .unwrap();
             let fit = crate::text::fit_affine(&src, &letters);
@@ -882,7 +918,9 @@ mod tests {
             );
             assert!(
                 d.loops.len() >= 5
-                    && d.loops.iter().all(|l| l.first_operation() == 1)
+                    && d.loops
+                        .iter()
+                        .all(|l| l.first_operation() == OperationId::from_wire(1))
                     && d.ops.len() == 1
                     && d.ops[0].p.tabs
                     && d.ops[0].p.depth == d.stock.t

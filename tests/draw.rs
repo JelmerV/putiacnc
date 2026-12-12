@@ -134,7 +134,7 @@ fn outlines_are_closed_and_open_paths_stay_open() {
     f.data.ops[0].p.pause = None;
     f.data
         .loops
-        .retain(|l| l.first_operation() == f.data.ops[0].id);
+        .retain(|l| l.first_operation() == Some(f.data.ops[0].id));
     let out = generate(&f.data, Units::Metric).unwrap();
     // split the drawn moves into strokes at each pen-down
     let mut strokes: Vec<Vec<(f64, f64)>> = vec![];
@@ -177,14 +177,14 @@ fn shapes_are_drawn_nearest_first() {
     f.data.ops[0].p.pause = None;
     f.data
         .loops
-        .retain(|l| l.first_operation() == f.data.ops[0].id);
+        .retain(|l| l.first_operation() == Some(f.data.ops[0].id));
     f.data.loops.clear();
     let id = f.data.ops[0].id;
     // three squares in a row, given out of order: the pen starts by the origin and walks along them
     for x in [60.0, 10.0, 35.0] {
         f.data
             .loops
-            .push(shapes::new_rect([x, 10.0], [x + 10.0, 20.0], 0.0, id));
+            .push(shapes::new_rect([x, 10.0], [x + 10.0, 20.0], 0.0, Some(id)));
     }
     let l = generate(&f.data, Units::Metric).unwrap().lines;
     let starts: Vec<f64> = l
@@ -235,7 +235,7 @@ fn a_cutting_job_followed_by_a_drawing_stops_the_spindle_and_asks_for_the_pen() 
     f.data.tools.push(pen.clone());
     f.data
         .loops
-        .push(shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, 0));
+        .push(shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, None));
     let n = f.data.loops.len();
     patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id].into_iter().collect();
@@ -258,7 +258,7 @@ fn a_cutting_job_followed_by_a_drawing_stops_the_spindle_and_asks_for_the_pen() 
     // and a cutting operation added after a drawing starts with a cutter, at a depth
     f.data
         .loops
-        .push(shapes::new_rect([30.0, 5.0], [40.0, 15.0], 0.0, 0));
+        .push(shapes::new_rect([30.0, 5.0], [40.0, 15.0], 0.0, None));
     let n = f.data.loops.len();
     patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = [f.data.loops[n - 1].id].into_iter().collect();
@@ -426,7 +426,7 @@ fn single_line_text_is_followed_by_the_pen_stroke_by_stroke() {
         "Ciao, è così!",
         patiocnc_core::text::TextStyle::plain(8.0, 0.0, patiocnc_core::text::Align::Left),
         [10.0, 10.0],
-        0,
+        None,
     )
     .unwrap();
     assert!(f.data.loops.iter().all(|l| l.pts.len() >= 4));
@@ -483,7 +483,7 @@ fn ink(l: &[String]) -> f64 {
 #[test]
 fn a_hatch_fills_a_rectangle_with_lines_one_pen_width_apart() {
     use patiocnc_core::model::Hatch;
-    let r = shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0);
+    let r = shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None);
     let pen = pen_project().data.tools[0].dia;
     let plain = ink(&hatch_job(
         vec![r.clone()],
@@ -547,8 +547,8 @@ fn a_hatch_fills_a_rectangle_with_lines_one_pen_width_apart() {
 #[test]
 fn a_shape_inside_another_is_a_hole_in_the_fill() {
     use patiocnc_core::model::Hatch;
-    let outer = shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0);
-    let inner = shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, 0);
+    let outer = shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, None);
+    let inner = shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, None);
     let h = Hatch {
         angle: 0.0,
         gap: Some(1.0),
@@ -564,7 +564,7 @@ fn a_shape_inside_another_is_a_hole_in_the_fill() {
 #[test]
 fn open_lines_are_still_drawn_and_a_hatch_never_starts_the_spindle() {
     use patiocnc_core::model::Hatch;
-    let line = shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap();
+    let line = shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, None).unwrap();
     let l = hatch_job(vec![line], Hatch::default());
     assert!((ink(&l) - 10.0).abs() < 1e-6);
     assert!(!l.iter().any(|x| x.starts_with("M3") || x.starts_with("M5")));
@@ -601,7 +601,7 @@ fn plunges(l: &[String]) -> usize {
 #[test]
 fn the_lines_of_a_fill_are_joined_into_one_zigzag_without_lifting() {
     use patiocnc_core::model::Hatch;
-    let r = shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0);
+    let r = shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None);
     let l = hatch_job(
         vec![r.clone()],
         Hatch {
@@ -620,8 +620,8 @@ fn the_lines_of_a_fill_are_joined_into_one_zigzag_without_lifting() {
 #[test]
 fn lines_with_a_hole_between_them_are_not_joined_across_it() {
     use patiocnc_core::model::Hatch;
-    let outer = shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, 0);
-    let inner = shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, 0);
+    let outer = shapes::new_rect([0.0, 0.0], [20.0, 20.0], 0.0, None);
+    let inner = shapes::new_rect([5.0, 5.0], [15.0, 15.0], 0.0, None);
     let l = hatch_job(
         vec![outer, inner],
         Hatch {
@@ -639,9 +639,9 @@ fn lines_with_a_hole_between_them_are_not_joined_across_it() {
 
 #[test]
 fn a_join_distance_keeps_the_pen_down_between_nearby_strokes() {
-    let a = shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, 0).unwrap();
-    let b = shapes::new_poly(&[[10.4, 0.0], [20.0, 0.0]], false, 0).unwrap();
-    let c = shapes::new_poly(&[[40.0, 0.0], [50.0, 0.0]], false, 0).unwrap();
+    let a = shapes::new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, None).unwrap();
+    let b = shapes::new_poly(&[[10.4, 0.0], [20.0, 0.0]], false, None).unwrap();
+    let c = shapes::new_poly(&[[40.0, 0.0], [50.0, 0.0]], false, None).unwrap();
     let run = |join: Option<f64>| {
         let mut f = pen_project();
         f.data.loops = vec![a.clone(), b.clone(), c.clone()];
@@ -677,8 +677,8 @@ fn a_join_distance_keeps_the_pen_down_between_nearby_strokes() {
 #[test]
 fn an_edge_two_shapes_share_is_drawn_once() {
     // two squares side by side share the edge x = 10
-    let l = shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0);
-    let r = shapes::new_rect([10.0, 0.0], [20.0, 10.0], 0.0, 0);
+    let l = shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None);
+    let r = shapes::new_rect([10.0, 0.0], [20.0, 10.0], 0.0, None);
     let mut f = pen_project();
     f.data.loops = vec![l, r];
     patiocnc_core::ids::normalize(&mut f.data);
@@ -691,8 +691,8 @@ fn an_edge_two_shapes_share_is_drawn_once() {
     // shapes that share nothing stay as they were: two separate loops
     let mut g = pen_project();
     g.data.loops = vec![
-        shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0),
-        shapes::new_rect([20.0, 0.0], [30.0, 10.0], 0.0, 0),
+        shapes::new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None),
+        shapes::new_rect([20.0, 0.0], [30.0, 10.0], 0.0, None),
     ];
     g.data.ops.clear();
     patiocnc_core::ids::normalize(&mut g.data);
@@ -736,8 +736,8 @@ fn a_pens_ink_colour_is_saved_read_back_and_does_not_change_the_gcode() {
 fn square_job(repeat: Option<u32>, dwell: Option<f64>) -> Vec<String> {
     let mut f = pen_project();
     f.data.loops = vec![
-        shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0),
-        shapes::new_poly(&[[40.0, 10.0], [60.0, 10.0]], false, 0).unwrap(),
+        shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None),
+        shapes::new_poly(&[[40.0, 10.0], [60.0, 10.0]], false, None).unwrap(),
     ];
     patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
@@ -796,7 +796,7 @@ fn the_pen_rests_after_going_down_when_asked_to() {
     assert!(verify::hazards(&l).is_empty(), "{:?}", verify::hazards(&l));
     // no rest when the pen stays down (a joined stroke): the zigzag of a fill has one rest, not one per line
     let mut f = pen_project();
-    f.data.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0)];
+    f.data.loops = vec![shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None)];
     patiocnc_core::ids::normalize(&mut f.data);
     let sel: std::collections::BTreeSet<u64> = f.data.loops.iter().map(|l| l.id).collect();
     f.data.ops.clear();

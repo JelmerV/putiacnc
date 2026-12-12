@@ -493,15 +493,19 @@ mod tests {
         d.stock.t = 10.0;
         d.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p: shapes::default_op_params(&d.tools[0].id),
         });
         d.ops[0].p.kind = OpKind::Pocket;
         d.ops[0].p.depth = 3.0;
         d.oid = 1;
-        d.act = 1;
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 1));
+        d.act = crate::ids::OperationId::from_wire(1);
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [30.0, 20.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         f.data
     }
 
@@ -584,11 +588,11 @@ mod tests {
         p.depth = 5.0;
         d.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
         d.oid = 2;
-        d.act = 1;
+        d.act = crate::ids::OperationId::from_wire(1);
         for z in [-0.4, -3.0, -9.5, -14.0] {
             let mut a = Sim::new(&d, 60_000);
             let mut b = Sim::new(&d, 60_000);
@@ -697,16 +701,24 @@ mod tests {
             p.tool2 = Some(flat.clone());
             d.ops.push(crate::model::Operation {
                 name: String::new(),
-                id,
+                id: crate::ids::OperationId::from_wire(id).unwrap(),
                 p,
             });
         }
         d.oid = 2;
-        d.act = 1;
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 1));
-        d.loops
-            .push(shapes::new_rect([50.0, 10.0], [70.0, 30.0], 0.0, 2));
+        d.act = crate::ids::OperationId::from_wire(1);
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [30.0, 30.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
+        d.loops.push(shapes::new_rect(
+            [50.0, 10.0],
+            [70.0, 30.0],
+            0.0,
+            crate::ids::OperationId::from_wire(2),
+        ));
         let out = generate(&f.data, Units::Metric).unwrap();
         assert!(
             out.moves.iter().any(|m| m.alt),
@@ -762,16 +774,16 @@ mod tests {
         p.depth = 5.0;
         d.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
         d.oid = 1;
-        d.act = 1;
+        d.act = crate::ids::OperationId::from_wire(1);
         d.loops.push(shapes::new_rect(
             [5.0, 15.0 - w / 2.0],
             [35.0, 15.0 + w / 2.0],
             0.0,
-            1,
+            crate::ids::OperationId::from_wire(1),
         ));
         let out = generate(&f.data, Units::Metric).unwrap();
         let mut s = Sim::new(&f.data, 400_000);
@@ -878,15 +890,19 @@ mod skip_tests {
         d.stock.t = 12.0;
         d.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p: shapes::default_op_params(&d.tools[0].id),
         });
         d.ops[0].p.kind = OpKind::Pocket;
         d.ops[0].p.depth = 3.0;
         d.oid = 1;
-        d.act = 1;
-        d.loops
-            .push(shapes::new_rect([15.0, 10.0], [45.0, 30.0], 0.0, 1));
+        d.act = crate::ids::OperationId::from_wire(1);
+        d.loops.push(shapes::new_rect(
+            [15.0, 10.0],
+            [45.0, 30.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         let o = generate(d, Units::Metric).unwrap();
         let mut a = Sim::new(d, 20000);
         a.advance(&o.moves, o.moves.len());

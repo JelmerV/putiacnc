@@ -139,7 +139,7 @@ fn check_operation_ids(d: &ProjectData) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     for (i, o) in d.ops.iter().enumerate() {
         let n = i + 1;
-        if o.id == 0 {
+        if o.id.get() == 0 {
             return Err(i18n::tr_f("Operation {n} has no id.", &[("n", &n)]));
         }
         if !seen.insert(o.id) {

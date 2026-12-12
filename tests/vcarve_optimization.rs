@@ -7,6 +7,7 @@
 //! polygon loops and the independently replayed G-code (`replay::replay`), without
 //! sharing geometry or tool-profile helpers with `toolpath`.
 
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Clamp, Machine, Operation, ProjectData, Tool};
 use patiocnc_core::moves::Move;
 use patiocnc_core::opkind::OpKind;
@@ -16,6 +17,8 @@ use patiocnc_core::verify::trace;
 use patiocnc_core::{generate, machines, shapes, Output, Units};
 use serde::Serialize;
 use std::time::Instant;
+
+const FIRST_OP: Option<OperationId> = OperationId::from_wire(1);
 
 // ---------------------------------------------------------------------------
 // Fixed benchmark machine and helpers
@@ -128,11 +131,11 @@ fn base_project(
     }
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.oid = 2;
-    d.act = 1;
+    d.act = FIRST_OP;
     d
 }
 
@@ -147,7 +150,7 @@ struct IndependentRegion {
 }
 
 impl IndependentRegion {
-    fn from_project(d: &ProjectData, op_id: i64) -> Self {
+    fn from_project(d: &ProjectData, op_id: OperationId) -> Self {
         let mut segments = Vec::new();
         let mut lo = [f64::INFINITY; 2];
         let mut hi = [f64::NEG_INFINITY; 2];
@@ -1353,7 +1356,7 @@ fn fixture_rectangle_40x20(pd: f64) -> ProjectData {
         None,
     );
     d.loops
-        .push(shapes::new_rect([20.0, 20.0], [60.0, 40.0], 0.0, 1));
+        .push(shapes::new_rect([20.0, 20.0], [60.0, 40.0], 0.0, FIRST_OP));
     d
 }
 
@@ -1369,7 +1372,8 @@ fn fixture_circle_20(flat: Option<f64>, with_mill: bool) -> ProjectData {
         flat,
         mill,
     );
-    d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
+    d.loops
+        .push(shapes::new_circle([40.0, 40.0], 10.0, FIRST_OP));
     d
 }
 
@@ -1401,7 +1405,8 @@ fn fixture_asymmetric_tree(pd: f64) -> ProjectData {
         [32.0, 30.0],
         [20.0, 30.0],
     ];
-    d.loops.push(shapes::new_poly(&poly, true, 1).unwrap());
+    d.loops
+        .push(shapes::new_poly(&poly, true, FIRST_OP).unwrap());
     d
 }
 
@@ -1437,7 +1442,8 @@ fn fixture_mixed_width_0_to_6() -> ProjectData {
     for &[x, y] in top[1..top.len() - 1].iter().rev() {
         pts.push([x, 60.0 - y]);
     }
-    d.loops.push(shapes::new_poly(&pts, true, 1).unwrap());
+    d.loops
+        .push(shapes::new_poly(&pts, true, FIRST_OP).unwrap());
     d
 }
 
@@ -1467,7 +1473,8 @@ fn fixture_two_deep_lobes() -> ProjectData {
     for &[x, y] in top[1..top.len() - 1].iter().rev() {
         pts.push([x, 60.0 - y]);
     }
-    d.loops.push(shapes::new_poly(&pts, true, 1).unwrap());
+    d.loops
+        .push(shapes::new_poly(&pts, true, FIRST_OP).unwrap());
     d
 }
 
@@ -1487,7 +1494,7 @@ fn fixture_diamond() -> ProjectData {
         shapes::new_poly(
             &[[20.0, 40.0], [45.0, 32.0], [70.0, 40.0], [45.0, 48.0]],
             true,
-            1,
+            FIRST_OP,
         )
         .unwrap(),
     );
@@ -1516,9 +1523,10 @@ fn fixture_decorative_panel() -> ProjectData {
         [95.0, 66.0],
         [10.0, 66.0],
     ];
-    d.loops.push(shapes::new_poly(&panel, true, 1).unwrap());
     d.loops
-        .push(shapes::new_rect([44.0, 29.0], [61.0, 47.0], 0.0, 1));
+        .push(shapes::new_poly(&panel, true, FIRST_OP).unwrap());
+    d.loops
+        .push(shapes::new_rect([44.0, 29.0], [61.0, 47.0], 0.0, FIRST_OP));
     for cx in [32.0, 103.0] {
         let points: Vec<_> = (0..24)
             .map(|i| {
@@ -1527,7 +1535,8 @@ fn fixture_decorative_panel() -> ProjectData {
                 [cx + r * a.cos(), 89.0 + r * a.sin()]
             })
             .collect();
-        d.loops.push(shapes::new_poly(&points, true, 1).unwrap());
+        d.loops
+            .push(shapes::new_poly(&points, true, FIRST_OP).unwrap());
     }
     d
 }
@@ -1544,8 +1553,12 @@ fn fixture_large_floor(with_mill: bool) -> ProjectData {
         Some(2.0),
         mill,
     );
-    d.loops
-        .push(shapes::new_rect([20.0, 20.0], [120.0, 120.0], 0.0, 1));
+    d.loops.push(shapes::new_rect(
+        [20.0, 20.0],
+        [120.0, 120.0],
+        0.0,
+        FIRST_OP,
+    ));
     d
 }
 
@@ -1567,7 +1580,8 @@ fn fixture_acute_star() -> ProjectData {
             [50.0 + r * a.cos(), 50.0 + r * a.sin()]
         })
         .collect();
-    d.loops.push(shapes::new_poly(&pts, true, 1).unwrap());
+    d.loops
+        .push(shapes::new_poly(&pts, true, FIRST_OP).unwrap());
     d
 }
 
@@ -1583,13 +1597,13 @@ fn fixture_island_and_nested() -> ProjectData {
         Some(flat_mill("f4", 4.0, 1.5)),
     );
     d.loops
-        .push(shapes::new_rect([10.0, 10.0], [110.0, 90.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 10.0], [110.0, 90.0], 0.0, FIRST_OP));
     d.loops
-        .push(shapes::new_rect([22.0, 22.0], [64.0, 78.0], 0.0, 1)); // large hole
+        .push(shapes::new_rect([22.0, 22.0], [64.0, 78.0], 0.0, FIRST_OP)); // large hole
     d.loops
-        .push(shapes::new_rect([34.0, 36.0], [52.0, 64.0], 0.0, 1)); // nested cut inside hole
+        .push(shapes::new_rect([34.0, 36.0], [52.0, 64.0], 0.0, FIRST_OP)); // nested cut inside hole
     d.loops
-        .push(shapes::new_rect([78.0, 35.0], [96.0, 65.0], 0.0, 1)); // second hole
+        .push(shapes::new_rect([78.0, 35.0], [96.0, 65.0], 0.0, FIRST_OP)); // second hole
     d
 }
 
@@ -1612,8 +1626,12 @@ fn fixture_disconnected_paths(cols: usize, rows: usize) -> ProjectData {
             let x0 = 10.0 + c as f64 * 28.0;
             let y0 = 10.0 + r as f64 * 12.0;
             let len = if (r + c) % 3 == 0 { 22.0 } else { 14.0 };
-            d.loops
-                .push(shapes::new_rect([x0, y0], [x0 + len, y0 + 4.0], 0.0, 1));
+            d.loops.push(shapes::new_rect(
+                [x0, y0],
+                [x0 + len, y0 + 4.0],
+                0.0,
+                FIRST_OP,
+            ));
         }
     }
     d
@@ -1640,9 +1658,9 @@ fn fixture_dense_polygon_text() -> ProjectData {
             .collect()
     };
     d.loops
-        .push(shapes::new_poly(&ellipse(35.0, 40.0, 20.0, 24.0, 96), true, 1).unwrap());
+        .push(shapes::new_poly(&ellipse(35.0, 40.0, 20.0, 24.0, 96), true, FIRST_OP).unwrap());
     d.loops
-        .push(shapes::new_poly(&ellipse(35.0, 40.0, 12.0, 15.0, 96), true, 1).unwrap());
+        .push(shapes::new_poly(&ellipse(35.0, 40.0, 12.0, 15.0, 96), true, FIRST_OP).unwrap());
     // Curved C-arc stroke with varying width
     let mut c_pts = Vec::new();
     let n = 48;
@@ -1655,7 +1673,8 @@ fn fixture_dense_polygon_text() -> ProjectData {
         let r = 14.0 + 2.5 * (a * 2.0).sin();
         c_pts.push([95.0 + r * a.cos(), 40.0 + r * a.sin()]);
     }
-    d.loops.push(shapes::new_poly(&c_pts, true, 1).unwrap());
+    d.loops
+        .push(shapes::new_poly(&c_pts, true, FIRST_OP).unwrap());
     // Tapered diagonal stroke
     let s_pts = [
         [130.0, 16.0],
@@ -1664,7 +1683,8 @@ fn fixture_dense_polygon_text() -> ProjectData {
         [156.0, 64.0],
         [130.0, 20.0],
     ];
-    d.loops.push(shapes::new_poly(&s_pts, true, 1).unwrap());
+    d.loops
+        .push(shapes::new_poly(&s_pts, true, FIRST_OP).unwrap());
     d
 }
 
@@ -1817,7 +1837,7 @@ fn oracle_pairwise_angles_units_work_zero_and_accelerations() {
             None,
         );
         d.loops
-            .push(shapes::new_rect([15.0, 15.0], [55.0, 25.0], 0.0, 1));
+            .push(shapes::new_rect([15.0, 15.0], [55.0, 25.0], 0.0, FIRST_OP));
         let out = generate(&d, Units::Metric).unwrap();
         let rep = evaluate_sharp_vcarve(&d, &out, 0.6, 0.16, 0.012, 0.015);
         assert_eq!(rep.envelope_violations, 0, "angle={angle}: {rep:?}");
@@ -1875,10 +1895,10 @@ fn oracle_nonlinear_fallback_clamp_obstacle_and_degenerate_inputs() {
     );
     clamped
         .loops
-        .push(shapes::new_rect([10.0, 20.0], [35.0, 60.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 20.0], [35.0, 60.0], 0.0, FIRST_OP));
     clamped
         .loops
-        .push(shapes::new_rect([65.0, 20.0], [90.0, 60.0], 0.0, 1));
+        .push(shapes::new_rect([65.0, 20.0], [90.0, 60.0], 0.0, FIRST_OP));
     clamped.clamps.push(Clamp {
         x: 45.0,
         y: 15.0,
@@ -1919,12 +1939,13 @@ fn oracle_nonlinear_fallback_clamp_obstacle_and_degenerate_inputs() {
                 [10.0, 30.0],
             ],
             true,
-            1,
+            FIRST_OP,
         )
         .unwrap(),
     );
-    deg.loops
-        .push(shapes::new_poly(&[[50.0, 50.0], [60.0, 50.0], [50.0, 50.0]], true, 1).unwrap());
+    deg.loops.push(
+        shapes::new_poly(&[[50.0, 50.0], [60.0, 50.0], [50.0, 50.0]], true, FIRST_OP).unwrap(),
+    );
     let out = generate(&deg, Units::Metric).unwrap();
     assert!(trace(&out.lines).hazards.is_empty());
     assert!(out.time_min.is_finite());
@@ -1991,7 +2012,8 @@ fn phase1_disconnected_long_strokes_and_grid_improve_travel() {
                 [x0 + 46.0, y0 - 2.0],
                 [x0 + 4.0, y0 - 2.0],
             ];
-            d.loops.push(shapes::new_poly(&stroke, true, 1).unwrap());
+            d.loops
+                .push(shapes::new_poly(&stroke, true, FIRST_OP).unwrap());
         }
     }
     let out = generate(&d, Units::Metric).unwrap();
@@ -2041,12 +2063,16 @@ fn phase1_motion_cache_invalidation_keeps_prepare_warm_and_unrelated_cached() {
         0,
         Operation {
             name: "Profile".into(),
-            id: 2,
+            id: OperationId::from_wire(2).unwrap(),
             p: prof,
         },
     );
-    d.loops
-        .push(shapes::new_rect([10.0, 90.0], [30.0, 110.0], 0.0, 2));
+    d.loops.push(shapes::new_rect(
+        [10.0, 90.0],
+        [30.0, 110.0],
+        0.0,
+        OperationId::from_wire(2),
+    ));
 
     let cache = Cache::with_budget(256 * 1024 * 1024, 128 * 1024 * 1024);
     let never = Cancel::never();
@@ -2180,8 +2206,12 @@ fn phase1_over_2000_paths_end_to_end_is_deterministic_and_bounded() {
         Some(1.0),
         None,
     );
-    d.loops
-        .push(shapes::new_rect([20.0, 20.0], [300.0, 300.0], 0.0, 1));
+    d.loops.push(shapes::new_rect(
+        [20.0, 20.0],
+        [300.0, 300.0],
+        0.0,
+        FIRST_OP,
+    ));
     let out1 = generate(&d, Units::Metric).unwrap();
     let out2 = generate(&d, Units::Metric).unwrap();
     assert_eq!(
@@ -2412,7 +2442,7 @@ fn phase2_single_pass_not_duplicated_and_multipass_floor_and_diamond_safe() {
     );
     single
         .loops
-        .push(shapes::new_rect([10.0, 18.2], [70.0, 21.8], 0.0, 1)); // half-width 1.8 mm -> depth 1.8 mm
+        .push(shapes::new_rect([10.0, 18.2], [70.0, 21.8], 0.0, FIRST_OP)); // half-width 1.8 mm -> depth 1.8 mm
     let out_s = generate(&single, Units::Metric).unwrap();
     let rep_s = evaluate_sharp_vcarve(&single, &out_s, 0.5, 0.10, 0.012, 0.015);
     assert_eq!(rep_s.envelope_violations, 0);
@@ -2689,9 +2719,9 @@ fn phase4_legal_links_and_obstacle_clamp_holder_safety() {
         m.safe = Some(16.0);
     }
     d.loops
-        .push(shapes::new_rect([10.0, 20.0], [22.0, 32.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 20.0], [22.0, 32.0], 0.0, FIRST_OP));
     d.loops
-        .push(shapes::new_rect([40.0, 20.0], [52.0, 32.0], 0.0, 1));
+        .push(shapes::new_rect([40.0, 20.0], [52.0, 32.0], 0.0, FIRST_OP));
 
     let out_free = generate(&d, Units::Metric).unwrap();
     let free_links = out_free
@@ -2776,10 +2806,10 @@ fn phase4_legal_links_and_obstacle_clamp_holder_safety() {
     }
     d_holder
         .loops
-        .push(shapes::new_rect([8.0, 12.0], [16.0, 20.0], 0.0, 1));
+        .push(shapes::new_rect([8.0, 12.0], [16.0, 20.0], 0.0, FIRST_OP));
     d_holder
         .loops
-        .push(shapes::new_rect([46.0, 12.0], [54.0, 20.0], 0.0, 1));
+        .push(shapes::new_rect([46.0, 12.0], [54.0, 20.0], 0.0, FIRST_OP));
     d_holder.clamps.push(Clamp {
         x: 29.0,
         y: 31.0,
@@ -2819,7 +2849,7 @@ fn vcarve_generation_refuses_clamped_uninterrupted_cutting_paths() {
     );
     vbit_cut
         .loops
-        .push(shapes::new_rect([20.0, 20.0], [60.0, 40.0], 0.0, 1));
+        .push(shapes::new_rect([20.0, 20.0], [60.0, 40.0], 0.0, FIRST_OP));
     vbit_cut.clamps.push(Clamp {
         x: 39.0,
         y: 29.5,
@@ -2918,9 +2948,9 @@ fn phase4_cache_invalidation_for_obstacles_and_metric_imperial_replay() {
     // 20 mm gap between the pockets: a clamp in its middle keeps 7 mm from both, clear of the 12 mm
     // V-bit's body (radius 6) while cutting, but across the low and partial links between them.
     d.loops
-        .push(shapes::new_rect([10.0, 20.0], [26.0, 36.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 20.0], [26.0, 36.0], 0.0, FIRST_OP));
     d.loops
-        .push(shapes::new_rect([46.0, 20.0], [62.0, 36.0], 0.0, 1));
+        .push(shapes::new_rect([46.0, 20.0], [62.0, 36.0], 0.0, FIRST_OP));
 
     let flat = flat_mill("f4", 4.0, 2.0);
     d.tools.push(flat);
@@ -2929,12 +2959,16 @@ fn phase4_cache_invalidation_for_obstacles_and_metric_imperial_replay() {
     p_pocket.depth = 2.0;
     d.ops.push(Operation {
         name: "Unrelated pocket".into(),
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         p: p_pocket,
     });
     d.oid = 3;
-    d.loops
-        .push(shapes::new_rect([70.0, 20.0], [100.0, 50.0], 0.0, 2));
+    d.loops.push(shapes::new_rect(
+        [70.0, 20.0],
+        [100.0, 50.0],
+        0.0,
+        OperationId::from_wire(2),
+    ));
 
     let cache = Cache::new();
     let cancel = Cancel::never();
@@ -2997,7 +3031,7 @@ fn phase5_floor_strategies_cover_wide_strip_island_acute_and_angles() {
     let v120 = sharp_vbit("v120", 120.0, 24.0, 3.0);
     let mut d120 = base_project(80.0, 80.0, 12.0, v120, 4.0, Some(2.0), None);
     d120.loops
-        .push(shapes::new_rect([10.0, 10.0], [70.0, 70.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 10.0], [70.0, 70.0], 0.0, FIRST_OP));
     let out120 = generate(&d120, Units::Metric).unwrap();
     let rep120 = evaluate_sharp_vcarve(&d120, &out120, 0.8, 0.15, 0.012, 0.015);
     assert_eq!(rep120.envelope_violations, 0);
@@ -3031,7 +3065,7 @@ fn phase5_floor_strategies_cover_wide_strip_island_acute_and_angles() {
     );
     d_strip
         .loops
-        .push(shapes::new_rect([10.0, 13.0], [110.0, 27.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 13.0], [110.0, 27.0], 0.0, FIRST_OP));
     let out_strip = generate(&d_strip, Units::Metric).unwrap();
     let rep_strip = evaluate_sharp_vcarve(&d_strip, &out_strip, 0.6, 0.15, 0.012, 0.015);
     assert_eq!(rep_strip.envelope_violations, 0);
@@ -3055,10 +3089,10 @@ fn phase5_floor_strategies_cover_wide_strip_island_acute_and_angles() {
     );
     d_isl
         .loops
-        .push(shapes::new_rect([10.0, 10.0], [70.0, 50.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 10.0], [70.0, 50.0], 0.0, FIRST_OP));
     d_isl
         .loops
-        .push(shapes::new_rect([32.0, 23.0], [48.0, 37.0], 0.0, 1));
+        .push(shapes::new_rect([32.0, 23.0], [48.0, 37.0], 0.0, FIRST_OP));
     let out_isl = generate(&d_isl, Units::Metric).unwrap();
     let rep_isl = evaluate_sharp_vcarve(&d_isl, &out_isl, 0.6, 0.15, 0.012, 0.015);
     assert_eq!(rep_isl.envelope_violations, 0);
@@ -3084,7 +3118,7 @@ fn phase5_floor_strategies_cover_wide_strip_island_acute_and_angles() {
         );
         d_ang
             .loops
-            .push(shapes::new_rect([15.0, 14.0], [31.0, 22.0], 0.0, 1));
+            .push(shapes::new_rect([15.0, 14.0], [31.0, 22.0], 0.0, FIRST_OP));
         let out = generate(&d_ang, Units::Metric).unwrap();
         let rep = evaluate_sharp_vcarve(&d_ang, &out, 0.5, 0.15, 0.012, 0.015);
         assert_eq!(
@@ -3113,7 +3147,7 @@ fn phase5_flat_cusp_setting_controls_quality_and_rejects_infeasible() {
         None,
     );
     d.loops
-        .push(shapes::new_rect([10.0, 10.0], [44.0, 34.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 10.0], [44.0, 34.0], 0.0, FIRST_OP));
 
     let mut d_fine = d.clone();
     d_fine.ops[0].p.flat_cusp = Some(0.05);
@@ -3163,7 +3197,7 @@ fn phase5_flat_cusp_setting_controls_quality_and_rejects_infeasible() {
     d_bad.ops[0].p.flat_cusp = Some(0.01);
     d_bad
         .loops
-        .push(shapes::new_rect([10.0, 10.0], [30.0, 26.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 10.0], [30.0, 26.0], 0.0, FIRST_OP));
     let err = generate(&d_bad, Units::Metric).unwrap_err();
     assert!(
         err.contains("stepover") && err.contains("flat clearing tool"),
@@ -3253,12 +3287,12 @@ fn phase6_trajectory_simplification_reduces_commands_preserving_safety_and_detai
             })
             .collect()
     };
-    d_dense
-        .loops
-        .push(shapes::new_poly(&dense_ellipse(45.0, 45.0, 22.0, 26.0, 240), true, 1).unwrap());
-    d_dense
-        .loops
-        .push(shapes::new_poly(&dense_ellipse(45.0, 45.0, 16.0, 20.0, 240), true, 1).unwrap());
+    d_dense.loops.push(
+        shapes::new_poly(&dense_ellipse(45.0, 45.0, 22.0, 26.0, 240), true, FIRST_OP).unwrap(),
+    );
+    d_dense.loops.push(
+        shapes::new_poly(&dense_ellipse(45.0, 45.0, 16.0, 20.0, 240), true, FIRST_OP).unwrap(),
+    );
     let m_dense = collect_metrics("dense_240_letter", &d_dense, 0.8, 1);
     assert_eq!(m_dense.envelope_violations, 0);
     assert_eq!(m_dense.analytic_envelope_violations, 0);
@@ -3465,9 +3499,9 @@ fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
     );
     d.job.safe = 16.0;
     d.loops
-        .push(shapes::new_rect([10.0, 15.0], [32.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 15.0], [32.0, 45.0], 0.0, FIRST_OP));
     d.loops
-        .push(shapes::new_rect([50.0, 15.0], [72.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([50.0, 15.0], [72.0, 45.0], 0.0, FIRST_OP));
     let out_ok = generate(&d, Units::Metric).unwrap();
     let rep_ok = evaluate_sharp_vcarve(&d, &out_ok, 0.8, 0.14, 0.012, 0.015);
     assert_eq!(rep_ok.low_rapid_violations, 0);
@@ -3541,10 +3575,10 @@ fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
     );
     d_holder
         .loops
-        .push(shapes::new_rect([10.0, 15.0], [24.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 15.0], [24.0, 45.0], 0.0, FIRST_OP));
     d_holder
         .loops
-        .push(shapes::new_rect([82.0, 15.0], [96.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([82.0, 15.0], [96.0, 45.0], 0.0, FIRST_OP));
     d_holder.machine.as_mut().unwrap().holder_on = true;
     d_holder.machine.as_mut().unwrap().holder = Some(40.0);
     d_holder.clamps.push(Clamp {
@@ -3613,10 +3647,10 @@ fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
         .stick = 2.0;
     d_short_stick
         .loops
-        .push(shapes::new_rect([10.0, 15.0], [50.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 15.0], [50.0, 45.0], 0.0, FIRST_OP));
     d_short_stick
         .loops
-        .push(shapes::new_rect([62.0, 15.0], [102.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([62.0, 15.0], [102.0, 45.0], 0.0, FIRST_OP));
     match generate(&d_short_stick, Units::Metric) {
         Err(e) => assert!(e.contains("sticks out"), "{e}"),
         Ok(_) => panic!("short stickout must be refused"),
@@ -3670,7 +3704,7 @@ fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
     ];
     d_shank
         .loops
-        .push(shapes::new_poly(&dumbbell, true, 1).unwrap());
+        .push(shapes::new_poly(&dumbbell, true, FIRST_OP).unwrap());
     let out_sk = generate(&d_shank, Units::Metric).unwrap();
     let rep_sk = evaluate_sharp_vcarve(&d_shank, &out_sk, 0.8, 0.14, 0.012, 0.015);
     assert_eq!(
@@ -3694,10 +3728,10 @@ fn stabilize_adversarial_transitions_clamps_holder_shank_and_missing_machine() {
     d_var.job.safe = 16.0;
     d_var
         .loops
-        .push(shapes::new_rect([10.0, 10.0], [110.0, 80.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 10.0], [110.0, 80.0], 0.0, FIRST_OP));
     d_var
         .loops
-        .push(shapes::new_rect([35.0, 25.0], [85.0, 65.0], 0.0, 1)); // central island
+        .push(shapes::new_rect([35.0, 25.0], [85.0, 65.0], 0.0, FIRST_OP)); // central island
     let out_var = generate(&d_var, Units::Metric).unwrap();
     let rep_var = evaluate_sharp_vcarve(&d_var, &out_var, 1.0, 0.15, 0.012, 0.015);
     assert_eq!(rep_var.envelope_violations, 0);
@@ -3728,7 +3762,7 @@ fn stabilize_floor_cusp_end_to_end_residual_narrow_pinchoff_and_narrow_angle() {
     d_res.ops[0].p.flat_cusp = Some(0.025);
     d_res
         .loops
-        .push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 10.0], [60.0, 40.0], 0.0, FIRST_OP));
     let out_res = generate(&d_res, Units::Metric).unwrap();
     let rep_res = evaluate_sharp_vcarve(&d_res, &out_res, 0.25, 0.045, 0.012, 0.015);
     assert_eq!(rep_res.envelope_violations, 0);
@@ -3754,10 +3788,10 @@ fn stabilize_floor_cusp_end_to_end_residual_narrow_pinchoff_and_narrow_angle() {
     );
     d_mix
         .loops
-        .push(shapes::new_rect([10.0, 10.0], [45.0, 40.0], 0.0, 1)); // wide floor (33x28 mm)
+        .push(shapes::new_rect([10.0, 10.0], [45.0, 40.0], 0.0, FIRST_OP)); // wide floor (33x28 mm)
     d_mix
         .loops
-        .push(shapes::new_rect([55.0, 10.0], [57.36, 40.0], 0.0, 1)); // narrow floor strip (0.36 mm wide!)
+        .push(shapes::new_rect([55.0, 10.0], [57.36, 40.0], 0.0, FIRST_OP)); // narrow floor strip (0.36 mm wide!)
     let out_mix = generate(&d_mix, Units::Metric).unwrap();
     let rep_mix = evaluate_sharp_vcarve(&d_mix, &out_mix, 0.18, 0.14, 0.012, 0.015);
     assert_eq!(rep_mix.envelope_violations, 0);
@@ -3789,7 +3823,8 @@ fn stabilize_floor_cusp_end_to_end_residual_narrow_pinchoff_and_narrow_angle() {
         [35.0, 45.0],
         [10.0, 45.0],
     ];
-    d_t.loops.push(shapes::new_poly(&t_poly, true, 1).unwrap());
+    d_t.loops
+        .push(shapes::new_poly(&t_poly, true, FIRST_OP).unwrap());
     let out_t = generate(&d_t, Units::Metric).unwrap();
     let rep_t = evaluate_sharp_vcarve(&d_t, &out_t, 0.20, 0.14, 0.012, 0.015);
     assert_eq!(rep_t.envelope_violations, 0);
@@ -3812,7 +3847,7 @@ fn stabilize_floor_cusp_end_to_end_residual_narrow_pinchoff_and_narrow_angle() {
             None,
         );
         dn.loops
-            .push(shapes::new_rect([12.0, 12.0], [42.0, 26.0], 0.0, 1));
+            .push(shapes::new_rect([12.0, 12.0], [42.0, 26.0], 0.0, FIRST_OP));
         let out_n = generate(&dn, Units::Metric).unwrap();
         let rep_n = evaluate_sharp_vcarve(&dn, &out_n, 0.4, 0.15, 0.012, 0.015);
         assert_eq!(rep_n.envelope_violations, 0, "angle={angle} envelope");
@@ -3865,9 +3900,9 @@ fn oracle_negative_controls_detect_every_documented_hazard() {
     );
     d.job.safe = 10.0;
     d.loops
-        .push(shapes::new_rect([10.0, 15.0], [50.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 15.0], [50.0, 45.0], 0.0, FIRST_OP));
     d.loops
-        .push(shapes::new_rect([80.0, 15.0], [120.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([80.0, 15.0], [120.0, 45.0], 0.0, FIRST_OP));
     let out = generate(&d, Units::Metric).unwrap();
     let judge = |d: &ProjectData, lines: &[String]| {
         evaluate_sharp_vcarve_lines(d, lines, 1.0, 0.2, 0.012, 0.015)
@@ -4138,11 +4173,11 @@ fn planning_inputs_project() -> ProjectData {
     mill.flute = 10.0;
     mill.shank = 4.0;
     let mut d = base_project(140.0, 60.0, 12.0, vbit, 3.0, Some(1.5), Some(mill));
-    d.ops[0].id = 1;
+    d.ops[0].id = OperationId::from_wire(1).unwrap();
     d.loops
-        .push(shapes::new_rect([10.0, 15.0], [32.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([10.0, 15.0], [32.0, 45.0], 0.0, FIRST_OP));
     d.loops
-        .push(shapes::new_rect([50.0, 15.0], [72.0, 45.0], 0.0, 1));
+        .push(shapes::new_rect([50.0, 15.0], [72.0, 45.0], 0.0, FIRST_OP));
     let mut pocket = shapes::default_op_params("f4");
     pocket.kind = OpKind::Pocket;
     pocket.depth = 2.0;
@@ -4150,12 +4185,16 @@ fn planning_inputs_project() -> ProjectData {
         0,
         Operation {
             name: "Unrelated pocket".into(),
-            id: 2,
+            id: OperationId::from_wire(2).unwrap(),
             p: pocket,
         },
     );
-    d.loops
-        .push(shapes::new_rect([95.0, 15.0], [125.0, 45.0], 0.0, 2));
+    d.loops.push(shapes::new_rect(
+        [95.0, 15.0],
+        [125.0, 45.0],
+        0.0,
+        OperationId::from_wire(2),
+    ));
     d.oid = 3;
     d
 }
@@ -4164,7 +4203,8 @@ fn planning_inputs_project() -> ProjectData {
 /// the project's first operation).
 fn vcarve_only(mut d: ProjectData) -> ProjectData {
     d.ops.remove(0);
-    d.loops.retain(|l| !l.uses_operation(2));
+    d.loops
+        .retain(|l| !l.uses_operation(OperationId::from_wire(2).unwrap()));
     d
 }
 
@@ -4432,7 +4472,7 @@ fn integration_every_planning_input_invalidates_only_the_vcarve_plan() {
             "a shape no operation uses",
             Box::new(|d| {
                 d.loops
-                    .push(shapes::new_rect([1.0, 1.0], [3.0, 3.0], 0.0, 0))
+                    .push(shapes::new_rect([1.0, 1.0], [3.0, 3.0], 0.0, None))
             }),
         ),
         (
@@ -4698,17 +4738,22 @@ fn integration_guarded_render_keeps_unprovable_vcarve_arcs_linear() {
     let mut vbit = sharp_vbit("vr", 90.0, 12.0, 2.0);
     vbit.tip = 0.6;
     let mut d = base_project(120.0, 60.0, 12.0, vbit, 2.0, None, None);
-    d.loops.push(shapes::new_circle([30.0, 30.0], 15.0, 1));
+    d.loops
+        .push(shapes::new_circle([30.0, 30.0], 15.0, FIRST_OP));
     d.tools.push(flat_mill("f4", 4.0, 2.0));
     let mut pocket = shapes::default_op_params("f4");
     pocket.kind = OpKind::Pocket;
     pocket.depth = 2.0;
     d.ops.push(Operation {
         name: String::new(),
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         p: pocket,
     });
-    d.loops.push(shapes::new_circle([90.0, 30.0], 15.0, 2));
+    d.loops.push(shapes::new_circle(
+        [90.0, 30.0],
+        15.0,
+        OperationId::from_wire(2),
+    ));
     d.oid = 3;
     machines::set_prop(
         d.machine.as_mut().unwrap(),

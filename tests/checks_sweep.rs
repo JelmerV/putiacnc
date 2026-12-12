@@ -3,6 +3,7 @@
 //! Slow (about a minute in release): `cargo test --release --test integration checks_sweep:: -- --ignored --nocapture`.
 //! A second part checks that parts packed closer than the tool are reported (true positives).
 use patiocnc_core::checks::{self, Kind};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{LoopData, Operation, ProjectData, Tool};
 use patiocnc_core::{generate, shapes, Units};
 
@@ -45,13 +46,13 @@ fn base(t: &Tool, kind: patiocnc_core::opkind::OpKind, depth: f64) -> ProjectDat
     d.ops.clear();
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p: shapes::default_op_params(&t.id),
     });
     d.ops[0].p.kind = kind;
     d.ops[0].p.depth = depth;
     d.oid = 1;
-    d.act = 1;
+    d.act = OperationId::from_wire(1);
     d.machine = None;
     f.data
 }
@@ -60,25 +61,58 @@ fn outlines(op: i64, dx: f64) -> Vec<(&'static str, LoopData)> {
     vec![
         (
             "rect",
-            shapes::new_rect([50.0 + dx, 40.0], [100.0 + dx, 80.0], 0.0, op),
+            shapes::new_rect(
+                [50.0 + dx, 40.0],
+                [100.0 + dx, 80.0],
+                0.0,
+                OperationId::from_wire(op),
+            ),
         ),
         (
             "round-rect",
-            shapes::new_rect([50.0 + dx, 40.0], [100.0 + dx, 80.0], 6.0, op),
+            shapes::new_rect(
+                [50.0 + dx, 40.0],
+                [100.0 + dx, 80.0],
+                6.0,
+                OperationId::from_wire(op),
+            ),
         ),
         (
             "ellipse",
-            shapes::new_ellipse([50.0 + dx, 40.0], [100.0 + dx, 80.0], op),
+            shapes::new_ellipse(
+                [50.0 + dx, 40.0],
+                [100.0 + dx, 80.0],
+                OperationId::from_wire(op),
+            ),
         ),
         (
             "hexagon",
-            shapes::new_polygon([75.0 + dx, 60.0], 25.0, 0.0, 6, None, op).unwrap(),
+            shapes::new_polygon(
+                [75.0 + dx, 60.0],
+                25.0,
+                0.0,
+                6,
+                None,
+                OperationId::from_wire(op),
+            )
+            .unwrap(),
         ),
         (
             "star",
-            shapes::new_polygon([75.0 + dx, 60.0], 28.0, 0.0, 5, Some(14.0), op).unwrap(),
+            shapes::new_polygon(
+                [75.0 + dx, 60.0],
+                28.0,
+                0.0,
+                5,
+                Some(14.0),
+                OperationId::from_wire(op),
+            )
+            .unwrap(),
         ),
-        ("circle", shapes::new_circle([75.0 + dx, 60.0], 22.0, op)),
+        (
+            "circle",
+            shapes::new_circle([75.0 + dx, 60.0], 22.0, OperationId::from_wire(op)),
+        ),
     ]
 }
 
@@ -124,7 +158,7 @@ fn nothing_is_reported_for_jobs_that_are_fine_as_drawn() {
                         let mut d2 = base(&t, kind, depth);
                         d2.ops.push(Operation {
                             name: String::new(),
-                            id: 2,
+                            id: OperationId::from_wire(2).unwrap(),
                             p: d2.ops[0].p.clone(),
                         });
                         d2.oid = 2;
@@ -174,15 +208,23 @@ fn parts_packed_closer_than_the_tool_are_reported() {
             let mut d = base(&t, patiocnc_core::opkind::OpKind::Outside, depth);
             d.ops.push(Operation {
                 name: String::new(),
-                id: 2,
+                id: OperationId::from_wire(2).unwrap(),
                 p: d.ops[0].p.clone(),
             });
             d.oid = 2;
-            d.loops
-                .push(shapes::new_rect([50.0, 40.0], [100.0, 80.0], 0.0, 1));
+            d.loops.push(shapes::new_rect(
+                [50.0, 40.0],
+                [100.0, 80.0],
+                0.0,
+                OperationId::from_wire(1),
+            ));
             // second part 1 mm away, much closer than any of the tools is wide
-            d.loops
-                .push(shapes::new_rect([101.0, 40.0], [150.0, 80.0], 0.0, 2));
+            d.loops.push(shapes::new_rect(
+                [101.0, 40.0],
+                [150.0, 80.0],
+                0.0,
+                OperationId::from_wire(2),
+            ));
             if generate(&d, Units::Metric).is_err() {
                 continue;
             }

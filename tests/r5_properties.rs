@@ -17,6 +17,8 @@ use patiocnc_core::clip::{self, BoolKind};
 use patiocnc_core::dxf;
 use patiocnc_core::expand;
 use patiocnc_core::ids;
+use patiocnc_core::ids::LayerId;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{
     Clamp, GridArray, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
     Units,
@@ -97,7 +99,7 @@ fn random_star_poly(r: &mut Rng, cx: f64, cy: f64, rx: f64, ry: f64) -> LoopData
             [cx + rad * rx * a.cos(), cy + rad * ry * a.sin()]
         })
         .collect();
-    shapes::new_poly(&pts, true, 0).expect("valid random polygon")
+    shapes::new_poly(&pts, true, None).expect("valid random polygon")
 }
 
 // -----------------------------------------------------------------------------
@@ -113,9 +115,9 @@ fn geometry_transform_inverse_and_translation_invariance() {
                 [r.f(-50.0, 50.0), r.f(-50.0, 50.0)],
                 [r.f(60.0, 120.0), r.f(60.0, 120.0)],
                 r.f(0.0, 4.0),
-                0,
+                None,
             ),
-            1 => shapes::new_circle([r.f(-40.0, 80.0), r.f(-40.0, 80.0)], r.f(3.0, 30.0), 0),
+            1 => shapes::new_circle([r.f(-40.0, 80.0), r.f(-40.0, 80.0)], r.f(3.0, 30.0), None),
             2 => {
                 let (cx, cy, rx, ry) = (
                     r.f(-30.0, 50.0),
@@ -132,7 +134,7 @@ fn geometry_transform_inverse_and_translation_invariance() {
                     [r.f(45.0, 90.0), r.f(45.0, 90.0)],
                 ],
                 false,
-                0,
+                None,
             )
             .expect("open poly"),
         };
@@ -322,14 +324,14 @@ fn geometry_integer_boolean_identities_and_determinism() {
             [r.f(0.0, 40.0), r.f(0.0, 40.0)],
             [r.f(50.0, 90.0), r.f(50.0, 90.0)],
             0.0,
-            0,
+            None,
         )
         .path();
         let b = shapes::new_rect(
             [r.f(20.0, 60.0), r.f(20.0, 60.0)],
             [r.f(70.0, 110.0), r.f(70.0, 110.0)],
             0.0,
-            0,
+            None,
         )
         .path();
         let pa = vec![a];
@@ -453,9 +455,9 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
         let w = r.f(2.0, 35.0);
         let h = r.f(2.0, 35.0);
         let mut lp = match i % 3 {
-            0 => shapes::new_rect([x, y], [x + w, y + h], 0.0, 0),
-            1 => shapes::new_circle([x + w / 2.0, y + h / 2.0], w.min(h) / 2.0, 0),
-            _ => shapes::new_poly(&[[x, y], [x + w, y + h]], false, 0).expect("line"),
+            0 => shapes::new_rect([x, y], [x + w, y + h], 0.0, None),
+            1 => shapes::new_circle([x + w / 2.0, y + h / 2.0], w.min(h) / 2.0, None),
+            _ => shapes::new_poly(&[[x, y], [x + w, y + h]], false, None).expect("line"),
         };
         lp.id = (i + 1) as u64;
         loops.push(lp);
@@ -473,11 +475,11 @@ fn hittest_pruning_matches_naive_oracle_on_dense_and_arrayed_parts() {
     // Parts + live-arrayed instances + hidden instances/shapes oracle.
     let mut d = shapes::blank_project().data;
     d.loops.clear();
-    let mut outer = shapes::new_rect([-15.0, -10.0], [15.0, 10.0], 2.0, 0);
+    let mut outer = shapes::new_rect([-15.0, -10.0], [15.0, 10.0], 2.0, None);
     outer.id = 101;
-    let mut hole = shapes::new_circle([0.0, 0.0], 4.0, 0);
+    let mut hole = shapes::new_circle([0.0, 0.0], 4.0, None);
     hole.id = 102;
-    let mut hidden = shapes::new_rect([-5.0, -5.0], [5.0, 5.0], 0.0, 0);
+    let mut hidden = shapes::new_rect([-5.0, -5.0], [5.0, 5.0], 0.0, None);
     hidden.id = 103;
     hidden.hide = true;
     d.parts.push(PartDef {
@@ -560,7 +562,7 @@ fn project_save_load_roundtrip_preserves_complex_data_and_gcode() {
         ..Machine::default()
     });
     d.layers.push(Layer {
-        id: 2,
+        id: LayerId::from_wire(2),
         name: "Pockets".into(),
         color: "#2266cc".into(),
         hidden: false,
@@ -581,27 +583,27 @@ fn project_save_load_roundtrip_preserves_complex_data_and_gcode() {
     let mut p2 = shapes::default_op_params(&tool);
     p2.kind = OpKind::Pocket;
     p2.depth = 3.0;
-    p2.layers = vec![2];
+    p2.layers = vec![LayerId::from_wire(2)];
     d.ops.push(Operation {
         name: "Cut".into(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p: p1,
     });
     d.ops.push(Operation {
         name: "Clear".into(),
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         p: p2,
     });
 
     // Shared shape in both op 1 and op 2, plus a live array shape on layer 2, plus a Part instance.
-    let mut shared = shapes::new_rect([15.0, 15.0], [55.0, 55.0], 3.0, 1);
+    let mut shared = shapes::new_rect([15.0, 15.0], [55.0, 55.0], 3.0, OperationId::from_wire(1));
     shared.id = 10;
-    shared.add_operation(2);
+    shared.add_operation(OperationId::from_wire(2).unwrap());
     d.loops.push(shared);
 
-    let mut arrayed = shapes::new_circle([80.0, 35.0], 8.0, 0);
+    let mut arrayed = shapes::new_circle([80.0, 35.0], 8.0, None);
     arrayed.id = 11;
-    arrayed.lay = Some(2);
+    arrayed.lay = Some(LayerId::from_wire(2));
     arrayed.arr = Some(1);
     d.loops.push(arrayed);
     d.arrays.push(GridArray {
@@ -613,7 +615,8 @@ fn project_save_load_roundtrip_preserves_complex_data_and_gcode() {
         ..GridArray::default()
     });
 
-    let mut part_rect = shapes::new_rect([-10.0, -10.0], [10.0, 10.0], 0.0, 1);
+    let mut part_rect =
+        shapes::new_rect([-10.0, -10.0], [10.0, 10.0], 0.0, OperationId::from_wire(1));
     part_rect.id = 101;
     d.parts.push(PartDef {
         id: 100,
@@ -644,7 +647,11 @@ fn project_save_load_roundtrip_preserves_complex_data_and_gcode() {
     assert_eq!(loaded.data.parts.len(), pf.data.parts.len());
     assert_eq!(loaded.data.instances.len(), pf.data.instances.len());
     assert_eq!(loaded.data.clamps.len(), pf.data.clamps.len());
-    assert_eq!(loaded.data.loops[0].ops, vec![1, 2], "shared ops preserved");
+    assert_eq!(
+        loaded.data.loops[0].ops,
+        [1, 2].map(|n| OperationId::from_wire(n).unwrap()),
+        "shared ops preserved"
+    );
 
     let out2 = generate(&loaded.data, Units::Metric).expect("reloaded generate");
     assert_eq!(
@@ -683,11 +690,11 @@ fn malformed_json_and_duplicate_or_dangling_references_fail_safely() {
         post: Some("builtin:grbl".into()),
         ..Machine::default()
     });
-    let mut a = shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 999);
+    let mut a = shapes::new_rect([10.0, 10.0], [30.0, 30.0], 0.0, OperationId::from_wire(999));
     a.id = 7;
-    a.lay = Some(999);
+    a.lay = Some(LayerId::from_wire(999));
     a.arr = Some(888);
-    let mut b = shapes::new_rect([40.0, 10.0], [60.0, 30.0], 0.0, 0);
+    let mut b = shapes::new_rect([40.0, 10.0], [60.0, 30.0], 0.0, None);
     b.id = 7; // duplicate ID!
     d.loops = vec![a, b];
     d.instances.push(PartInstance {
@@ -856,7 +863,7 @@ fn operational_empty_inputs_and_recovery_after_rejected_input() {
     let tool = empty.tools[0].id.clone();
     empty.ops.push(Operation {
         name: "Empty op".into(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p: shapes::default_op_params(&tool),
     });
     if let Ok(out) = generate(&empty, Units::Metric) {
@@ -1227,8 +1234,8 @@ fn adversarial_corpus(r: &mut Rng) -> Vec<LoopData> {
     shapes::mirror_x(&mut rev, 40.0);
     out.push(star);
     out.push(rev);
-    out.push(shapes::new_circle([5.0, 5.0], 3.0, 0));
-    out.push(shapes::new_rect([-10.0, -10.0], [10.0, 10.0], 2.5, 0));
+    out.push(shapes::new_circle([5.0, 5.0], 3.0, None));
+    out.push(shapes::new_rect([-10.0, -10.0], [10.0, 10.0], 2.5, None));
     out.push(raw_loop(&[], true));
     out.push(raw_loop(&[[1000, 1000]], true));
     out.push(raw_loop(&[[0, 0], [10_000, 0]], true));
@@ -1368,11 +1375,11 @@ fn shapes_pick_matches_pre_r5_reference_on_ties_and_tolerance_boundaries() {
     let mut loops = vec![
         base.clone(),
         base.clone(), // exact duplicate: ties must go to the first
-        shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, 0),
-        shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, 0), // equal area: first wins the interior
-        shapes::new_circle([50.0, 50.0], 3.0, 0),
-        shapes::new_poly(&[[0.0, 0.0], [100.0, 0.0]], false, 0).expect("line"),
-        shapes::new_poly(&[[0.0, 0.001], [100.0, 0.001]], false, 0).expect("line one unit up"),
+        shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, None),
+        shapes::new_rect([30.0, 30.0], [70.0, 70.0], 0.0, None), // equal area: first wins the interior
+        shapes::new_circle([50.0, 50.0], 3.0, None),
+        shapes::new_poly(&[[0.0, 0.0], [100.0, 0.0]], false, None).expect("line"),
+        shapes::new_poly(&[[0.0, 0.001], [100.0, 0.001]], false, None).expect("line one unit up"),
     ];
     let mut shifted = base.clone();
     for v in shifted.pts.iter_mut().step_by(2) {
@@ -1507,20 +1514,20 @@ fn bracket_part(part_id: u64, first_shape: u64) -> PartDef {
             [-15.0, 10.0],
         ],
         true,
-        0,
+        None,
     )
     .expect("outline");
     outer.id = first_shape;
-    let mut hole = shapes::new_circle([-6.0, 0.0], 3.0, 0);
+    let mut hole = shapes::new_circle([-6.0, 0.0], 3.0, None);
     hole.id = first_shape + 1;
-    let mut slot = shapes::new_poly(&[[2.0, -6.0], [10.0, -6.0]], false, 0).expect("slot");
+    let mut slot = shapes::new_poly(&[[2.0, -6.0], [10.0, -6.0]], false, None).expect("slot");
     slot.id = first_shape + 2;
-    let mut hidden = shapes::new_rect([4.0, -2.0], [9.0, 2.0], 0.0, 0);
+    let mut hidden = shapes::new_rect([4.0, -2.0], [9.0, 2.0], 0.0, None);
     hidden.id = first_shape + 3;
     hidden.hide = true;
-    let mut on_hidden_layer = shapes::new_rect([-12.0, 5.0], [-8.0, 8.0], 0.0, 0);
+    let mut on_hidden_layer = shapes::new_rect([-12.0, 5.0], [-8.0, 8.0], 0.0, None);
     on_hidden_layer.id = first_shape + 4;
-    on_hidden_layer.lay = Some(7);
+    on_hidden_layer.lay = Some(LayerId::from_wire(7));
     PartDef {
         id: part_id,
         name: format!("Bracket {part_id}"),
@@ -1535,14 +1542,14 @@ fn parts_project() -> ProjectData {
     d.loops.clear();
     d.layers.clear();
     d.layers.push(Layer {
-        id: 0,
+        id: LayerId::FIRST,
         name: "Default".into(),
         color: String::new(),
         hidden: false,
         locked: false,
     });
     d.layers.push(Layer {
-        id: 7,
+        id: LayerId::from_wire(7),
         name: "Hidden".into(),
         color: String::new(),
         hidden: true,

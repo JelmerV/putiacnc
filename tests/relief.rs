@@ -1,3 +1,4 @@
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Operation, Relief};
 use patiocnc_core::relief::Field;
 use patiocnc_core::sim::Sim;
@@ -67,11 +68,11 @@ fn project(rough: bool) -> patiocnc_core::ProjectData {
     }
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.oid = 1;
-    d.act = 1;
+    d.act = OperationId::from_wire(1);
     f.data
 }
 
@@ -369,17 +370,21 @@ fn the_setup_sheet_and_export_warning_include_the_relief_detail_tool() {
     profile.kind = patiocnc_core::opkind::OpKind::Online;
     d.ops.push(Operation {
         name: String::new(),
-        id: 2,
+        id: OperationId::from_wire(2).unwrap(),
         p: profile,
     });
-    d.loops
-        .push(shapes::new_rect([4.0, 4.0], [8.0, 8.0], 0.0, 2));
+    d.loops.push(shapes::new_rect(
+        [4.0, 4.0],
+        [8.0, 8.0],
+        0.0,
+        OperationId::from_wire(2),
+    ));
     let unused = d.tools.iter_mut().find(|t| t.number.is_none()).unwrap();
     unused.name = "Unused cutter".into();
     unused.number = Some(15);
     d.ops.push(Operation {
         name: String::new(),
-        id: 3,
+        id: OperationId::from_wire(3).unwrap(),
         p: shapes::default_op_params(&unused.id),
     });
     let parts = pieces::generate_parts(&d, Units::Metric).unwrap();

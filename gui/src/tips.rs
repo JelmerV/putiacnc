@@ -6,6 +6,7 @@
 use crate::app::App;
 use crate::widgets::tiplog;
 use eframe::egui::{self, Pos2, Rect};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::shapes;
 
 const SCREEN: egui::Vec2 = egui::vec2(1500.0, 1700.0);
@@ -112,10 +113,18 @@ fn project() -> App {
         d.loops.clear();
     });
     a.edit(None, |d| {
-        d.loops.push(shapes::new_circle([40.0, 40.0], 10.0, 1));
+        d.loops.push(shapes::new_circle(
+            [40.0, 40.0],
+            10.0,
+            OperationId::from_wire(1),
+        ));
     });
     a.edit(None, |d| {
-        d.loops.push(shapes::new_circle([80.0, 40.0], 10.0, 1));
+        d.loops.push(shapes::new_circle(
+            [80.0, 40.0],
+            10.0,
+            OperationId::from_wire(1),
+        ));
     });
     a.edit(None, |d| {
         patiocnc_core::ids::normalize(d);
@@ -128,7 +137,7 @@ fn open_last_op(a: &mut App) {
     a.after_doc_edit();
     if let Some(id) = a.doc.data().ops.last().map(|o| o.id) {
         a.edit(None, |d| {
-            d.act = id;
+            d.act = Some(id);
         });
         a.doc.set_selection(
             a.doc

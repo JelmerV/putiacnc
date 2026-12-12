@@ -57,7 +57,7 @@ pub fn window(
             i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
         )
     });
-    let mut detach: Option<i64> = None;
+    let mut detach: Option<patiocnc_core::ids::OperationId> = None;
     let (mut delete, mut keep) = (enter, esc);
     let n = patiocnc_core::selection::unit_count(doc.data(), &asked);
     egui::Window::new("Delete shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
@@ -127,8 +127,8 @@ mod tests {
         let mut a = App::new(None);
         a.edit(None, |d| {
             d.loops = vec![
-                shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
-                shapes::new_circle([10.0, 10.0], 2.0, 0),
+                shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, None),
+                shapes::new_circle([10.0, 10.0], 2.0, None),
             ];
         });
         a.edit(None, |d| {
@@ -148,7 +148,7 @@ mod tests {
     #[test]
     fn deleting_used_shapes_asks_first_and_detaching_keeps_them() {
         let mut a = app();
-        let op = a.doc.data().act;
+        let op = a.doc.data().act.unwrap();
         let circle = a.doc.data().loops[1].id;
         a.doc.set_selection([circle].into_iter().collect());
         a.request_delete();
@@ -180,7 +180,7 @@ mod tests {
         // a shape no operation uses goes at once
         a.ui.delete_ask = None;
         a.edit(None, |d| {
-            d.loops.push(shapes::new_point([5.0, 5.0], 0));
+            d.loops.push(shapes::new_point([5.0, 5.0], None));
         });
         a.edit(None, |d| {
             patiocnc_core::ids::normalize(d);

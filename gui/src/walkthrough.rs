@@ -4,6 +4,7 @@
 //! writes for the same machine folder.
 use crate::app::{App, DlgKind};
 use eframe::egui::{self, Pos2, Rect};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::machines::{self as machs, Store};
 use patiocnc_core::post::{props, PropValue};
 use std::path::{Path, PathBuf};
@@ -469,13 +470,19 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
         a.tp.state.output.clone().expect("a toolpath")
     };
     let outline = 1u64;
-    let cut_out = a.doc.data().ops.iter().position(|o| o.id == 1).unwrap();
+    let cut_out = a
+        .doc
+        .data()
+        .ops
+        .iter()
+        .position(|o| o.id == OperationId::from_wire(1).unwrap())
+        .unwrap();
     // the four placements of the outline as they are cut: three instances and the grid's copy of the first
     let placed = |a: &App| -> Vec<patiocnc_core::model::LoopData> {
         patiocnc_core::expand::cutting(a.doc.data())
             .loops
             .iter()
-            .filter(|l| l.uses_operation(1))
+            .filter(|l| l.uses_operation(OperationId::from_wire(1).unwrap()))
             .cloned()
             .collect()
     };
@@ -560,7 +567,13 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     let before = lifts(&out);
     // the middle of the Part's top edge, away from its two tabs, where the turned instance places it
     let at = parts::to_world(parts::instance(a.doc.data(), turned).unwrap(), [10.0, 20.0]);
-    assert!(a.edit(None, |d| parts::add_part_tab(d, 1, outline, turned, at)));
+    assert!(a.edit(None, |d| parts::add_part_tab(
+        d,
+        OperationId::from_wire(1).unwrap(),
+        outline,
+        turned,
+        at
+    )));
     frames(&mut a, &ctx, 2);
     let out = generate(&mut a);
     let more = lifts(&out) - before;
@@ -592,11 +605,17 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     assert!(a.edit(None, |d| patiocnc_core::deps::detach(
         d,
         &BTreeSet::from([pocket]),
-        2
+        OperationId::from_wire(2).unwrap()
     )));
     assert_eq!(a.doc.history().undo.len(), steps + 1);
     let out = generate(&mut a);
-    let pocket_op = a.doc.data().ops.iter().position(|o| o.id == 2).unwrap();
+    let pocket_op = a
+        .doc
+        .data()
+        .ops
+        .iter()
+        .position(|o| o.id == OperationId::from_wire(2).unwrap())
+        .unwrap();
     assert!(
         !out.moves.iter().any(|m| m.op == pocket_op && m.cut),
         "nothing pocketed"

@@ -4,13 +4,14 @@
 use patiocnc_core::backdrop::Backdrop;
 use patiocnc_core::document::{Changed, Document};
 use patiocnc_core::history::{self, Kind, Scope};
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::*;
 use patiocnc_core::shapes;
 
 fn project() -> ProjectData {
     let mut d = shapes::blank_project().data;
     d.loops.clear();
-    d.loops.push(shapes::new_circle([20.0, 20.0], 5.0, 0));
+    d.loops.push(shapes::new_circle([20.0, 20.0], 5.0, None));
     // a second layer, so the active layer can be set to one that exists (`repair_refs` resets one that does not)
     d.add_layer("Engrave");
     d
@@ -18,7 +19,7 @@ fn project() -> ProjectData {
 
 /// A Part of one circle, id `id`, and an instance of it, `id + 2`.
 fn part_with_instance(d: &mut ProjectData, id: u64) {
-    let mut l = shapes::new_circle([0.0, 0.0], 5.0, 0);
+    let mut l = shapes::new_circle([0.0, 0.0], 5.0, None);
     l.id = id + 1;
     d.parts.push(PartDef {
         id,
@@ -72,7 +73,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
     vec![
         // Drawing
         ("loops", Kind::Drawing, |d| {
-            d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, 0))
+            d.loops.push(shapes::new_circle([50.0, 20.0], 5.0, None))
         }),
         ("groups", Kind::Drawing, |d| {
             d.groups.push(ShapeGroup {
@@ -85,7 +86,9 @@ fn one_field_edits() -> Vec<FieldEdit> {
         ("layers", Kind::Drawing, |d| {
             d.add_layer("Cut");
         }),
-        ("active_layer", Kind::Drawing, |d| d.active_layer = 1),
+        ("active_layer", Kind::Drawing, |d| {
+            d.active_layer = patiocnc_core::ids::LayerId::from_wire(1)
+        }),
         // an array is kept only while a shape is its original (`arrays::prune`), so the circle becomes one: both are drawing
         ("arrays", Kind::Drawing, |d| {
             d.arrays.push(GridArray {
@@ -136,7 +139,7 @@ fn one_field_edits() -> Vec<FieldEdit> {
         ("ops", Kind::Project, |d| {
             let p = shapes::default_op_params(&d.tools[0].id);
             d.ops.push(Operation {
-                id: 1,
+                id: OperationId::from_wire(1).unwrap(),
                 name: String::new(),
                 p,
             });
@@ -163,8 +166,10 @@ type ViewEdit = (&'static str, fn(&mut ProjectData));
 fn view_edits() -> Vec<ViewEdit> {
     // `sid` and `oid` are the id counters: they only ever grow, so undo never lowers them and they are not part of either scope.
     vec![
-        ("act", |d| d.act = 7),
-        ("hidden_ops", |d| d.hidden_ops = vec![1]),
+        ("act", |d| d.act = OperationId::from_wire(7)),
+        ("hidden_ops", |d| {
+            d.hidden_ops = vec![OperationId::from_wire(1).unwrap()]
+        }),
         ("sid", |d| d.sid += 1),
         ("oid", |d| d.oid += 1),
     ]
@@ -177,7 +182,7 @@ fn doc() -> Document {
     f.data = project();
     let p = shapes::default_op_params(&f.data.tools[0].id);
     f.data.ops.push(Operation {
-        id: 7,
+        id: OperationId::from_wire(7).unwrap(),
         name: String::new(),
         p,
     });
@@ -249,8 +254,8 @@ fn every_compared_field_is_one_undo_step_through_the_document_that_restores_its_
 /// that only hands out an id.
 fn set_view(d: &mut Document, name: &str) {
     match name {
-        "act" => d.set_active_op(7),
-        "hidden_ops" => d.set_hidden_ops(vec![7]),
+        "act" => d.set_active_op(OperationId::from_wire(7)),
+        "hidden_ops" => d.set_hidden_ops(vec![OperationId::from_wire(7).unwrap()]),
         "oid" => {
             d.edit(None, |p| p.oid += 1);
         }
@@ -280,7 +285,7 @@ fn drawing_and_rest_fields_go_back_together_but_a_view_field_is_not_a_step() {
         let mut d = doc();
         set_view(&mut d, name);
         d.edit(None, |p| {
-            p.loops.push(shapes::new_circle([60.0, 20.0], 3.0, 0))
+            p.loops.push(shapes::new_circle([60.0, 20.0], 3.0, None))
         });
         let view = (
             d.data().act,

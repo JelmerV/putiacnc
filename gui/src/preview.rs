@@ -151,7 +151,7 @@ mod tests {
             d.loops = vec![shapes::new_poly(
                 &[[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]],
                 true,
-                0,
+                None,
             )
             .unwrap()]
         });

@@ -341,7 +341,7 @@ mod tests {
     use crate::shapes::{new_poly, new_rect};
 
     fn line(a: P, b: P) -> LoopData {
-        new_poly(&[a, b], false, 0).unwrap()
+        new_poly(&[a, b], false, None).unwrap()
     }
 
     #[test]
@@ -379,7 +379,7 @@ mod tests {
     fn trimming_a_closed_shape_opens_it() {
         // a rectangle 0..100 x 0..50 with a vertical line through x = 30 and x = 70
         let loops = vec![
-            new_rect([0.0, 0.0], [100.0, 50.0], 0.0, 0),
+            new_rect([0.0, 0.0], [100.0, 50.0], 0.0, None),
             line([30.0, -10.0], [30.0, 60.0]),
             line([70.0, -10.0], [70.0, 60.0]),
         ];
@@ -404,7 +404,7 @@ mod tests {
         );
         // a single crossing cannot trim a closed shape
         let one = vec![
-            new_rect([0.0, 0.0], [100.0, 50.0], 0.0, 0),
+            new_rect([0.0, 0.0], [100.0, 50.0], 0.0, None),
             line([30.0, -10.0], [30.0, 25.0]),
         ];
         assert!(plan_trim(&one, 0, [50.0, 0.0]).is_none());
@@ -428,9 +428,12 @@ mod tests {
         // the other end runs the other way and finds nothing
         assert!(plan_extend(&loops, 0, [1.0, 0.0]).is_none());
         // closed shapes do not extend
-        assert!(
-            plan_extend(&[new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0)], 0, [0.0, 0.0]).is_none()
-        );
+        assert!(plan_extend(
+            &[new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None)],
+            0,
+            [0.0, 0.0]
+        )
+        .is_none());
     }
 
     #[test]
@@ -445,7 +448,7 @@ mod tests {
                 [50.0, -20.0],
             ],
             false,
-            0,
+            None,
         )
         .unwrap();
         let loops = vec![l];
@@ -457,8 +460,8 @@ mod tests {
     #[test]
     fn two_rectangles_trimmed_against_each_other_join_into_one_outline() {
         let mut loops = vec![
-            new_rect([0.0, 0.0], [60.0, 60.0], 0.0, 0),
-            new_rect([30.0, 30.0], [90.0, 90.0], 0.0, 0),
+            new_rect([0.0, 0.0], [60.0, 60.0], 0.0, None),
+            new_rect([30.0, 30.0], [90.0, 90.0], 0.0, None),
         ];
         // trim the first rectangle where it lies inside the second, then the second where it lies inside the first
         for (target, at) in [(0usize, [45.0, 60.0]), (1, [45.0, 30.0])] {

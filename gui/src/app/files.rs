@@ -4,6 +4,7 @@ use crate::clipboard::{read_artwork, Artwork};
 use crate::imagechoice::{Pick, Picture};
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::ids::LayerId;
 use std::path::Path;
 
 const PROJECT_EXTENSION: &str = "patio";
@@ -637,7 +638,6 @@ impl App {
         }
         let label = patiocnc_core::i18n::tr_f("Import {name}", &[("name", &gname)]);
         let new_sel = self.edit(Some(&label), |d| {
-            let op = 0;
             let start = d.loops.len();
             d.groups.push(patiocnc_core::model::ShapeGroup {
                 id: gid,
@@ -647,7 +647,7 @@ impl App {
             });
             // the layers of the file: a layer of the project with the same name takes the shapes, otherwise a new one is made
             // (with the file's colour, and hidden or locked as the file has it); shapes on no layer go on the active one
-            let ids: Vec<i64> = imp
+            let ids: Vec<LayerId> = imp
                 .layers
                 .iter()
                 .map(|il| {
@@ -665,14 +665,13 @@ impl App {
                     id
                 })
                 .collect();
-            let active = patiocnc_core::document::new_shape_layer_in(d)
-                .map(patiocnc_core::ids::LayerId::get);
+            let active = patiocnc_core::document::new_shape_layer_in(d);
             for mut l in imp.loops {
                 shapes::translate(&mut l, ox, oy);
-                l.set_operation(op);
+                l.set_operation(None);
                 l.grp = Some(gid);
-                l.lay = match l.lay.and_then(|n| ids.get((n - 1) as usize).copied()) {
-                    Some(0) => None,
+                l.lay = match l.lay.and_then(|n| ids.get((n.get() - 1) as usize).copied()) {
+                    Some(LayerId::FIRST) => None,
                     Some(id) => Some(id),
                     None => active,
                 };

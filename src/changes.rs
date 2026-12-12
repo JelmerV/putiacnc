@@ -5,6 +5,7 @@
 //! Shapes are matched by their stable id (`LoopData::id`): the same id is the same shape, and what is left over on one side was added
 //! or removed. Operations and cutters are matched by id too.
 use crate::i18n::{n_, tr, tr_dyn, tr_f, tr_n};
+use crate::ids::OperationId;
 use crate::model::{LoopData, ProjectData};
 use crate::objects;
 
@@ -45,7 +46,7 @@ pub enum ShapeEdit {
     Hidden(bool),
     Locked(bool),
     /// Now cut by (true) or no longer cut by (false) the operation with this id.
-    Attached(i64, bool),
+    Attached(OperationId, bool),
     /// Put on another layer (its name).
     Layer(String),
     Grouped(bool),
@@ -64,7 +65,7 @@ pub struct Change {
     /// The same shape in the older state, by id.
     pub was: Option<u64>,
     /// The operation it is about, by id.
-    pub op: Option<i64>,
+    pub op: Option<OperationId>,
     /// For a shape: what happened to it.
     pub edit: Option<ShapeEdit>,
     /// For an operation: the setting that changed (its key in the file), "" for the operation as a whole.
@@ -581,13 +582,13 @@ fn op_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>) 
         });
     }
     // the order of the operations both states have
-    let kept_b: Vec<i64> = before
+    let kept_b: Vec<OperationId> = before
         .ops
         .iter()
         .map(|o| o.id)
         .filter(|id| after.ops.iter().any(|o| o.id == *id))
         .collect();
-    let kept_a: Vec<i64> = after
+    let kept_a: Vec<OperationId> = after
         .ops
         .iter()
         .map(|o| o.id)
@@ -1079,7 +1080,7 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
     let attach = is(&|e| matches!(e, ShapeEdit::Attached(_, true)));
     let detach = is(&|e| matches!(e, ShapeEdit::Attached(_, false)));
     let op_of = |v: &[&Change]| -> Option<String> {
-        let ids: std::collections::BTreeSet<i64> = v.iter().filter_map(|c| c.op).collect();
+        let ids: std::collections::BTreeSet<OperationId> = v.iter().filter_map(|c| c.op).collect();
         (ids.len() == 1)
             .then(|| {
                 ids.into_iter()
@@ -1171,7 +1172,8 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
         })
         .collect();
     if !settings.is_empty() {
-        let ops: std::collections::BTreeSet<i64> = settings.iter().filter_map(|c| c.op).collect();
+        let ops: std::collections::BTreeSet<OperationId> =
+            settings.iter().filter_map(|c| c.op).collect();
         let keys: std::collections::BTreeSet<&str> =
             settings.iter().filter_map(|c| c.setting).collect();
         let key = keys.iter().next().copied().unwrap_or("");
@@ -1354,18 +1356,18 @@ mod tests {
     fn project() -> ProjectData {
         let mut d = shapes::blank_project().data;
         d.loops = vec![
-            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, 0),
-            shapes::new_circle([10.0, 10.0], 2.0, 0),
-            shapes::new_circle([90.0, 10.0], 2.0, 0),
+            shapes::new_rect([0.0, 0.0], [100.0, 60.0], 0.0, None),
+            shapes::new_circle([10.0, 10.0], 2.0, None),
+            shapes::new_circle([90.0, 10.0], 2.0, None),
         ];
         crate::ids::normalize(&mut d);
         d
     }
 
-    fn with_pocket(d: &mut ProjectData, sel: &[usize]) -> i64 {
+    fn with_pocket(d: &mut ProjectData, sel: &[usize]) -> OperationId {
         let ids: std::collections::BTreeSet<u64> = sel.iter().map(|&i| d.loops[i].id).collect();
         shapes::add_operation(d, &ids, crate::opkind::OpKind::Pocket);
-        d.act
+        d.act.unwrap()
     }
 
     #[test]
@@ -1384,7 +1386,7 @@ mod tests {
 
         let mut e = d.clone();
         let id = e.loops[0].id;
-        e.loops[0] = shapes::new_rect([0.0, 0.0], [120.0, 60.0], 0.0, 0);
+        e.loops[0] = shapes::new_rect([0.0, 0.0], [120.0, 60.0], 0.0, None);
         e.loops[0].id = id;
         assert_eq!(label(&d, &e), "Resize rectangle");
         assert!(
@@ -1417,7 +1419,7 @@ mod tests {
         );
         assert_eq!(ch[0].text, "Circle 1 removed");
         let mut e = d.clone();
-        e.loops.push(shapes::new_point([5.0, 5.0], 0));
+        e.loops.push(shapes::new_point([5.0, 5.0], None));
         assert_eq!(label(&d, &e), "Add point");
         let mut e = d.clone();
         for l in &mut e.loops[1..] {
@@ -1514,7 +1516,7 @@ mod tests {
     fn shapes_inserted_in_the_middle_are_matched_by_id() {
         let d = project();
         let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
-        let mut point = shapes::new_point([1.0, 1.0], 0);
+        let mut point = shapes::new_point([1.0, 1.0], None);
         point.id = 1000;
         let mut e = d.clone();
         e.loops.insert(1, point);

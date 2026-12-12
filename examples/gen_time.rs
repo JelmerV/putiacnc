@@ -4,6 +4,7 @@
 //! `cargo run --release --example gen_time [arcs]`: the sample-shaped-relief golden case (GRBL, metric, the fixed golden machine).
 //! `BUSY=60` instead: the pocket of 60 circles of gui/src/perf.rs (about a million moves). `N=` runs (default 7). Prints the
 //! time of each run, of cloning the output and of joining its text, then the minimum, median and maximum.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::Machine;
 use patiocnc_core::sample::{fill_kind, Kind};
 use patiocnc_core::{generate, shapes, Units};
@@ -49,7 +50,7 @@ fn main() {
         p.depth = 6.0;
         d.ops.push(patiocnc_core::model::Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
         d.loops.clear();
@@ -58,7 +59,7 @@ fn main() {
             d.loops.push(shapes::new_circle(
                 [14.0 + col as f64 * 16.0, 14.0 + row as f64 * 16.0],
                 7.0,
-                1,
+                OperationId::from_wire(1),
             ));
         }
     } else {

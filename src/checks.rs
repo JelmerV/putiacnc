@@ -859,15 +859,19 @@ mod tests {
         d.stock.t = 12.0;
         d.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 1,
+            id: crate::ids::OperationId::from_wire(1).unwrap(),
             p: shapes::default_op_params(&d.tools[0].id),
         });
         d.ops[0].p.kind = crate::opkind::OpKind::parse(kind).unwrap();
         d.ops[0].p.depth = depth;
         d.oid = 1;
-        d.act = 1;
-        d.loops
-            .push(shapes::new_rect([15.0, 10.0], [45.0, 30.0], 0.0, 1));
+        d.act = crate::ids::OperationId::from_wire(1);
+        d.loops.push(shapes::new_rect(
+            [15.0, 10.0],
+            [45.0, 30.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         f.data
     }
 
@@ -1158,17 +1162,25 @@ mod tests {
         // a second part 1 mm from the first, cut by its own operation with the same 3 mm tool
         d.ops.push(crate::model::Operation {
             name: String::new(),
-            id: 2,
+            id: crate::ids::OperationId::from_wire(2).unwrap(),
             p: d.ops[0].p.clone(),
         });
         d.oid = 2;
-        d.loops
-            .push(shapes::new_rect([46.0, 10.0], [56.0, 30.0], 0.0, 2));
+        d.loops.push(shapes::new_rect(
+            [46.0, 10.0],
+            [56.0, 30.0],
+            0.0,
+            crate::ids::OperationId::from_wire(2),
+        ));
         assert!(kinds(&d).contains(&Kind::Overcut));
         // a clear gap is fine
         d.loops.pop();
-        d.loops
-            .push(shapes::new_rect([55.0, 10.0], [58.0, 30.0], 0.0, 2));
+        d.loops.push(shapes::new_rect(
+            [55.0, 10.0],
+            [58.0, 30.0],
+            0.0,
+            crate::ids::OperationId::from_wire(2),
+        ));
         assert!(!kinds(&d).contains(&Kind::Overcut));
     }
 
@@ -1176,8 +1188,12 @@ mod tests {
     fn a_shape_narrower_than_the_tool_is_reported() {
         let mut d = proj("pocket", 2.0);
         d.machine = None;
-        d.loops
-            .push(shapes::new_rect([5.0, 5.0], [7.0, 7.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [5.0, 5.0],
+            [7.0, 7.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         let o = generate(&d, Units::Metric).unwrap();
         let f = run(&d, &o);
         let small = f
@@ -1187,8 +1203,12 @@ mod tests {
         assert_eq!(small.count, 1);
         // islands inside a pocket are not "too small"
         d.loops.pop();
-        d.loops
-            .push(shapes::new_rect([25.0, 15.0], [27.0, 17.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [25.0, 15.0],
+            [27.0, 17.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         assert!(!kinds(&d).contains(&Kind::TooSmall));
     }
 
@@ -1209,24 +1229,36 @@ mod tests {
             with_tool(&mut d, shape, dia);
             d.ops.push(crate::model::Operation {
                 name: String::new(),
-                id: 2,
+                id: crate::ids::OperationId::from_wire(2).unwrap(),
                 p: d.ops[0].p.clone(),
             });
             d.oid = 2;
-            d.loops
-                .push(shapes::new_rect([46.0, 10.0], [56.0, 30.0], 0.0, 2));
+            d.loops.push(shapes::new_rect(
+                [46.0, 10.0],
+                [56.0, 30.0],
+                0.0,
+                crate::ids::OperationId::from_wire(2),
+            ));
             assert!(kinds(&d).contains(&Kind::Overcut), "{shape} close");
             d.loops.pop();
-            d.loops
-                .push(shapes::new_rect([55.0, 10.0], [58.0, 30.0], 0.0, 2));
+            d.loops.push(shapes::new_rect(
+                [55.0, 10.0],
+                [58.0, 30.0],
+                0.0,
+                crate::ids::OperationId::from_wire(2),
+            ));
             assert!(!kinds(&d).contains(&Kind::Overcut), "{shape} apart");
         }
         // a ball nose too wide for a narrow pocket at that depth
         let mut d = proj("pocket", 2.5);
         d.machine = None;
         with_tool(&mut d, "ball", 6.0);
-        d.loops
-            .push(shapes::new_rect([5.0, 5.0], [7.0, 7.0], 0.0, 1));
+        d.loops.push(shapes::new_rect(
+            [5.0, 5.0],
+            [7.0, 7.0],
+            0.0,
+            crate::ids::OperationId::from_wire(1),
+        ));
         assert!(kinds(&d).contains(&Kind::TooSmall));
         // ordinary jobs with these tools stay quiet
         for (shape, dia, k) in [

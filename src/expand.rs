@@ -343,18 +343,24 @@ mod tests {
 
     /// A Part of two rectangles (a profile with two manual tabs on the outer one, a pocket on the inner), placed three times: as
     /// made, turned 90° and mirrored; and a plain circle outside the Part in the profile.
-    fn project() -> (ProjectData, i64, i64) {
+    fn project() -> (
+        ProjectData,
+        crate::ids::OperationId,
+        crate::ids::OperationId,
+    ) {
         let mut d = blank_project().data;
         d.stock.w = 300.0;
-        d.loops.push(new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 0));
-        d.loops.push(new_rect([20.0, 15.0], [30.0, 25.0], 0.0, 0));
-        d.loops.push(shapes::new_circle([200.0, 100.0], 5.0, 0));
+        d.loops
+            .push(new_rect([10.0, 10.0], [50.0, 30.0], 0.0, None));
+        d.loops
+            .push(new_rect([20.0, 15.0], [30.0, 25.0], 0.0, None));
+        d.loops.push(shapes::new_circle([200.0, 100.0], 5.0, None));
         crate::ids::normalize(&mut d);
         let (a, b, c) = (d.loops[0].id, d.loops[1].id, d.loops[2].id);
         add_operation(&mut d, &BTreeSet::from([a, c]), OpKind::Outside);
-        let prof = d.oid;
+        let prof = crate::ids::OperationId::from_wire(d.oid).unwrap();
         add_operation(&mut d, &BTreeSet::from([b]), OpKind::Pocket);
-        let pocket = d.oid;
+        let pocket = crate::ids::OperationId::from_wire(d.oid).unwrap();
         let o = d.ops.iter_mut().find(|o| o.id == prof).unwrap();
         o.p.tabs = true;
         o.p.tab_pts = Some(vec![
@@ -511,32 +517,33 @@ mod tests {
     fn an_operation_cuts_every_shape_on_its_layers_once_hidden_layers_and_part_shapes_included() {
         let (mut d, prof, pocket) = project();
         d.layers.push(crate::model::Layer {
-            id: 7,
+            id: crate::ids::LayerId::from_wire(7),
             name: "Cut out".into(),
             color: String::new(),
             hidden: true,
             locked: false,
         });
         // a new shape on the layer, linked to nothing; the circle on it and linked to the profile; the Part's inner rectangle on it
-        let mut extra = new_rect([250.0, 10.0], [280.0, 40.0], 0.0, 0);
+        let mut extra = new_rect([250.0, 10.0], [280.0, 40.0], 0.0, None);
         extra.id = d.sid + 1;
         d.sid += 1;
-        extra.lay = Some(7);
+        extra.lay = Some(crate::ids::LayerId::from_wire(7));
         d.loops.push(extra);
         let circle = 0; // the Part took the rectangles: the circle is the only top-level shape left
-        d.loops[circle].lay = Some(7);
+        d.loops[circle].lay = Some(crate::ids::LayerId::from_wire(7));
         let inner = d.parts[0]
             .loops
             .iter()
             .position(|l| l.uses_operation(pocket))
             .unwrap();
-        d.parts[0].loops[inner].lay = Some(7);
+        d.parts[0].loops[inner].lay = Some(crate::ids::LayerId::from_wire(7));
         let before = cutting(&d)
             .loops
             .iter()
             .filter(|l| l.uses_operation(prof))
             .count();
-        d.ops.iter_mut().find(|o| o.id == prof).unwrap().p.layers = vec![7];
+        d.ops.iter_mut().find(|o| o.id == prof).unwrap().p.layers =
+            vec![crate::ids::LayerId::from_wire(7)];
         let x = cutting(&d);
         // the profile now also cuts the new shape and the three placed inner rectangles; the circle stays one shape, linked once
         assert_eq!(
@@ -560,10 +567,16 @@ mod tests {
         assert_eq!(d.cut_by(d.loops.last().unwrap()), vec![prof]);
         assert_eq!(d.cut_by(&d.loops[circle]), vec![prof]);
         assert_eq!(d.cut_by(&d.parts[0].loops[inner]), vec![prof, pocket]);
-        assert_eq!(d.ops_cutting_layer(7).len(), 1);
+        assert_eq!(
+            d.ops_cutting_layer(crate::ids::LayerId::from_wire(7)).len(),
+            1
+        );
         // deleting the layer moves its shapes to the first layer and the profile stops cutting it
         let mut gone = d.clone();
-        assert!(gone.remove_layer(7) && !gone.remove_layer(0));
+        assert!(
+            gone.remove_layer(crate::ids::LayerId::from_wire(7))
+                && !gone.remove_layer(crate::ids::LayerId::FIRST)
+        );
         assert!(
             gone.ops.iter().all(|o| o.p.layers.is_empty())
                 && gone.parts[0].loops[inner].lay.is_none()
@@ -571,10 +584,10 @@ mod tests {
         assert!(gone.cut_by(gone.loops.last().unwrap()).is_empty());
         // a plain project with an operation by layer is expanded too (nothing else would add the links)
         let mut p = blank_project().data;
-        p.loops.push(new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 0));
+        p.loops.push(new_rect([0.0, 0.0], [10.0, 10.0], 0.0, None));
         crate::ids::normalize(&mut p);
         add_operation(&mut p, &BTreeSet::new(), OpKind::Outside);
-        p.ops[0].p.layers = vec![0];
+        p.ops[0].p.layers = vec![crate::ids::LayerId::FIRST];
         assert!(
             cutting(&p).loops[0].uses_operation(p.ops[0].id),
             "layer 0 is the first layer"

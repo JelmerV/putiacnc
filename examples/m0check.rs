@@ -26,10 +26,10 @@ fn main() {
     d.tools.push(big);
     // 1: a rectangle with the small tool, then a pause; 2: a circle with the same tool; 3: a rectangle with the 6 mm tool
     d.loops
-        .push(shapes::new_rect([15.0, 15.0], [45.0, 35.0], 0.0, 0));
-    d.loops.push(shapes::new_circle([75.0, 25.0], 8.0, 0));
+        .push(shapes::new_rect([15.0, 15.0], [45.0, 35.0], 0.0, None));
+    d.loops.push(shapes::new_circle([75.0, 25.0], 8.0, None));
     d.loops
-        .push(shapes::new_rect([15.0, 50.0], [45.0, 70.0], 0.0, 0));
+        .push(shapes::new_rect([15.0, 50.0], [45.0, 70.0], 0.0, None));
     for (i, kind, tool) in [
         (0usize, patiocnc_core::opkind::OpKind::Outside, &small_id),
         (1, patiocnc_core::opkind::OpKind::Pocket, &small_id),

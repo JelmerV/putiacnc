@@ -1,3 +1,4 @@
+use crate::ids::OperationId;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::model::{Job, LoopData, ProjectData, ProjectFile, Stock, Tool};
@@ -29,14 +30,14 @@ pub fn rounded_rect(a: [f64; 2], b: [f64; 2], r: f64) -> (Vec<[f64; 2]>, f64) {
     (p, r)
 }
 
-pub fn new_rect(a: [f64; 2], b: [f64; 2], r: f64, op: i64) -> LoopData {
+pub fn new_rect(a: [f64; 2], b: [f64; 2], r: f64, op: Option<OperationId>) -> LoopData {
     let (p, used) = rounded_rect(a, b, r);
     let mut l = loop_from(&p, true, op);
     l.rc = Some(used);
     l
 }
 
-pub fn new_ellipse(a: [f64; 2], b: [f64; 2], op: i64) -> LoopData {
+pub fn new_ellipse(a: [f64; 2], b: [f64; 2], op: Option<OperationId>) -> LoopData {
     let (cx, cy) = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
     let (rx, ry) = ((b[0] - a[0]).abs() / 2.0, (b[1] - a[1]).abs() / 2.0);
     let per = PI * (3.0 * (rx + ry) - ((3.0 * rx + ry) * (rx + 3.0 * ry)).sqrt());
@@ -63,7 +64,7 @@ pub fn new_polygon(
     angle: f64,
     sides: usize,
     inner: Option<f64>,
-    op: i64,
+    op: Option<OperationId>,
 ) -> Option<LoopData> {
     let n = sides.clamp(3, 200);
     if r < 1e-6 {
@@ -83,7 +84,7 @@ pub fn new_polygon(
 }
 
 /// A drill point: a tiny octagon (0.4 mm across) flagged as a point. Moves, copies and arrays like any shape.
-pub fn new_point(c: [f64; 2], op: i64) -> LoopData {
+pub fn new_point(c: [f64; 2], op: Option<OperationId>) -> LoopData {
     let p: Vec<[f64; 2]> = (0..8)
         .map(|k| {
             let a = 2.0 * PI * k as f64 / 8.0;
@@ -104,7 +105,7 @@ pub fn bolt_circle(
     angle: f64,
     n: usize,
     sweep: f64,
-    op: i64,
+    op: Option<OperationId>,
 ) -> Vec<LoopData> {
     let n = n.clamp(1, 200);
     if r < 1e-6 {
@@ -131,7 +132,13 @@ pub fn bolt_circle(
 
 /// A grid of drill points filling the box between two corners, `cols` x `rows`, edges included.
 /// A single column or row sits on the first corner's line.
-pub fn point_grid(a: [f64; 2], b: [f64; 2], cols: usize, rows: usize, op: i64) -> Vec<LoopData> {
+pub fn point_grid(
+    a: [f64; 2],
+    b: [f64; 2],
+    cols: usize,
+    rows: usize,
+    op: Option<OperationId>,
+) -> Vec<LoopData> {
     let (cols, rows) = (cols.clamp(1, 100), rows.clamp(1, 100));
     let step = |from: f64, to: f64, n: usize, k: usize| {
         if n < 2 {
@@ -156,13 +163,13 @@ pub fn is_point(l: &LoopData) -> bool {
     l.pt.is_some()
 }
 
-pub fn new_circle(c: [f64; 2], r: f64, op: i64) -> LoopData {
+pub fn new_circle(c: [f64; 2], r: f64, op: Option<OperationId>) -> LoopData {
     new_ellipse([c[0] - r, c[1] - r], [c[0] + r, c[1] + r], op)
 }
 
 /// Open or closed polyline. Consecutive duplicate points are dropped; returns None when
 /// fewer than two distinct points remain (or fewer than three for a closed shape).
-pub fn new_poly(pts: &[[f64; 2]], closed: bool, op: i64) -> Option<LoopData> {
+pub fn new_poly(pts: &[[f64; 2]], closed: bool, op: Option<OperationId>) -> Option<LoopData> {
     let mut v: Vec<[f64; 2]> = Vec::new();
     for p in pts {
         if v.last() != Some(p) {
@@ -242,11 +249,11 @@ pub fn blank_project() -> ProjectFile {
             backdrop: None,
             relief: None,
             notes: String::new(),
-            act: 0,
+            act: None,
             oid: 0,
             hidden_ops: vec![],
             layers: vec![],
-            active_layer: 0,
+            active_layer: crate::ids::LayerId::FIRST,
             arrays: vec![],
             parts: vec![],
             instances: vec![],
@@ -258,6 +265,7 @@ pub fn blank_project() -> ProjectFile {
 #[cfg(test)]
 mod point_tests {
     use super::super::*;
+    use super::OperationId;
     use std::collections::BTreeSet;
 
     fn set(v: &[usize]) -> BTreeSet<usize> {
@@ -266,7 +274,7 @@ mod point_tests {
 
     #[test]
     fn move_insert_delete() {
-        let mut l = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 1);
+        let mut l = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, OperationId::from_wire(1));
         assert_eq!(points(&l).len(), 4);
         move_points(&mut l, &set(&[2]), 3.0, -1.0);
         assert!(
@@ -295,7 +303,7 @@ mod point_tests {
 
     #[test]
     fn insert_on_the_closing_edge() {
-        let mut l = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, 1);
+        let mut l = new_rect([0.0, 0.0], [10.0, 10.0], 0.0, OperationId::from_wire(1));
         let i = insert_point(&mut l, [0.1, 5.0], 0.5).unwrap(); // edge (0,10)-(0,0)
         assert_eq!(i, 4);
         assert_eq!(points(&l).len(), 5);
@@ -316,20 +324,25 @@ mod point_tests {
         for i in (1..10).rev() {
             pts.push([0.0, i as f64]);
         }
-        let mut l = new_poly(&pts, true, 1).unwrap();
+        let mut l = new_poly(&pts, true, OperationId::from_wire(1)).unwrap();
         let (before, after) = simplify(&mut l, 0.01);
         assert_eq!(before, 40);
         assert_eq!(after, 4);
         let b = bbox(&l).unwrap();
         assert_eq!(b, [0.0, 0.0, 10.0, 10.0]);
         // open polyline
-        let mut o = new_poly(&[[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 2.0]], false, 1).unwrap();
+        let mut o = new_poly(
+            &[[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 2.0]],
+            false,
+            OperationId::from_wire(1),
+        )
+        .unwrap();
         assert_eq!(simplify(&mut o, 0.01), (4, 3));
     }
 
     #[test]
     fn simplify_a_circle_keeps_its_shape() {
-        let mut l = new_circle([0.0, 0.0], 20.0, 1);
+        let mut l = new_circle([0.0, 0.0], 20.0, OperationId::from_wire(1));
         let (before, after) = simplify(&mut l, 0.05);
         assert!(after < before && after >= 8, "{before} -> {after}");
         for p in points(&l) {

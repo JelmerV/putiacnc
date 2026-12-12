@@ -92,7 +92,7 @@ fn tabs_on_missing_or_foreign_shapes_are_ignored() {
     assert!(generate(&p.data, Units::Metric).is_ok());
     // a shape that belongs to no operation does not resolve either
     let sid = p.data.loops[0].id;
-    p.data.loops[0].set_operation(0);
+    p.data.loops[0].set_operation(None);
     assert!(shapes::tab_resolve(
         &p.data.loops,
         id,

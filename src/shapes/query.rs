@@ -496,25 +496,25 @@ mod crossing_tests {
 
     #[test]
     fn crossing_selection_uses_geometry_including_edges_and_open_lines() {
-        let r = new_rect([10.0, 10.0], [30.0, 30.0], 0.0, 0);
+        let r = new_rect([10.0, 10.0], [30.0, 30.0], 0.0, None);
         assert!(!inside_box(&r, [20.0, 20.0, 40.0, 40.0]));
         assert!(touches_box(&r, [20.0, 20.0, 40.0, 40.0]));
         assert!(touches_box(&r, [15.0, 15.0, 20.0, 20.0]));
         assert!(touches_box(&r, [30.0, 10.0, 40.0, 20.0]));
         assert!(!touches_box(&r, [31.0, 10.0, 40.0, 20.0]));
-        let line = new_poly(&[[0.0, 0.0], [100.0, 100.0]], false, 0).unwrap();
+        let line = new_poly(&[[0.0, 0.0], [100.0, 100.0]], false, None).unwrap();
         assert!(touches_box(&line, [40.0, 40.0, 60.0, 60.0]));
         assert!(!touches_box(&line, [0.0, 80.0, 20.0, 100.0]));
-        let c = new_circle([0.0, 0.0], 10.0, 0);
+        let c = new_circle([0.0, 0.0], 10.0, None);
         assert!(!touches_box(&c, [9.0, 9.0, 11.0, 11.0]));
     }
 
     #[test]
     fn zero_alloc_queries_match_reference_semantics_and_edge_cases() {
-        let outer = new_rect([0.0, 0.0], [100.0, 100.0], 0.0, 0);
-        let inner = new_rect([20.0, 20.0], [40.0, 40.0], 0.0, 0);
-        let circle = new_circle([75.0, 75.0], 12.0, 0);
-        let line = new_poly(&[[10.0, 90.0], [50.0, 90.0]], false, 0).unwrap();
+        let outer = new_rect([0.0, 0.0], [100.0, 100.0], 0.0, None);
+        let inner = new_rect([20.0, 20.0], [40.0, 40.0], 0.0, None);
+        let circle = new_circle([75.0, 75.0], 12.0, None);
+        let line = new_poly(&[[10.0, 90.0], [50.0, 90.0]], false, None).unwrap();
         let loops = vec![outer.clone(), inner.clone(), circle.clone(), line.clone()];
 
         // iter_points matches points() forward and backward with exact length

@@ -20,7 +20,7 @@ pub fn draw(painter: &egui::Painter, view: &View, app: &App) {
             .collect();
     }
     if focus.is_empty() {
-        focus.push(app.canvas.solo_op.unwrap_or(app.doc.data().act));
+        focus.extend(app.canvas.solo_op.or(app.doc.data().act));
     }
     let step_mm = 90.0 / app.canvas.scale.max(0.05) as f64;
     let key = (app.tp.state.out_ver, step_mm.to_bits());

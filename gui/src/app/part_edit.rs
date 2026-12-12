@@ -222,8 +222,8 @@ mod tests {
         a.edit(None, |d| {
             d.loops.clear();
             d.loops
-                .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 0));
-            d.loops.push(shapes::new_circle([20.0, 20.0], 2.0, 0));
+                .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, None));
+            d.loops.push(shapes::new_circle([20.0, 20.0], 2.0, None));
             patiocnc_core::ids::normalize(d);
         });
         let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();
@@ -360,7 +360,7 @@ mod tools_tests {
         a.edit(None, |d| {
             d.loops.clear();
             d.loops
-                .push(shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, 0));
+                .push(shapes::new_rect([10.0, 10.0], [30.0, 20.0], 0.0, None));
             patiocnc_core::ids::normalize(d);
         });
         let all: BTreeSet<u64> = a.doc.data().loops.iter().map(|l| l.id).collect();

@@ -10,6 +10,7 @@
 //!   COUNT=500 SEED=1 cargo test --release fuzz -- --ignored --nocapture
 use crate::app::*;
 use eframe::egui;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::{history::Kind, model::LoopData, shapes};
 
 struct Rng(u64);
@@ -28,7 +29,7 @@ impl Rng {
     }
 }
 
-fn random_loop(r: &mut Rng, w: f64, h: f64, op: i64) -> Option<LoopData> {
+fn random_loop(r: &mut Rng, w: f64, h: f64, op: Option<OperationId>) -> Option<LoopData> {
     let (x, y) = (r.f(0.0, w), r.f(0.0, h));
     match r.below(4) {
         0 => Some(shapes::new_rect(
@@ -116,7 +117,7 @@ fn broken(a: &App) -> Vec<String> {
             bad.push(format!("shape id {} repeats at {i}", l.id));
         }
     }
-    let ids: Vec<i64> = d.ops.iter().map(|o| o.id).collect();
+    let ids: Vec<OperationId> = d.ops.iter().map(|o| o.id).collect();
     let mut uniq = ids.clone();
     uniq.sort_unstable();
     uniq.dedup();
@@ -130,14 +131,14 @@ fn broken(a: &App) -> Vec<String> {
     {
         bad.push(format!(
             "shape {l} belongs to operation {} which does not exist",
-            d.loops[l].first_operation()
+            d.loops[l].first_operation().map_or(0, OperationId::get)
         ));
     }
     if let Some(h) = d.hidden_ops.iter().find(|h| !ids.contains(h)) {
         bad.push(format!("hidden operation {h} does not exist"));
     }
-    if d.act != 0 && !ids.contains(&d.act) {
-        bad.push(format!("the active operation {} does not exist", d.act));
+    if let Some(id) = d.act.filter(|id| !ids.contains(id)) {
+        bad.push(format!("the active operation {} does not exist", id));
     }
     for o in &d.ops {
         if let Some(t) =
@@ -300,9 +301,9 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                         .data()
                         .ops
                         .get(r.below(a.doc.data().ops.len().max(1)))
-                        .map_or(0, |o| o.id)
+                        .map(|o| o.id)
                 } else {
-                    0
+                    None
                 };
                 match random_loop(&mut r, w, h, op) {
                     Some(l) => {
@@ -383,8 +384,8 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                             l.remove_operation(id);
                         }
                         d.ops.remove(i);
-                        if d.act == id {
-                            d.act = d.ops.get(i.saturating_sub(1)).map(|o| o.id).unwrap_or(0);
+                        if d.act == Some(id) {
+                            d.act = d.ops.get(i.saturating_sub(1)).map(|o| o.id);
                         }
                     });
                     "remove an operation"
@@ -413,7 +414,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
                 } else {
                     let id = a.doc.data().ops[r.below(a.doc.data().ops.len())].id;
                     let sel = a.doc.selection().clone();
-                    a.edit(None, |d| shapes::assign_to_op(&mut d.loops, &sel, id));
+                    a.edit(None, |d| shapes::assign_to_op(&mut d.loops, &sel, Some(id)));
                     "use selected shapes in an operation"
                 }
             }
@@ -652,7 +653,7 @@ fn sequence(seed: u64, frames: bool, skip: &[usize]) -> Result<(), String> {
 /// The project as JSON without its view fields.
 fn content_json(d: &patiocnc_core::ProjectData) -> String {
     let mut d = d.clone();
-    d.act = 0;
+    d.act = None;
     d.hidden_ops.clear();
     d.sid = 0;
     serde_json::to_string(&d).unwrap()

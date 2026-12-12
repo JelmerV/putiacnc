@@ -1,4 +1,5 @@
 //! A bounded floor planner must refuse an incomplete cut instead of exporting it.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::{generate, model::Operation, replay::replay, shapes, sim::Sim, Units};
 
 #[test]
@@ -17,11 +18,15 @@ fn a_broad_floor_that_exhausts_the_ring_budget_requires_a_clearing_tool() {
     p.flat = Some(2.0);
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
-    d.loops
-        .push(shapes::new_rect([10.0, 10.0], [210.0, 210.0], 0.0, 1));
+    d.loops.push(shapes::new_rect(
+        [10.0, 10.0],
+        [210.0, 210.0],
+        0.0,
+        OperationId::from_wire(1),
+    ));
 
     let error = generate(&d, Units::Metric).unwrap_err();
     assert!(

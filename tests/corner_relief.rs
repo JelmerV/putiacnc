@@ -1,6 +1,7 @@
 //! Corner relief (dogbone and T-bone) on Profile and Pocket operations: material removal in `Sim`,
 //! interactions with finishing pass, holding tabs, ramp, lead-in, corner slowdown and trochoidal
 //! clearing, plus `verify` checks.
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{Operation, ProjectData, TabPt};
 use patiocnc_core::{generate, shapes, sim::Sim, verify, Units};
 
@@ -32,13 +33,17 @@ fn pocket_40x20(corners: Option<&str>, ramp: bool) -> ProjectData {
     p.corners = corners.map(str::to_string);
     d.ops.push(Operation {
         name: String::new(),
-        id: 1,
+        id: OperationId::from_wire(1).unwrap(),
         p,
     });
     d.oid = 1;
-    d.act = 1;
-    d.loops
-        .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
+    d.act = OperationId::from_wire(1);
+    d.loops.push(shapes::new_rect(
+        [10.0, 10.0],
+        [50.0, 30.0],
+        0.0,
+        OperationId::from_wire(1),
+    ));
     d
 }
 
@@ -165,13 +170,17 @@ fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_t
         p.corners = Some(style.into());
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
         d.oid = 1;
-        d.act = 1;
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
+        d.act = OperationId::from_wire(1);
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [50.0, 30.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         // Place one manual tab right on the BL corner (10, 10) -> offset vertex (13, 13)
         d.ops[0].p.tab_pts = Some(vec![TabPt {
             s: d.loops[0].id,
@@ -210,11 +219,11 @@ fn outside_profile_relieves_concave_notch_corners_only() {
         p.corners = Some(style.into());
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
         d.oid = 1;
-        d.act = 1;
+        d.act = OperationId::from_wire(1);
         // Rectangle [10, 10]..[70, 50] with a 20x15 concave notch cut into the top edge: (30, 35) and (50, 35)
         let part = shapes::new_poly(
             &[
@@ -228,7 +237,7 @@ fn outside_profile_relieves_concave_notch_corners_only() {
                 [10.0, 50.0],
             ],
             true,
-            1,
+            OperationId::from_wire(1),
         )
         .unwrap();
         d.loops.push(part);
@@ -266,13 +275,17 @@ fn lead_in_corner_slow_and_trochoidal_interact_cleanly_with_corner_relief() {
         p.corners = Some("dogbone".into());
         d.ops.push(Operation {
             name: String::new(),
-            id: 1,
+            id: OperationId::from_wire(1).unwrap(),
             p,
         });
         d.oid = 1;
-        d.act = 1;
-        d.loops
-            .push(shapes::new_rect([10.0, 10.0], [50.0, 30.0], 0.0, 1));
+        d.act = OperationId::from_wire(1);
+        d.loops.push(shapes::new_rect(
+            [10.0, 10.0],
+            [50.0, 30.0],
+            0.0,
+            OperationId::from_wire(1),
+        ));
         let (_, sim) = run_sim(&d);
         for (pt, tag) in corner_probes_40x20() {
             assert!(
@@ -344,7 +357,7 @@ fn non_applicable_operations_ignore_corners_setting() {
         d.stock.h = 60.0;
         d.stock.t = 12.0;
         d.loops
-            .push(shapes::new_rect([15.0, 15.0], [55.0, 45.0], 0.0, 0));
+            .push(shapes::new_rect([15.0, 15.0], [55.0, 45.0], 0.0, None));
         patiocnc_core::ids::normalize(&mut d);
         let sel: std::collections::BTreeSet<u64> = [d.loops[0].id].into_iter().collect();
         shapes::add_operation(&mut d, &sel, kind);

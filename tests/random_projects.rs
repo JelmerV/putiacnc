@@ -6,6 +6,7 @@
 //! The normal run covers 20 seeds (a few seconds); `cargo test --release --test integration random_projects:: -- --ignored --nocapture`
 //! runs 5000 (or `COUNT=...`).
 use crate::common;
+use patiocnc_core::ids::OperationId;
 use patiocnc_core::model::{CustomFeeds, LoopData, Machine, Operation, ProjectFile, Tool};
 use patiocnc_core::verify::trace;
 use patiocnc_core::{generate, shapes, Output, Units};
@@ -100,14 +101,18 @@ fn random_shape(r: &mut Rng, w: f64, h: f64, op: i64, open_ok: bool, max: f64) -
                 o,
                 [o[0] + sw, o[1] + sh],
                 r.f(0.0, 0.3) * sw.min(sh),
-                op,
+                OperationId::from_wire(op),
             )),
             1 => Some(shapes::new_circle(
                 [o[0] + sw / 2.0, o[1] + sw / 2.0],
                 sw / 2.0,
-                op,
+                OperationId::from_wire(op),
             )),
-            2 => Some(shapes::new_ellipse(o, [o[0] + sw, o[1] + sh], op)),
+            2 => Some(shapes::new_ellipse(
+                o,
+                [o[0] + sw, o[1] + sh],
+                OperationId::from_wire(op),
+            )),
             3 => shapes::new_polygon(
                 [o[0] + sw / 2.0, o[1] + sw / 2.0],
                 sw / 2.0,
@@ -118,7 +123,7 @@ fn random_shape(r: &mut Rng, w: f64, h: f64, op: i64, open_ok: bool, max: f64) -
                 } else {
                     None
                 },
-                op,
+                OperationId::from_wire(op),
             ),
             4 => {
                 // a random outline: points round a centre at random distances, so it may be concave
@@ -131,7 +136,7 @@ fn random_shape(r: &mut Rng, w: f64, h: f64, op: i64, open_ok: bool, max: f64) -
                         [cx + d * sw / 2.0 * a.cos(), cy + d * sh / 2.0 * a.sin()]
                     })
                     .collect();
-                shapes::new_poly(&pts, true, op)
+                shapes::new_poly(&pts, true, OperationId::from_wire(op))
             }
             _ => {
                 if open_ok {
@@ -142,7 +147,7 @@ fn random_shape(r: &mut Rng, w: f64, h: f64, op: i64, open_ok: bool, max: f64) -
                             [o[0] + sw * r.f(0.0, 1.0), o[1] + sh],
                         ],
                         false,
-                        op,
+                        OperationId::from_wire(op),
                     )
                 } else {
                     None
@@ -235,11 +240,17 @@ fn random_project(seed: u64) -> ProjectFile {
             .map(|t| t.id.clone())
             .collect();
         let first = d.loops.len();
-        let id = d.oid.max(d.ops.iter().map(|o| o.id).max().unwrap_or(0)) + 1;
+        let id = d
+            .oid
+            .max(d.ops.iter().map(|o| o.id.get()).max().unwrap_or(0))
+            + 1;
         let n = r.i(1, 3);
         for _ in 0..n {
             let l = if kind == patiocnc_core::opkind::OpKind::Drill {
-                shapes::new_point([r.f(2.0, w - 2.0), r.f(2.0, h - 2.0)], id)
+                shapes::new_point(
+                    [r.f(2.0, w - 2.0), r.f(2.0, h - 2.0)],
+                    OperationId::from_wire(id),
+                )
             } else {
                 random_shape(
                     &mut r,
@@ -275,14 +286,18 @@ fn random_project(seed: u64) -> ProjectFile {
                     (b[1] + b[3]) / 2.0,
                     (b[2] - b[0]).min(b[3] - b[1]) / 2.0 * r.f(0.2, 0.6),
                 );
-                d.loops.push(shapes::new_circle([cx, cy], rad.max(0.3), id));
+                d.loops.push(shapes::new_circle(
+                    [cx, cy],
+                    rad.max(0.3),
+                    OperationId::from_wire(id),
+                ));
             }
         }
         if kind == patiocnc_core::opkind::OpKind::Inlay {
             let sel: BTreeSet<u64> = d.loops[first..].iter().map(|l| l.id).collect();
             for i in &sel {
                 let k = d.loops.iter().position(|l| l.id == *i).unwrap();
-                d.loops[k].set_operation(0);
+                d.loops[k].set_operation(None);
             }
             shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);
             let last = d.ops.len();
@@ -358,10 +373,10 @@ fn random_project(seed: u64) -> ProjectFile {
         d.oid = id;
         d.ops.push(Operation {
             name: String::new(),
-            id,
+            id: OperationId::from_wire(id).unwrap(),
             p,
         });
-        d.act = id;
+        d.act = OperationId::from_wire(id);
     }
     f
 }

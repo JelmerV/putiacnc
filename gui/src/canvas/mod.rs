@@ -33,7 +33,7 @@ use self::snap::*;
 use self::tabs::*;
 
 pub(super) fn finish_poly(app: &mut App, close: bool) {
-    let op = 0;
+    let op = None;
     let pts = std::mem::take(&mut app.canvas.poly);
     if let Some(l) = shapes::new_poly(&pts, close, op) {
         app.add_loop(l);
@@ -542,7 +542,7 @@ mod interaction_tests {
     fn operations_picks_without_moving_until_arrange_is_on() {
         let mut r = Rig::new();
         r.app.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, 0)]
+            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, None)]
         });
         let id = r.app.doc.data().loops[0].id;
         let bb = |r: &Rig| shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
@@ -592,7 +592,7 @@ mod interaction_tests {
         r.app.canvas.snap.snap_on = true;
         r.app.canvas.snap.snap_mm = 1.0;
         r.app.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, 0)]
+            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, None)]
         });
         let bb = |r: &Rig| shapes::bbox(&r.app.doc.data().loops[0]).unwrap();
         // 2 px per mm: world (x, y) is at screen (2x + 8, 708 - 2y). The left edge is grabbed at y 180, clear of its middle handle.
@@ -626,7 +626,7 @@ mod interaction_tests {
     fn the_hint_line_names_the_drag_keys_while_the_selection_moves() {
         let mut r = Rig::new();
         r.app.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, 0)]
+            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, None)]
         });
         let hint = "Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping";
         let shown = |r: &mut Rig| {
@@ -683,7 +683,7 @@ mod interaction_tests {
     fn modified_clicks_cycle_overlaps_even_when_they_are_double_clicks() {
         for modifier in [Modifiers::ALT, Modifiers::CTRL] {
             let mut r = Rig::new();
-            let shape = shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, 0);
+            let shape = shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, None);
             r.app.edit(None, |d| d.loops = vec![shape.clone(), shape]);
             let (id0, id1) = (r.app.doc.data().loops[0].id, r.app.doc.data().loops[1].id);
             let p = Pos2::new(308.0, 408.0);
@@ -725,7 +725,7 @@ mod interaction_tests {
     fn box_direction_changes_selection_and_a_duplicate_can_be_dragged() {
         let mut r = Rig::new();
         r.app.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, 0)]
+            d.loops = vec![shapes::new_rect([150.0, 150.0], [250.0, 250.0], 0.0, None)]
         });
         let id0 = r.app.doc.data().loops[0].id;
         r.drag(
