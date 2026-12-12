@@ -57,7 +57,12 @@ fn languages_switch_and_fall_back_to_english() {
         "3 shapes selected."
     );
     for (code, copies, one, many) in [
-        ("nl", "Kopieën", "1 vorm geselecteerd.", "3 vormen geselecteerd."),
+        (
+            "nl",
+            "Kopieën",
+            "1 vorm geselecteerd.",
+            "3 vormen geselecteerd.",
+        ),
         ("de", "Kopien", "1 Form ausgewählt.", "3 Formen ausgewählt."),
     ] {
         i18n::set_language(code);

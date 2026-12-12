@@ -1722,8 +1722,8 @@ fn a_builtin_is_named_by_its_reference_only() {
 #[test]
 fn shipped_tx35_manifest_has_expected_settings() {
     let src = include_str!("../../examples/machines/tx35/post.toml");
-    let p = Package::load("examples/machines/tx35/post.toml", src)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let p =
+        Package::load("examples/machines/tx35/post.toml", src).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
         (p.name(), p.extension(), p.line_ending()),
         ("TX-35 ATC", "nc", LineEnding::Crlf)
