@@ -38,6 +38,15 @@ fork adds machine-bound post processors and tool changer support on top of upstr
   including *Colours: Desktop*: a light desktop accent is darkened a little, or gets dark text. Disabled icons are greyed like
   disabled text. Buttons, icons and text follow one set of sizes, and a larger UI font makes the side panels, the number fields
   and the operation cards larger with it.
+- **A quieter workspace.** The panels and the window are neutral greys in both themes, and petrol or jade appears only where it
+  means something: the main action, the selection, the focus ring, the chosen tool and workspace. Buttons, cards and toolbars
+  lose their outlines (fields, check boxes and radio buttons keep theirs), and the floating toolbars over the drawing are lighter.
+  An operation card has a neutral header with the operation's colour as a stripe on its left edge; the selected card is tinted
+  and outlined in the accent. The default operation colours are softer and stay apart from each other and readable on the
+  stock, and the default stock in the 2D drawing is a light sand instead of brown. Colours you gave a layer, the 3D materials and
+  the G-code are unchanged.
+- **The sample projects say PatioCNC.** The name plate engraves "PatioCNC"; the oval sign carries "PatioCNC", "design and CAM"
+  and "free open source software" in Inter.
 
 ### Designing and editing
 

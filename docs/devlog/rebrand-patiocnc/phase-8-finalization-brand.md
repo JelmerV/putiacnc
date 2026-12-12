@@ -124,9 +124,9 @@ On `wsC-brand` (results for the code commit ``f1ecfcd``; this log's commit chang
 
 ## Open problems
 
-- `docs/site/index.html` counts visits with the upstream's GoatCounter site (`putiacnc.goatcounter.com`). A counter of this
+- ~~`docs/site/index.html` counts visits with the upstream's GoatCounter site~~ (removed in [phase 9](phase-9-final-polish.md)) (`putiacnc.goatcounter.com`). A counter of this
   project's needs an account only the maintainer can make; the page is parked, so it is a TODO item before publishing.
-- The built-in samples (`src/sample.rs` name plate, `examples/projects/oval-sign.project.json`) still engrave "PutiaCNC" and
+- ~~The built-in samples (`src/sample.rs` name plate, `examples/projects/oval-sign.project.json`) still engrave~~ (done in [phase 9](phase-9-final-polish.md#samples-and-goldens)) "PutiaCNC" and
   "toolpath studio": they feed the golden tests and wait for a separately approved golden change. `relay_group` and `demo_text`
   are the tools for it.
 - ~~The demo video and its poster were not redone~~: redone after this log, see [workstreams A, B and D](phase-8-finalization.md)

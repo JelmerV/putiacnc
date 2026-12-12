@@ -265,12 +265,12 @@ On `67f5a93` (the commit after it changes only this log):
 
 ## Open problems
 
-- **The built-in samples still engrave "PutiaCNC" and "toolpath studio".** These are the name plate in `src/sample.rs` and
+- ~~**The built-in samples still engrave "PutiaCNC" and "toolpath studio".**~~ Done in [phase 9](phase-9-final-polish.md#samples-and-goldens). These are the name plate in `src/sample.rs` and
   `examples/projects/oval-sign.project.json`, shown under *Generate → Sample projects*. They feed the golden tests
   (`tests/golden/sample-name-plate`, `sample-oval` and the cache tests), so changing their text changes golden files and
   needs the maintainer's approval. `text::relay_group` and `examples/gallery.rs`'s `demo_text` are ready for it. Until then
   the rebrand is not complete: the app itself still shows the old name in two sample projects.
-- The website's GoatCounter script counts on the upstream's site; a counter of PatioCNC's own needs a maintainer account
+- ~~The website's GoatCounter script counts on the upstream's site~~ (removed in [phase 9](phase-9-final-polish.md)); a counter of PatioCNC's own needs a maintainer account
   (workstream C log, TODO).
 - The README's video is a poster linking to `docs/site/demo.mp4`. An inline GitHub video player needs an upload through the
   GitHub web interface (a `user-attachments` URL), which only a maintainer can do.
